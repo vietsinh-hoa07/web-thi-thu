@@ -82,18 +82,18 @@ function buildDisplay(examData, shuffle, rand) {
     part1: pick(examData.part1.length).map((o) => {
       const q = examData.part1[o];
       return {
-        question: q.question, image: q.image || null, origIndex: o,
+        question: q.question, image: q.image || null, images: q.images || null, origIndex: o,
         options: pick(SHUFFLE_LETTERS.length).map((oi) => ({ key: SHUFFLE_LETTERS[oi], text: q.options[SHUFFLE_LETTERS[oi]] })),
       };
     }),
     part2: pick(examData.part2.length).map((o) => {
       const q = examData.part2[o];
       return {
-        question: q.question, image: q.image || null, origIndex: o,
+        question: q.question, image: q.image || null, images: q.images || null, origIndex: o,
         items: pick(q.items.length).map((oi) => ({ text: q.items[oi].text, origItemIndex: oi })),
       };
     }),
-    part3: pick(examData.part3.length).map((o) => ({ question: examData.part3[o].question, image: examData.part3[o].image || null, origIndex: o })),
+    part3: pick(examData.part3.length).map((o) => ({ question: examData.part3[o].question, image: examData.part3[o].image || null, images: examData.part3[o].images || null, origIndex: o })),
   };
 }
 
@@ -158,8 +158,14 @@ function fmt(sec) { return String(Math.floor(sec / 60)).padStart(2, '0') + ':' +
 // Vẽ câu hỏi theo bản hiển thị `disp`: số câu và chữ cái phương án/ý là vị
 // trí HIỂN THỊ mà học sinh nhìn thấy. Radio Phần I lưu value là key gốc của
 // phương án nên đáp án đọc lên chỉ cần đổi vị trí câu là về thứ tự gốc.
-// Hình minh họa của câu (nếu đề có): hiện ngay dưới nội dung câu hỏi
-const imgHtml = (q) => (q && q.image ? `<img class="qimg" src="${esc(q.image)}" alt="Hình minh họa" loading="lazy">` : '');
+// Hình minh họa của câu (nếu đề có): hiện ngay dưới nội dung câu hỏi. Câu
+// có trường images (nhiều hình, vd hình trích từ file Word) thì hiện tất
+// cả; không thì dùng trường image (một hình) như trước.
+const imgHtml = (q) => {
+  if (!q) return '';
+  const list = (Array.isArray(q.images) && q.images.length) ? q.images : (q.image ? [q.image] : []);
+  return list.map((src) => `<img class="qimg" src="${esc(src)}" alt="Hình minh họa" loading="lazy">`).join('');
+};
 
 function renderQuestions() {
   document.getElementById('part1').innerHTML = disp.part1.map((q, d) => `
