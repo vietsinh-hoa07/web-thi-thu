@@ -241,9 +241,9 @@ function publicExam(exam) {
     id: exam.id, title: exam.title, subject: exam.subject, grade: exam.grade,
     code: exam.code, durationMinutes: exam.durationMinutes, header: exam.header,
     shuffle: exam.shuffle === true,
-    part1: exam.part1.map((q) => ({ question: q.question, options: q.options })),
-    part2: exam.part2.map((q) => ({ question: q.question, items: q.items.map((it) => ({ label: it.label, text: it.text })) })),
-    part3: exam.part3.map((q) => ({ question: q.question })),
+    part1: exam.part1.map((q) => ({ question: q.question, options: q.options, ...(q.image ? { image: q.image } : {}) })),
+    part2: exam.part2.map((q) => ({ question: q.question, ...(q.image ? { image: q.image } : {}), items: q.items.map((it) => ({ label: it.label, text: it.text })) })),
+    part3: exam.part3.map((q) => ({ question: q.question, ...(q.image ? { image: q.image } : {}) })),
   };
 }
 // Đáp án đúng — chỉ trả về sau khi đã nộp bài, hoặc trong trang admin
@@ -307,14 +307,14 @@ function buildReview(exam, sub) {
   const a3 = Array.isArray(a.part3) ? a.part3 : [];
   return {
     part1: exam.part1.map((q, i) => ({
-      question: q.question, options: q.options,
+      question: q.question, options: q.options, image: q.image ?? null,
       studentAnswer: a1[i] === null || a1[i] === undefined ? null : String(a1[i]).toUpperCase(),
       correctAnswer: q.answer,
       correct: graded.detail.part1[i],
       explanation: q.explanation ?? null,
     })),
     part2: exam.part2.map((q, i) => ({
-      question: q.question,
+      question: q.question, image: q.image ?? null,
       items: q.items.map((it, j) => ({
         label: it.label, text: it.text,
         studentAnswer: displayTF(Array.isArray(a2[i]) ? a2[i][j] : null),
@@ -324,7 +324,7 @@ function buildReview(exam, sub) {
       explanation: q.explanation ?? null,
     })),
     part3: exam.part3.map((q, i) => ({
-      question: q.question,
+      question: q.question, image: q.image ?? null,
       studentAnswer: a3[i] === undefined ? null : a3[i],
       correctAnswer: q.answer,
       correct: graded.detail.part3[i],
@@ -364,6 +364,14 @@ function validateExam(e) {
   });
   (e.part3 || []).forEach((q, i) => {
     if (!q.question || Number.isNaN(parseNum(q.answer))) errs.push(`part3 câu ${i + 1}: cần question và answer là số`);
+  });
+  // Hình minh họa (không bắt buộc) ở bất kỳ phần nào: nếu có phải là đường
+  // dẫn dạng "/img/..." tới file trong public/img
+  [['part1', e.part1], ['part2', e.part2], ['part3', e.part3]].forEach(([name, part]) => {
+    (part || []).forEach((q, i) => {
+      if (q.image !== undefined && (typeof q.image !== 'string' || !q.image.startsWith('/img/')))
+        errs.push(`${name} câu ${i + 1}: image phải là đường dẫn bắt đầu bằng /img/`);
+    });
   });
   // Cài đặt mở đáp án (không bắt buộc): nếu có thì phải hợp lệ
   if (e.showAnswers !== undefined && !['off', 'immediate', 'scheduled'].includes(e.showAnswers))
@@ -690,7 +698,7 @@ function sessionUser(req) {
   } catch { return null; }
 }
 
-const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png', '.ico': 'image/x-icon' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
 function serveFile(res, file) {
   if (!fs.existsSync(file)) return send(res, 404, 'Không tìm thấy trang', 'text/plain; charset=utf-8');
   send(res, 200, fs.readFileSync(file), MIME[path.extname(file)] || 'application/octet-stream');
@@ -710,6 +718,14 @@ const handler = async (req, res) => {
     if (req.method === 'GET' && thiMatch) return serveFile(res, path.join(PUBLIC_DIR, 'exam.html'));
     if (req.method === 'GET' && ['/style.css', '/home.js', '/exam.js', '/admin.js'].includes(p))
       return serveFile(res, path.join(PUBLIC_DIR, p.slice(1)));
+    // Hình minh họa của câu hỏi (public/img/...): chỉ phục vụ file nằm trong
+    // thư mục img, chặn mọi đường dẫn leo ra ngoài (../)
+    if (req.method === 'GET' && p.startsWith('/img/')) {
+      const imgRoot = path.resolve(PUBLIC_DIR, 'img');
+      const full = path.resolve(imgRoot, '.' + decodeURIComponent(p.slice(4)));
+      if (!full.startsWith(imgRoot + path.sep)) return send(res, 404, 'Không tìm thấy trang', 'text/plain; charset=utf-8');
+      return serveFile(res, full);
+    }
     // File Word mẫu để giáo viên tải về soạn đề
     if (req.method === 'GET' && p === '/mau-de-thi.docx') {
       const f = path.join(ROOT, 'mau-de-thi.docx');
