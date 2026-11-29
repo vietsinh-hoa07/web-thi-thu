@@ -22,7 +22,8 @@
         "C": "CₙH₂ₙO (n ≥ 1).",
         "D": "CₙH₂ₙ₊₂O₂ (n ≥ 2)."
       },
-      "answer": "A"
+      "answer": "A",
+      "explanation": "Ester no, đơn chức, mạch hở có một nhóm –COO– (một liên kết π trong nhóm C=O) và phần hydrocarbon no nên công thức chung là CₙH₂ₙO₂ (n ≥ 2). Các công thức còn lại ứng với ester không no hoặc sai số nguyên tử O."
     },
     {
       "question": "Tên gọi của ester có công thức cấu tạo CH₃COOCH₃ là",
@@ -32,7 +33,8 @@
         "C": "methyl formate.",
         "D": "ethyl formate."
       },
-      "answer": "B"
+      "answer": "B",
+      "explanation": "CH₃COOCH₃ gồm gốc acid CH₃COO– (acetate) gắn với gốc hydrocarbon CH₃– (methyl), nên tên gọi là methyl acetate. Ethyl acetate phải là CH₃COOC₂H₅, còn methyl formate là HCOOCH₃."
     },
     {
       "question": "Chất béo là triester của glycerol với các",
@@ -42,7 +44,8 @@
         "C": "acid béo.",
         "D": "amino acid."
       },
-      "answer": "C"
+      "answer": "C",
+      "explanation": "Chất béo là triester của glycerol với các acid béo (acid carboxylic mạch dài, thường có số nguyên tử carbon chẵn). Đây là định nghĩa cơ bản của chất béo trong SGK."
     },
     {
       "question": "Thuỷ phân ester CH₃COOC₂H₅ trong dung dịch NaOH, đun nóng, thu được muối có công thức là",
@@ -52,7 +55,8 @@
         "C": "CH₃ONa.",
         "D": "CH₃COONa."
       },
-      "answer": "D"
+      "answer": "D",
+      "explanation": "Thuỷ phân trong NaOH: CH₃COOC₂H₅ + NaOH → CH₃COONa + C₂H₅OH. Muối tạo thành là muối của acetic acid nên có công thức CH₃COONa."
     },
     {
       "question": "Glucose thuộc loại carbohydrate nào sau đây?",
@@ -62,7 +66,8 @@
         "C": "Polysaccharide.",
         "D": "Oligosaccharide."
       },
-      "answer": "B"
+      "answer": "B",
+      "explanation": "Glucose không bị thuỷ phân thành carbohydrate nhỏ hơn, thuộc loại monosaccharide. Disaccharide gồm hai gốc monosaccharide, polysaccharide gồm rất nhiều gốc liên kết với nhau."
     },
     {
       "question": "Công thức phân tử của saccharose là",
@@ -72,7 +77,8 @@
         "C": "C₁₂H₂₂O₁₁.",
         "D": "C₁₂H₂₄O₁₂."
       },
-      "answer": "C"
+      "answer": "C",
+      "explanation": "Saccharose là disaccharide tạo bởi một gốc glucose và một gốc fructose liên kết rồi loại một phân tử nước: 2 × C₆H₁₂O₆ − H₂O = C₁₂H₂₂O₁₁."
     },
     {
       "question": "Chất nào sau đây tác dụng với dung dịch iodine tạo thành hợp chất có màu xanh tím?",
@@ -82,7 +88,8 @@
         "C": "Fructose.",
         "D": "Hồ tinh bột."
       },
-      "answer": "D"
+      "answer": "D",
+      "explanation": "Hồ tinh bột hấp phụ iodine tạo hợp chất có màu xanh tím đặc trưng — đây là phản ứng dùng để nhận biết tinh bột (và iodine). Glucose, fructose, saccharose không có hiện tượng này."
     },
     {
       "question": "Chất nào sau đây là polysaccharide?",
@@ -92,7 +99,8 @@
         "C": "Fructose.",
         "D": "Saccharose."
       },
-      "answer": "A"
+      "answer": "A",
+      "explanation": "Tinh bột gồm rất nhiều gốc glucose liên kết với nhau nên là polysaccharide. Glucose và fructose là monosaccharide, saccharose là disaccharide."
     },
     {
       "question": "Thuỷ phân hoàn toàn saccharose trong môi trường acid, đun nóng, thu được hai monosaccharide là",
@@ -102,7 +110,8 @@
         "C": "glucose và fructose.",
         "D": "glucose và maltose."
       },
-      "answer": "C"
+      "answer": "C",
+      "explanation": "Thuỷ phân: C₁₂H₂₂O₁₁ + H₂O → C₆H₁₂O₆ (glucose) + C₆H₁₂O₆ (fructose). Hai sản phẩm là hai monosaccharide khác nhau nên chọn glucose và fructose."
     },
     {
       "question": "Công thức phân tử của methylamine là",
@@ -112,7 +121,8 @@
         "C": "C₂H₅N.",
         "D": "CH₅N."
       },
-      "answer": "D"
+      "answer": "D",
+      "explanation": "Methylamine là CH₃–NH₂, đếm nguyên tử được C = 1, H = 3 + 2 = 5, N = 1, tức công thức phân tử CH₅N."
     },
     {
       "question": "Amino acid là hợp chất hữu cơ tạp chức, trong phân tử chứa đồng thời hai nhóm chức là",
@@ -122,7 +132,8 @@
         "C": "–OH và –COOH.",
         "D": "–NH₂ và –OH."
       },
-      "answer": "A"
+      "answer": "A",
+      "explanation": "Amino acid là hợp chất tạp chức chứa đồng thời nhóm amine (–NH₂) và nhóm carboxyl (–COOH) trong cùng một phân tử — chính hai nhóm này tạo nên tính chất lưỡng tính của amino acid."
     },
     {
       "question": "Dung dịch chất nào sau đây làm quỳ tím chuyển sang màu xanh?",
@@ -132,7 +143,8 @@
         "C": "Aniline.",
         "D": "Acetic acid."
       },
-      "answer": "B"
+      "answer": "B",
+      "explanation": "Methylamine tan trong nước tạo dung dịch có tính base (CH₃NH₂ + H₂O ⇌ CH₃NH₃⁺ + OH⁻) nên làm quỳ tím hoá xanh. Glycine có tính lưỡng tính, dung dịch gần trung tính; aniline có tính base rất yếu, không làm đổi màu quỳ; acetic acid làm quỳ hoá đỏ."
     },
     {
       "question": "Số liên kết peptide trong phân tử một tripeptide mạch hở là",
@@ -142,7 +154,8 @@
         "C": "4.",
         "D": "2."
       },
-      "answer": "D"
+      "answer": "D",
+      "explanation": "Tripeptide tạo bởi 3 gốc amino acid nối tiếp nhau; giữa hai gốc kề nhau có một liên kết peptide, nên số liên kết peptide là 3 − 1 = 2."
     },
     {
       "question": "Polymer nào sau đây được điều chế bằng phản ứng trùng hợp?",
@@ -152,7 +165,8 @@
         "C": "Poly(phenol-formaldehyde).",
         "D": "Tơ visco."
       },
-      "answer": "A"
+      "answer": "A",
+      "explanation": "Polyethylene được tạo thành khi nhiều phân tử ethylene cộng hợp mở liên kết đôi (trùng hợp): nCH₂=CH₂ → (CH₂–CH₂)ₙ. Nylon-6,6 và poly(phenol-formaldehyde) được điều chế bằng trùng ngưng, tơ visco là tơ bán tổng hợp."
     },
     {
       "question": "Monomer dùng để điều chế poly(vinyl chloride) (PVC) là",
@@ -162,7 +176,8 @@
         "C": "CH₂=CH–CH₃.",
         "D": "C₆H₅CH=CH₂."
       },
-      "answer": "B"
+      "answer": "B",
+      "explanation": "PVC là polymer của monomer vinyl chloride CH₂=CHCl: trùng hợp CH₂=CHCl thu được (CH₂–CHCl)ₙ. CH₂=CH₂ cho polyethylene, CH₂=CH–CH₃ cho polypropylene, C₆H₅CH=CH₂ cho polystyrene."
     },
     {
       "question": "Tơ nào sau đây thuộc loại tơ tổng hợp?",
@@ -172,7 +187,8 @@
         "C": "Nylon-6,6.",
         "D": "Bông."
       },
-      "answer": "C"
+      "answer": "C",
+      "explanation": "Nylon-6,6 được tổng hợp hoàn toàn từ các hợp chất hoá học nên là tơ tổng hợp. Tơ tằm và bông là tơ thiên nhiên, tơ visco là tơ bán tổng hợp (từ cellulose)."
     },
     {
       "question": "Phản ứng điều chế nylon-6,6 từ hexamethylenediamine và adipic acid thuộc loại phản ứng",
@@ -182,7 +198,8 @@
         "C": "thuỷ phân.",
         "D": "ester hoá."
       },
-      "answer": "A"
+      "answer": "A",
+      "explanation": "Hexamethylenediamine tác dụng với adipic acid tạo nylon-6,6 đồng thời tách ra các phân tử nước nhỏ ở mỗi mắt xích — đặc trưng của phản ứng trùng ngưng."
     },
     {
       "question": "Một mẫu poly(vinyl chloride) có phân tử khối trung bình là 625 000. Số mắt xích trung bình trong phân tử polymer này là (Cho C = 12, H = 1, Cl = 35,5.)",
@@ -192,7 +209,8 @@
         "C": "10 000.",
         "D": "20 000."
       },
-      "answer": "C"
+      "answer": "C",
+      "explanation": "Mắt xích của PVC là –CH₂–CHCl– (C₂H₃Cl) có M = 2×12 + 3×1 + 35,5 = 62,5. Số mắt xích trung bình = 625 000 : 62,5 = 10 000."
     }
   ],
   "part2": [
@@ -219,7 +237,8 @@
           "text": "Sau bước 2, trong ống nghiệm vẫn còn acetic acid và ethanol dư vì phản ứng ester hoá là phản ứng thuận nghịch.",
           "answer": "Đ"
         }
-      ]
+      ],
+      "explanation": "a) Đúng: H₂SO₄ đặc vừa xúc tác cho phản ứng ester hoá, vừa hút nước tạo thành, làm cân bằng chuyển dịch theo chiều tạo ester nên hiệu suất tăng. b) Đúng: ethyl acetate nhẹ hơn dung dịch NaCl bão hoà và ít tan trong dung dịch này nên nổi lên thành lớp phía trên. c) Sai: H₂SO₄ loãng không có tác dụng hút nước, cân bằng không được kéo về phía tạo ester nên hiệu suất giảm rõ rệt. d) Đúng: phản ứng ester hoá là thuận nghịch, không chuyển hoá hoàn toàn nên sau bước 2 vẫn còn ethanol và acetic acid dư."
     },
     {
       "question": "Cho các phát biểu sau về carbohydrate:",
@@ -244,7 +263,8 @@
           "text": "Ở nhiệt độ thường, glucose tác dụng với copper(II) hydroxide tạo thành dung dịch màu xanh lam.",
           "answer": "Đ"
         }
-      ]
+      ],
+      "explanation": "a) Đúng: glucose và fructose đều có công thức phân tử C₆H₁₂O₆ nhưng khác cấu tạo (một chất có nhóm aldehyde, một chất có nhóm ketone) nên là đồng phân của nhau. b) Sai: saccharose không có nhóm chức khử tự do nên không tham gia phản ứng tráng bạc với thuốc thử Tollens. c) Đúng: thuỷ phân saccharose cho glucose và fructose, cả hai đều khử được thuốc thử Tollens nên hỗn hợp sau thuỷ phân tráng bạc được. d) Đúng: glucose có nhiều nhóm –OH kề nhau, hoà tan Cu(OH)₂ tạo dung dịch phức màu xanh lam ở nhiệt độ thường."
     },
     {
       "question": "Cho các phát biểu sau về amino acid và protein:",
@@ -269,7 +289,8 @@
           "text": "Cho 7,5 gam glycine tác dụng với dung dịch NaOH dư, khối lượng muối thu được là 11,1 gam. (Cho H = 1, C = 12, N = 14, O = 16, Na = 23.)",
           "answer": "S"
         }
-      ]
+      ],
+      "explanation": "a) Đúng: glycine là α-amino acid đơn giản nhất, công thức H₂N–CH₂–COOH. b) Đúng: lysine có 2 nhóm –NH₂ và chỉ 1 nhóm –COOH nên dung dịch có tính base, làm quỳ tím hoá xanh. c) Đúng: đun nóng hoặc thêm acid mạnh làm protein bị biến tính và đông tụ, như lòng trắng trứng khi luộc. d) Sai: n(glycine) = 7,5 : 75 = 0,1 mol; muối tạo thành là H₂N–CH₂–COONa (M = 97) nên khối lượng muối = 0,1 × 97 = 9,7 gam, không phải 11,1 gam."
     },
     {
       "question": "Cho các phát biểu sau về polymer:",
@@ -294,33 +315,40 @@
           "text": "Một mẫu poly(vinyl chloride) có phân tử khối trung bình 62 500 chứa trung bình 2 000 mắt xích. (Cho C = 12, H = 1, Cl = 35,5.)",
           "answer": "S"
         }
-      ]
+      ],
+      "explanation": "a) Đúng: đây là định nghĩa polymer — hợp chất có phân tử khối rất lớn gồm nhiều mắt xích nhỏ liên kết với nhau. b) Sai: nylon-6,6 được điều chế bằng phản ứng trùng ngưng hexamethylenediamine với adipic acid; trùng hợp mở vòng caprolactam cho nylon-6. c) Đúng: trùng hợp là phản ứng cộng, không tách chất nhỏ nên khối lượng được bảo toàn: 1,04 kg styrene cho đúng 1,04 kg polystyrene khi hiệu suất 100%. d) Sai: mắt xích PVC (C₂H₃Cl) có M = 62,5 nên số mắt xích = 62 500 : 62,5 = 1 000, không phải 2 000."
     }
   ],
   "part3": [
     {
       "question": "Cho các chất sau: glucose, fructose, saccharose, tinh bột, cellulose, maltose. Có bao nhiêu chất thuộc loại carbohydrate?",
-      "answer": 6
+      "answer": 6,
+      "explanation": "Cả 6 chất đều là carbohydrate: glucose và fructose là monosaccharide; saccharose và maltose là disaccharide; tinh bột và cellulose là polysaccharide. Vậy có 6 chất."
     },
     {
       "question": "Cho các chất sau: CH₃NH₂, NH₃, C₆H₅NH₂, (CH₃)₂NH. Có bao nhiêu chất là amine?",
-      "answer": 3
+      "answer": 3,
+      "explanation": "Amine là hợp chất hữu cơ thu được khi thay thế nguyên tử H của ammonia bằng gốc hydrocarbon. Trong dãy: CH₃NH₂ (methylamine), C₆H₅NH₂ (aniline) và (CH₃)₂NH (dimethylamine) là amine; NH₃ là ammonia, không phải amine. Vậy có 3 chất."
     },
     {
       "question": "Thuỷ phân hoàn toàn 7,4 gam ethyl formate trong dung dịch NaOH dư, đun nóng. Tính khối lượng muối thu được (đơn vị gam). Cho C = 12, H = 1, O = 16, Na = 23.",
-      "answer": 6.8
+      "answer": 6.8,
+      "explanation": "Ethyl formate HCOOC₂H₅ có M = 74, nên n(ester) = 7,4 : 74 = 0,1 mol. Thuỷ phân trong NaOH: HCOOC₂H₅ + NaOH → HCOONa + C₂H₅OH, tỉ lệ 1 : 1 nên n(HCOONa) = 0,1 mol. Muối HCOONa có M = 68, vậy khối lượng muối = 0,1 × 68 = 6,8 gam."
     },
     {
       "question": "Trùng hợp ethylene thu được polyethylene. Tính khối lượng ethylene cần dùng (đơn vị kg) để thu được 22,4 kg polyethylene, biết hiệu suất của quá trình trùng hợp là 80%.",
-      "answer": 28
+      "answer": 28,
+      "explanation": "Trùng hợp là phản ứng cộng, khối lượng bảo toàn: nếu hiệu suất 100% thì khối lượng ethylene cần dùng bằng khối lượng polyethylene thu được, tức 22,4 kg. Với hiệu suất 80%, khối lượng ethylene thực tế cần dùng = 22,4 : 0,80 = 28 kg."
     },
     {
       "question": "Thuỷ phân hoàn toàn 16,2 gam tinh bột với hiệu suất 75%, thu được glucose. Cho toàn bộ lượng glucose tạo thành tham gia phản ứng tráng bạc với lượng dư dung dịch AgNO₃ trong NH₃. Tính khối lượng silver thu được (đơn vị gam). Cho C = 12, H = 1, O = 16, Ag = 108.",
-      "answer": 16.2
+      "answer": 16.2,
+      "explanation": "Mắt xích của tinh bột C₆H₁₀O₅ có M = 162, nên số mol mắt xích = 16,2 : 162 = 0,1 mol. Thuỷ phân hoàn toàn cho 0,1 mol glucose theo lí thuyết; với hiệu suất 75%, lượng glucose thực tế = 0,1 × 75% = 0,075 mol. Trong phản ứng tráng bạc, 1 mol glucose tạo 2 mol Ag, nên n(Ag) = 0,075 × 2 = 0,15 mol. Khối lượng silver = 0,15 × 108 = 16,2 gam."
     },
     {
       "question": "Trong sản xuất xà phòng, người ta xà phòng hoá hoàn toàn 8,9 kg tristearin (C₁₇H₃₅COO)₃C₃H₅ bằng dung dịch NaOH vừa đủ. Tính khối lượng xà phòng (sodium stearate, C₁₇H₃₅COONa) thu được (đơn vị kg, làm tròn kết quả đến một chữ số thập phân), biết hiệu suất của quá trình là 90%. Cho C = 12, H = 1, O = 16, Na = 23.",
-      "answer": 8.3
+      "answer": 8.3,
+      "explanation": "Tristearin (C₁₇H₃₅COO)₃C₃H₅ có M = 890, nên n(tristearin) = 8,9 : 0,890 = 10 mol (đổi 8,9 kg = 8 900 gam; 8 900 : 890 = 10 mol). Xà phòng hoá: 1 mol tristearin + 3 mol NaOH → 3 mol sodium stearate, nên theo lí thuyết thu được 30 mol xà phòng. Sodium stearate C₁₇H₃₅COONa có M = 306, khối lượng lí thuyết = 30 × 306 = 9 180 gam = 9,18 kg. Với hiệu suất 90%: 9,18 × 90% = 8,262 kg ≈ 8,3 kg."
     }
   ]
 }
