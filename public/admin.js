@@ -1,0 +1,127 @@
+// Trang quản lý: đăng nhập, thêm đề bằng file JSON, bật/tắt/xoá đề, xem bài nộp, xuất CSV
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+let examsCache = [];
+
+async function api(url, opts = {}) {
+  const r = await fetch(url, opts);
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || 'Lỗi ' + r.status);
+  return data;
+}
+
+$('loginBtn').addEventListener('click', async () => {
+  try {
+    await api('/api/admin/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: $('pw').value }) });
+    showPanel();
+  } catch (e) { $('loginErr').textContent = e.message; }
+});
+$('logoutBtn').addEventListener('click', async () => {
+  await fetch('/api/admin/logout', { method: 'POST' });
+  location.reload();
+});
+
+async function showPanel() {
+  try {
+    examsCache = await api('/api/admin/exams');
+  } catch { return; } // chưa đăng nhập thì giữ nguyên form
+  $('loginBox').style.display = 'none';
+  $('panel').style.display = 'block';
+  renderExams();
+  renderFilter();
+  loadSubs();
+}
+
+function renderExams() {
+  const link = (e) => `${location.origin}/thi/${e.id}`;
+  $('examList').innerHTML = examsCache.length ? examsCache.map((e) => `
+    <div style="border-bottom:1px solid #e2e8f0;padding:10px 0">
+      <b>${esc(e.title)}</b> ${e.active ? '<span class="ok">● Đang mở</span>' : '<span class="err">● Đang tắt</span>'}<br>
+      <span class="muted">${esc(e.subject || '')} • ${esc(e.grade || '')} • Mã: ${esc(e.code || '')} • ${e.durationMinutes} phút • ${e.submissionCount} bài nộp</span><br>
+      <span class="muted">Link thi: <a href="/thi/${e.id}" target="_blank">${link(e)}</a></span>
+      <div class="flex" style="margin-top:6px">
+        <button class="btn secondary small" onclick="copyLink('${e.id}')">Copy link</button>
+        <button class="btn secondary small" onclick="toggleExam('${e.id}', ${!e.active})">${e.active ? 'Tắt đề' : 'Bật đề'}</button>
+        <button class="btn danger small" onclick="deleteExam('${e.id}')">Xoá đề</button>
+      </div>
+    </div>`).join('') : '<p>Chưa có đề nào.</p>';
+}
+window.copyLink = (id) => {
+  const url = `${location.origin}/thi/${id}`;
+  navigator.clipboard.writeText(url).then(() => alert('Đã copy link: ' + url)).catch(() => prompt('Copy link này:', url));
+};
+window.toggleExam = async (id, active) => {
+  await api('/api/admin/exams/' + id, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ active }) });
+  showPanel();
+};
+window.deleteExam = async (id) => {
+  if (!confirm(`Xoá đề "${id}"? Bài nộp của đề này vẫn được giữ lại.`)) return;
+  await api('/api/admin/exams/' + id, { method: 'DELETE' });
+  showPanel();
+};
+
+$('uploadBtn').addEventListener('click', async () => {
+  const f = $('examFile').files[0];
+  const msg = $('uploadMsg');
+  if (!f) { msg.className = 'err'; msg.textContent = 'Thầy/cô hãy chọn file .json trước.'; return; }
+  try {
+    const exam = JSON.parse(await f.text());
+    const res = await api('/api/admin/exams', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(exam) });
+    msg.className = 'ok';
+    msg.innerHTML = `Đã thêm đề thành công! Link thi để gửi học sinh: <b>${location.origin}${res.link}</b> (bấm “Copy link” ở danh sách đề bên dưới).`;
+    showPanel();
+  } catch (e) { msg.className = 'err'; msg.textContent = 'Tải đề thất bại: ' + e.message; }
+});
+
+function renderFilter() {
+  const sel = $('filterExam');
+  const cur = sel.value;
+  sel.innerHTML = '<option value="">— Tất cả các đề —</option>' + examsCache.map((e) => `<option value="${e.id}">${esc(e.title)} (${e.id})</option>`).join('');
+  sel.value = cur;
+  updateExportLink();
+}
+function updateExportLink() {
+  const id = $('filterExam').value;
+  $('exportBtn').href = '/api/admin/export.csv' + (id ? '?examId=' + encodeURIComponent(id) : '');
+}
+$('filterExam').addEventListener('change', () => { updateExportLink(); loadSubs(); });
+
+async function loadSubs() {
+  const id = $('filterExam').value;
+  const list = await api('/api/admin/submissions' + (id ? '?examId=' + encodeURIComponent(id) : ''));
+  $('subList').innerHTML = list.length ? `
+    <table><tr><th>Thời gian nộp</th><th>Đề</th><th>Họ tên</th><th>Lớp</th><th>Điểm</th><th></th></tr>
+    ${list.map((s) => `<tr>
+      <td>${new Date(s.submittedAt).toLocaleString('vi-VN')}</td><td>${esc(s.examId)}</td>
+      <td>${esc(s.name)}</td><td>${esc(s.className)}</td><td><b>${s.total}</b></td>
+      <td class="flex"><button class="btn secondary small" onclick="viewSub('${s.id}')">Xem</button>
+      <button class="btn danger small" onclick="delSub('${s.id}')">Xoá</button></td></tr>`).join('')}
+    </table>` : '<p>Chưa có bài nộp nào.</p>';
+}
+window.viewSub = async (id) => {
+  const d = await api('/api/admin/submissions/' + id);
+  const s = d.submission;
+  const txt = [
+    `${s.name} — Lớp ${s.className} — Đề ${s.examId}`,
+    `Nộp lúc: ${new Date(s.submittedAt).toLocaleString('vi-VN')}`,
+    `Điểm: Phần I ${s.scorePart1} • Phần II ${s.scorePart2} • Phần III ${s.scorePart3} • Tổng ${s.total}`,
+    '',
+    'Đáp án học sinh đã làm:',
+    'Phần I: ' + (s.answers.part1 || []).map((a, i) => `${i + 1}:${a || '—'}`).join('  '),
+    'Phần II: ' + (s.answers.part2 || []).map((q, i) => `${i + 1}:${(q || []).join('') || '—'}`).join('  '),
+    'Phần III: ' + (s.answers.part3 || []).map((a, i) => `${i + 1}:${a || '—'}`).join('  '),
+    d.correctAnswers ? 'Đáp án đúng — Phần I: ' + d.correctAnswers.part1.join(' ') +
+      ' | Phần II: ' + d.correctAnswers.part2.map((q) => q.join('')).join(' ') +
+      ' | Phần III: ' + d.correctAnswers.part3.join('; ') : '',
+  ].join('\n');
+  $('subDetail').innerHTML = `<h4>Chi tiết bài nộp</h4><pre class="detail">${esc(txt)}</pre>`;
+};
+window.delSub = async (id) => {
+  if (!confirm('Xoá bài nộp này?')) return;
+  await api('/api/admin/submissions/' + id, { method: 'DELETE' });
+  $('subDetail').innerHTML = '';
+  loadSubs();
+};
+
+// Nếu đã có cookie đăng nhập từ trước thì vào thẳng panel
+showPanel();

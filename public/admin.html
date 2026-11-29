@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quản lý đề thi — Giáo viên</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="brand">
+  <h1>Trang quản lý của giáo viên</h1>
+  <p>Thêm đề mới, copy link gửi học sinh, xem bài nộp và xuất kết quả</p>
+</header>
+<div class="wrap">
+  <!-- Đăng nhập -->
+  <div class="card" id="loginBox">
+    <label for="pw">Mật khẩu quản lý</label>
+    <input type="password" id="pw" placeholder="Nhập mật khẩu (mặc định admin101 nếu chưa đặt ADMIN_PASSWORD)">
+    <button class="btn" id="loginBtn">Đăng nhập</button>
+    <p class="err" id="loginErr"></p>
+  </div>
+
+  <div id="panel" style="display:none">
+    <div class="flex" style="justify-content:space-between">
+      <h2>Quản lý</h2>
+      <button class="btn secondary small" id="logoutBtn">Đăng xuất</button>
+    </div>
+
+    <!-- Thêm đề mới -->
+    <div class="card">
+      <h3>➕ Thêm đề mới bằng file JSON</h3>
+      <p class="muted">Chọn file <b>.json</b> theo đúng định dạng mẫu (xem file <b>mau-de-thi.json</b> trong thư mục dự án, hoặc nhờ Muse chuyển từ file Word đề + Excel đáp án). Tải lên xong, link thi của đề sẽ hiện ngay ở danh sách bên dưới để copy gửi học sinh.</p>
+      <input type="file" id="examFile" accept=".json,application/json">
+      <button class="btn" id="uploadBtn">Tải đề lên</button>
+      <p id="uploadMsg"></p>
+    </div>
+
+    <!-- Danh sách đề -->
+    <div class="card">
+      <h3>📚 Danh sách đề</h3>
+      <div id="examList">Đang tải…</div>
+    </div>
+
+    <!-- Bài nộp -->
+    <div class="card">
+      <h3>📝 Bài nộp của học sinh</h3>
+      <div class="flex">
+        <select id="filterExam" style="max-width:320px"></select>
+        <a class="btn small" id="exportBtn" href="#" target="_blank">⬇ Xuất CSV (mở bằng Excel)</a>
+      </div>
+      <div id="subList">Đang tải…</div>
+      <div id="subDetail"></div>
+    </div>
+  </div>
+</div>
+<script src="/admin.js"></script>
+</body>
+</html>

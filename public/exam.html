@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Làm bài thi thử</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div id="timer">45:00</div>
+<header class="brand">
+  <h1 id="exam-title">Đang tải đề…</h1>
+  <p id="exam-header"></p>
+  <p id="exam-meta"></p>
+</header>
+<div class="wrap">
+  <!-- Bước 1: nhập thông tin -->
+  <div class="card" id="intro">
+    <label for="name">Họ và tên</label>
+    <input type="text" id="name" placeholder="Ví dụ: Nguyễn Văn A" autocomplete="name">
+    <label for="className">Lớp</label>
+    <input type="text" id="className" placeholder="Ví dụ: 12A1">
+    <p class="muted">Bấm “Bắt đầu làm bài” thì đồng hồ mới chạy. Hết giờ hệ thống tự nộp bài.</p>
+    <button class="btn" id="startBtn">Bắt đầu làm bài</button>
+    <p class="err" id="introErr"></p>
+  </div>
+
+  <!-- Bước 2: làm bài -->
+  <form id="examForm" style="display:none">
+    <div class="card"><h2>Phần I. Trắc nghiệm nhiều phương án lựa chọn (4,5 điểm)</h2><div id="part1"></div></div>
+    <div class="card"><h2>Phần II. Trắc nghiệm đúng – sai (4,0 điểm)</h2><div id="part2"></div></div>
+    <div class="card"><h2>Phần III. Trả lời ngắn (1,5 điểm)</h2><div id="part3"></div></div>
+    <button class="btn" type="submit" id="submitBtn">Nộp bài</button>
+    <p class="err" id="submitErr"></p>
+  </form>
+
+  <!-- Bước 3: kết quả -->
+  <div class="card" id="result" style="display:none"></div>
+</div>
+<script src="/exam.js"></script>
+</body>
+</html>
