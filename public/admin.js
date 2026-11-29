@@ -47,11 +47,11 @@ async function showPanel() {
   loadSubs();
 }
 
-// ----- Tab: chuyển qua lại giữa Tải đề lên / Cài đặt đề / Các đề đang mở / Tài khoản giáo viên -----
+// ----- Tab: chuyển qua lại giữa Tải đề lên / Cài đặt đề / Các đề đang mở / Kết quả thi HS / Tài khoản giáo viên -----
 // Chỉ ẩn/hiện, không tải lại dữ liệu nên trạng thái đang mở (bài nộp, form...) được giữ nguyên.
 window.switchTab = (name) => {
-  const panels = { upload: $('tabUpload'), settings: $('tabSettings'), open: $('tabOpen'), users: $('tabUsers') };
-  const btns = { upload: $('tabBtnUpload'), settings: $('tabBtnSettings'), open: $('tabBtnOpen'), users: $('tabBtnUsers') };
+  const panels = { upload: $('tabUpload'), settings: $('tabSettings'), open: $('tabOpen'), results: $('tabResults'), users: $('tabUsers') };
+  const btns = { upload: $('tabBtnUpload'), settings: $('tabBtnSettings'), open: $('tabBtnOpen'), results: $('tabBtnResults'), users: $('tabBtnUsers') };
   for (const k of Object.keys(panels)) {
     panels[k].style.display = k === name ? 'block' : 'none';
     btns[k].classList.toggle('active', k === name);

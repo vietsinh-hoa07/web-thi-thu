@@ -29,6 +29,7 @@
       <button class="tabbtn active" id="tabBtnUpload" onclick="switchTab('upload')">Tải đề lên</button>
       <button class="tabbtn" id="tabBtnSettings" onclick="switchTab('settings')">Cài đặt đề</button>
       <button class="tabbtn" id="tabBtnOpen" onclick="switchTab('open')">Các đề đang mở</button>
+      <button class="tabbtn" id="tabBtnResults" onclick="switchTab('results')">Kết quả thi HS</button>
       <button class="tabbtn" id="tabBtnUsers" onclick="switchTab('users')" style="display:none">Tài khoản giáo viên</button>
     </div>
 
@@ -50,17 +51,6 @@
       <h3>📚 Danh sách đề</h3>
       <div id="examList">Đang tải…</div>
     </div>
-
-    <!-- Bài nộp -->
-    <div class="card">
-      <h3>📝 Bài nộp của học sinh</h3>
-      <div class="flex">
-        <select id="filterExam" style="max-width:320px"></select>
-        <a class="btn small" id="exportBtn" href="#" target="_blank">⬇ Xuất CSV (mở bằng Excel)</a>
-      </div>
-      <div id="subList">Đang tải…</div>
-      <div id="subDetail"></div>
-    </div>
     </div><!-- /tabSettings -->
 
     <!-- TAB: Các đề đang mở (gửi link cho học sinh) -->
@@ -73,6 +63,19 @@
         <div id="shareList">Đang tải…</div>
       </div>
     </div>
+
+    <!-- TAB: Kết quả thi HS -->
+    <div id="tabResults" style="display:none">
+    <div class="card">
+      <h3>📝 Kết quả thi HS</h3>
+      <div class="flex">
+        <select id="filterExam" style="max-width:320px"></select>
+        <a class="btn small" id="exportBtn" href="#" target="_blank">⬇ Xuất CSV (mở bằng Excel)</a>
+      </div>
+      <div id="subList">Đang tải…</div>
+      <div id="subDetail"></div>
+    </div>
+    </div><!-- /tabResults -->
 
     <!-- TAB: Tài khoản giáo viên (chỉ quản trị chính thấy) -->
     <div id="tabUsers" style="display:none">
