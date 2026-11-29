@@ -26,25 +26,25 @@
   <div id="panel" style="display:none">
     <!-- Thanh tab -->
     <div class="tabbar" id="tabBar">
-      <button class="tabbtn active" id="tabBtnQuanLy" onclick="switchTab('quanly')">Quản lý</button>
-      <button class="tabbtn" id="tabBtnThiThu" onclick="switchTab('thithu')">Thi thử</button>
+      <button class="tabbtn active" id="tabBtnUpload" onclick="switchTab('upload')">Tải đề lên</button>
+      <button class="tabbtn" id="tabBtnSettings" onclick="switchTab('settings')">Cài đặt đề</button>
+      <button class="tabbtn" id="tabBtnOpen" onclick="switchTab('open')">Các đề đang mở</button>
       <button class="tabbtn" id="tabBtnUsers" onclick="switchTab('users')" style="display:none">Tài khoản giáo viên</button>
     </div>
 
-    <!-- TAB: Quản lý -->
-    <div id="tabQuanLy">
-    <!-- Thêm đề mới -->
+    <!-- TAB: Tải đề lên -->
+    <div id="tabUpload">
     <div class="card">
-      <h3>➕ Thêm đề mới bằng file JSON hoặc file Word</h3>
-      <p class="muted">Hai cách tải đề lên đều được:<br>
-      • File <b>.json</b> theo đúng định dạng mẫu (xem file <b>mau-de-thi.json</b> trong thư mục dự án).<br>
-      • File <b>Word .docx</b> soạn theo file mẫu: <a href="/mau-de-thi.docx" download><b>⬇ Tải file Word mẫu (mau-de-thi.docx)</b></a> — trong file Word, đáp án đúng chỉ cần <b>tô đỏ</b> hoặc <b>gạch chân</b>. Riêng <b>Phần II</b>: ý nào <b>đúng</b> thì tô đỏ/gạch chân ngay trên nội dung của ý đó, ý <b>sai</b> thì để nguyên, không đánh dấu (không cần ghi chữ Đúng/Sai). Phần III ghi đáp án (là một số) ở dòng “Đáp án: ...”. Câu hỏi nào có <b>hình minh họa</b> thì cứ chèn hình trực tiếp trong Word, đặt ngay trong nội dung của câu đó — hệ thống sẽ tự trích hình và gắn vào đúng câu (mỗi hình tối đa 2 MB, cả đề tối đa 15 MB, định dạng png/jpg/gif/webp).<br>
-      Tải lên xong, link thi của đề sẽ hiện ngay ở danh sách bên dưới để copy gửi học sinh.</p>
+      <h3>➕ Tải đề lên</h3>
       <input type="file" id="examFile" accept=".json,.docx,application/json,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
       <button class="btn" id="uploadBtn">Tải đề lên</button>
+      <a class="btn secondary" href="/mau-de-thi.docx" download>Mẫu đề</a>
       <p id="uploadMsg"></p>
     </div>
+    </div><!-- /tabUpload -->
 
+    <!-- TAB: Cài đặt đề -->
+    <div id="tabSettings" style="display:none">
     <!-- Danh sách đề -->
     <div class="card">
       <h3>📚 Danh sách đề</h3>
@@ -61,15 +61,15 @@
       <div id="subList">Đang tải…</div>
       <div id="subDetail"></div>
     </div>
-    </div><!-- /tabQuanLy -->
+    </div><!-- /tabSettings -->
 
-    <!-- TAB: Thi thử (gửi link cho học sinh) -->
-    <div id="tabThiThu" style="display:none">
+    <!-- TAB: Các đề đang mở (gửi link cho học sinh) -->
+    <div id="tabOpen" style="display:none">
       <img class="banner-img" src="/img/banner-hoa-hoc.png" alt="Hình minh họa hóa học">
       <div class="card">
-        <h3>📝 Thi thử — các đề đang mở</h3>
+        <h3>📝 Các đề đang mở</h3>
         <p><a class="btn secondary small" href="/" target="_blank">Trang chủ học sinh</a></p>
-        <p class="muted">Copy link của đề đang mở để gửi cho học sinh. Bật/tắt đề ở tab “Quản lý”, danh sách này sẽ tự cập nhật.</p>
+        <p class="muted">Copy link của đề đang mở để gửi cho học sinh. Bật/tắt đề ở tab “Cài đặt đề”, danh sách này sẽ tự cập nhật.</p>
         <div id="shareList">Đang tải…</div>
       </div>
     </div>

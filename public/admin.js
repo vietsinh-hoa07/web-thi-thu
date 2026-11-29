@@ -40,26 +40,26 @@ async function showPanel() {
   } else {
     $('usersCard').style.display = 'none';
     $('tabBtnUsers').style.display = 'none';
-    switchTab('quanly');
+    switchTab('upload');
   }
   renderExams();
   renderFilter();
   loadSubs();
 }
 
-// ----- Tab: chuyển qua lại giữa Quản lý / Thi thử / Tài khoản giáo viên -----
+// ----- Tab: chuyển qua lại giữa Tải đề lên / Cài đặt đề / Các đề đang mở / Tài khoản giáo viên -----
 // Chỉ ẩn/hiện, không tải lại dữ liệu nên trạng thái đang mở (bài nộp, form...) được giữ nguyên.
 window.switchTab = (name) => {
-  const panels = { quanly: $('tabQuanLy'), thithu: $('tabThiThu'), users: $('tabUsers') };
-  const btns = { quanly: $('tabBtnQuanLy'), thithu: $('tabBtnThiThu'), users: $('tabBtnUsers') };
+  const panels = { upload: $('tabUpload'), settings: $('tabSettings'), open: $('tabOpen'), users: $('tabUsers') };
+  const btns = { upload: $('tabBtnUpload'), settings: $('tabBtnSettings'), open: $('tabBtnOpen'), users: $('tabBtnUsers') };
   for (const k of Object.keys(panels)) {
     panels[k].style.display = k === name ? 'block' : 'none';
     btns[k].classList.toggle('active', k === name);
   }
-  if (name === 'thithu') renderShareList();
+  if (name === 'open') renderShareList();
 };
 
-// ----- Tab Thi thử: danh sách đề đang mở để gửi link cho học sinh -----
+// ----- Tab Các đề đang mở: danh sách đề đang mở để gửi link cho học sinh -----
 function renderShareList() {
   const active = examsCache.filter((e) => e.active);
   $('shareList').innerHTML = active.length ? active.map((e) => {
@@ -249,7 +249,7 @@ $('uploadBtn').addEventListener('click', async () => {
       res = await api('/api/admin/exams', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(exam) });
     }
     msg.className = 'ok';
-    msg.innerHTML = `Đã thêm đề thành công! Link thi để gửi học sinh: <b>${location.origin}${res.link}</b> (bấm “Copy link” ở danh sách đề bên dưới).`;
+    msg.innerHTML = `Đã thêm đề thành công! Link thi để gửi học sinh: <b>${location.origin}${res.link}</b> (bấm “Copy link” ở tab “Cài đặt đề”).`;
     showPanel();
   } catch (e) { msg.className = 'err'; msg.textContent = 'Tải đề thất bại: ' + e.message; }
 });
