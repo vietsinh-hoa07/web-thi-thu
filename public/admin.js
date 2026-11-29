@@ -90,10 +90,11 @@ async function loadSubs() {
   const id = $('filterExam').value;
   const list = await api('/api/admin/submissions' + (id ? '?examId=' + encodeURIComponent(id) : ''));
   $('subList').innerHTML = list.length ? `
-    <table><tr><th>Thời gian nộp</th><th>Đề</th><th>Họ tên</th><th>Lớp</th><th>Điểm</th><th></th></tr>
+    <table><tr><th>Thời gian nộp</th><th>Đề</th><th>Họ tên</th><th>Lớp</th><th>Điểm</th><th>Rời tab thi</th><th></th></tr>
     ${list.map((s) => `<tr>
       <td>${new Date(s.submittedAt).toLocaleString('vi-VN')}</td><td>${esc(s.examId)}</td>
       <td>${esc(s.name)}</td><td>${esc(s.className)}</td><td><b>${s.total}</b></td>
+      <td>${(s.violations ?? 0) > 0 ? `<b style="color:#b91c1c">${s.violations} lần</b>` : '0'}</td>
       <td class="flex"><button class="btn secondary small" onclick="viewSub('${s.id}')">Xem</button>
       <button class="btn danger small" onclick="delSub('${s.id}')">Xoá</button></td></tr>`).join('')}
     </table>` : '<p>Chưa có bài nộp nào.</p>';
@@ -105,6 +106,7 @@ window.viewSub = async (id) => {
     `${s.name} — Lớp ${s.className} — Đề ${s.examId}`,
     `Nộp lúc: ${new Date(s.submittedAt).toLocaleString('vi-VN')}`,
     `Điểm: Phần I ${s.scorePart1} • Phần II ${s.scorePart2} • Phần III ${s.scorePart3} • Tổng ${s.total}`,
+    `Số lần rời khỏi tab thi: ${s.violations ?? 0}`,
     '',
     'Đáp án học sinh đã làm:',
     'Phần I: ' + (s.answers.part1 || []).map((a, i) => `${i + 1}:${a || '—'}`).join('  '),

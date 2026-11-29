@@ -22,6 +22,7 @@
     <label for="className">Lớp</label>
     <input type="text" id="className" placeholder="Ví dụ: 12A1">
     <p class="muted">Bấm “Bắt đầu làm bài” thì đồng hồ mới chạy. Hết giờ hệ thống tự nộp bài.</p>
+    <p class="muted"><b>Lưu ý:</b> trong lúc làm bài, em không được rời khỏi tab thi (chuyển tab, mở ứng dụng khác, thu nhỏ cửa sổ…). Rời tab lần 1 sẽ bị cảnh báo và ghi lại; rời tab lần 2 bài thi sẽ <b>tự động nộp ngay</b>.</p>
     <button class="btn" id="startBtn">Bắt đầu làm bài</button>
     <p class="err" id="introErr"></p>
   </div>
@@ -37,6 +38,16 @@
 
   <!-- Bước 3: kết quả -->
   <div class="card" id="result" style="display:none"></div>
+</div>
+
+<!-- Cảnh báo rời tab thi (lần 1) -->
+<div id="warnModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:999;align-items:center;justify-content:center">
+  <div class="card" style="max-width:480px;margin:16px;text-align:center">
+    <h2 style="color:#b91c1c">Cảnh báo: rời khỏi tab thi</h2>
+    <p>Hệ thống đã ghi nhận em vừa <b>rời khỏi tab thi</b> (chuyển sang tab/ứng dụng khác hoặc thu nhỏ cửa sổ). Hành vi này đã được ghi lại và giáo viên sẽ thấy trong kết quả bài nộp.</p>
+    <p>Nếu em rời khỏi tab thi <b>thêm một lần nữa</b>, bài thi sẽ <b>tự động nộp ngay lập tức</b> với những đáp án đã làm.</p>
+    <button class="btn" id="warnOkBtn" type="button">Em đã hiểu, tiếp tục làm bài</button>
+  </div>
 </div>
 <script src="/exam.js"></script>
 </body>
