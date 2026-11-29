@@ -4,7 +4,7 @@ Một trang web thi thử **tự host** dùng cho mọi lần thi:
 
 - Giáo viên **tải file JSON của đề thi lên** trang quản lý → hệ thống tạo **link thi riêng** cho đề đó → copy link gửi học sinh qua Zalo.
 - Học sinh mở link, làm bài (đồng hồ đếm ngược, hết giờ tự nộp), hệ thống **chấm điểm ngay ở máy chủ** và **tự lưu bài nộp về cho giáo viên** — học sinh không cần gửi lại gì.
-- Đáp án chỉ lưu ở phía máy chủ, **không có trong trang thi**; học sinh chỉ thấy đáp án đúng sau khi đã nộp bài.
+- Đáp án chỉ lưu ở phía máy chủ, **không có trong trang thi**. Học sinh xem được đáp án **chỉ khi giáo viên mở** cho từng đề (xem mục “Mở đáp án cho học sinh” bên dưới) — tránh việc học sinh làm xong chụp đáp án gửi cho bạn khác đang thi.
 
 Hệ thống đã nạp sẵn đề mẫu: **Hóa học 12, cuối kì 1, mã đề 101** (link thi: `/thi/hoa12-101`).
 
@@ -25,7 +25,19 @@ Web viết bằng **Node.js thuần** (chỉ dùng module có sẵn, không có 
 
 1. Mở link giáo viên gửi → nhập **họ tên** và **lớp** → bấm **Bắt đầu làm bài** (lúc này đồng hồ mới chạy).
 2. Làm bài: Phần I chọn 1 đáp án A–D; Phần II mỗi ý chọn Đúng/Sai; Phần III gõ đáp án số (gõ dấu phẩy `6,8` hay dấu chấm `6.8` đều được).
-3. Bấm **Nộp bài** (hoặc hết giờ hệ thống tự nộp) → xem điểm từng phần, tổng điểm và đáp án đúng để đối chiếu.
+3. Bấm **Nộp bài** (hoặc hết giờ hệ thống tự nộp) → xem điểm từng phần và tổng điểm. Đáp án đúng chỉ hiện nếu giáo viên đã mở xem đáp án cho đề này (mục dưới).
+
+### Mở đáp án cho học sinh (giáo viên cài cho từng đề)
+
+Trong `/admin`, mỗi đề ở mục **Danh sách đề** có ô cài đặt **“Xem đáp án của học sinh”** với 3 lựa chọn, chọn xong bấm **Lưu cài đặt đáp án**:
+
+- **Không cho xem đáp án** (mặc định): nộp bài xong học sinh chỉ thấy điểm, không thấy đáp án.
+- **Cho xem ngay sau khi nộp**: vừa nộp xong học sinh thấy luôn đáp án đúng để đối chiếu.
+- **Cho xem từ thời điểm…**: chọn ngày giờ mở đáp án (ví dụ sau khi cả lớp thi xong, hoặc 20h tối cùng ngày). Trước giờ đó học sinh chỉ thấy điểm và dòng thông báo giờ mở; tới giờ thì xem được.
+
+Khi đáp án đã mở, học sinh vào lại link thi, nhập đúng **họ tên + lớp** đã dùng khi nộp bài, bấm **“Xem lại bài đã nộp”** ở màn hình bắt đầu → thấy từng câu mình đã chọn cạnh đáp án đúng, câu nào sai, kèm **hướng dẫn giải** nếu đề có ghi. (Hệ thống lấy bài nộp **mới nhất** khớp họ tên + lớp đó.)
+
+Cài đặt này cũng đặt sẵn được ngay trong file JSON của đề bằng hai trường `showAnswers` (`"off"` / `"immediate"` / `"scheduled"`) và `answersReleaseAt` (thời điểm mở, dạng ISO — chỉ cần khi `scheduled`), và mỗi câu hỏi có thể thêm trường `explanation` (hướng dẫn giải) để hiện khi học sinh xem lại bài.
 
 ### Giáo viên xem kết quả
 
@@ -83,6 +95,8 @@ Mỗi đề là **một file `.json`** có cấu trúc như file mẫu **`mau-de
 - `part2`: mỗi câu đúng 4 ý a–d, `answer` của mỗi ý là `"Đ"` (đúng) hoặc `"S"` (sai).
 - `part3`: `answer` là một **số** (dùng dấu chấm thập phân trong file JSON, ví dụ `6.8`).
 - Đáp án trong file JSON chỉ được máy chủ dùng để chấm, **không gửi xuống trang thi**.
+- Không bắt buộc: `showAnswers` + `answersReleaseAt` — cài sẵn chế độ mở đáp án cho học sinh (xem mục “Mở đáp án cho học sinh” ở trên; không khai thì mặc định `"off"`).
+- Không bắt buộc: mỗi câu hỏi (cả 3 phần) có thể thêm `explanation` — hướng dẫn giải, chỉ hiện khi học sinh xem lại bài sau khi đáp án đã mở.
 
 **Thực tế làm đề mới rất đơn giản:** thầy/cô cứ gửi **file Word đề + file Excel đáp án** cho Muse như trước nay vẫn làm, nhờ Muse *“chuyển thành file JSON đúng mẫu mau-de-thi.json”*, nhận file JSON về rồi tải lên `/admin` là có link thi ngay.
 

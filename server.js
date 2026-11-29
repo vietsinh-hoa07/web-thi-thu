@@ -9,8 +9,11 @@
  * Dữ liệu (đề + bài nộp) lưu ở file JSON trong data/ khi chạy máy chủ thường,
  * hoặc ở Upstash Redis khi có biến môi trường UPSTASH_REDIS_REST_URL +
  * UPSTASH_REDIS_REST_TOKEN (bản Vercel — xem VERCEL.md).
- * Đáp án chỉ nằm ở server, KHÔNG bao giờ gửi xuống trang thi
- * (chỉ gửi kèm trong kết quả SAU khi học sinh đã nộp bài).
+ * Đáp án chỉ nằm ở server, KHÔNG bao giờ gửi xuống trang thi. Sau khi nộp bài,
+ * học sinh chỉ xem được đáp án khi giáo viên MỞ xem đáp án cho đề đó
+ * (trường showAnswers của đề: "off" = không cho xem, "immediate" = xem ngay
+ * sau khi nộp, "scheduled" = xem từ thời điểm answersReleaseAt). Học sinh xem
+ * lại bài đã nộp (đáp án + hướng dẫn giải nếu có) qua POST /api/review.
  */
 const http = require('http');
 const fs = require('fs');
@@ -200,11 +203,91 @@ function answerKey(exam) {
     part3: exam.part3.map((q) => q.answer),
   };
 }
+
+// ---------- Cài đặt mở đáp án cho học sinh ----------
+// Mỗi đề có showAnswers: "off" | "immediate" | "scheduled" và answersReleaseAt
+// (thời điểm mở đáp án, dạng ISO, chỉ dùng khi "scheduled"). Đề cũ chưa có hai
+// trường này thì coi như "off" (không cho xem) cho an toàn.
+function answerSettings(exam) {
+  const mode = ['off', 'immediate', 'scheduled'].includes(exam.showAnswers) ? exam.showAnswers : 'off';
+  const at = exam.answersReleaseAt ? String(exam.answersReleaseAt) : null;
+  return { showAnswers: mode, answersReleaseAt: at };
+}
+function answersReleased(exam, now = new Date()) {
+  const { showAnswers, answersReleaseAt } = answerSettings(exam);
+  if (showAnswers === 'immediate') return true;
+  if (showAnswers === 'scheduled' && answersReleaseAt) {
+    const t = Date.parse(answersReleaseAt);
+    return !Number.isNaN(t) && now.getTime() >= t;
+  }
+  return false;
+}
+// Chuẩn hoá cặp cài đặt từ dữ liệu gửi lên (file đề tải lên / trang admin).
+// Trả về { showAnswers, answersReleaseAt, errs } — errs rỗng là hợp lệ.
+function normalizeAnswerSettings(src) {
+  const errs = [];
+  let mode = src && src.showAnswers !== undefined ? src.showAnswers : 'off';
+  if (!['off', 'immediate', 'scheduled'].includes(mode)) {
+    errs.push('showAnswers phải là "off", "immediate" hoặc "scheduled"');
+    mode = 'off';
+  }
+  let at = null;
+  if (mode === 'scheduled') {
+    at = src && src.answersReleaseAt ? String(src.answersReleaseAt) : null;
+    if (!at || Number.isNaN(Date.parse(at))) errs.push('Chế độ "scheduled" cần answersReleaseAt là thời điểm hợp lệ (dạng ISO)');
+    else at = new Date(at).toISOString();
+  }
+  return { showAnswers: mode, answersReleaseAt: at, errs };
+}
+
+// Chuẩn hoá một đáp án Đúng/Sai học sinh đã chọn để hiển thị khi xem lại bài
+function displayTF(v) {
+  if (v === null || v === undefined || v === '') return null;
+  return isTrueVal(v) ? 'Đ' : 'S';
+}
+// Dựng nội dung xem lại bài: đáp án của học sinh cạnh đáp án đúng, đúng/sai
+// từng câu/ý, kèm hướng dẫn giải (explanation) nếu đề có. Chỉ gọi khi đáp án
+// đã được mở cho học sinh.
+function buildReview(exam, sub) {
+  const a = sub.answers || {};
+  const graded = gradeExam(exam, a);
+  const a1 = Array.isArray(a.part1) ? a.part1 : [];
+  const a2 = Array.isArray(a.part2) ? a.part2 : [];
+  const a3 = Array.isArray(a.part3) ? a.part3 : [];
+  return {
+    part1: exam.part1.map((q, i) => ({
+      question: q.question, options: q.options,
+      studentAnswer: a1[i] === null || a1[i] === undefined ? null : String(a1[i]).toUpperCase(),
+      correctAnswer: q.answer,
+      correct: graded.detail.part1[i],
+      explanation: q.explanation ?? null,
+    })),
+    part2: exam.part2.map((q, i) => ({
+      question: q.question,
+      items: q.items.map((it, j) => ({
+        label: it.label, text: it.text,
+        studentAnswer: displayTF(Array.isArray(a2[i]) ? a2[i][j] : null),
+        correctAnswer: isTrueVal(it.answer) ? 'Đ' : 'S',
+        correct: graded.detail.part2[i].items[j],
+      })),
+      explanation: q.explanation ?? null,
+    })),
+    part3: exam.part3.map((q, i) => ({
+      question: q.question,
+      studentAnswer: a3[i] === undefined ? null : a3[i],
+      correctAnswer: q.answer,
+      correct: graded.detail.part3[i],
+      explanation: q.explanation ?? null,
+    })),
+  };
+}
 function examSummary(exam, subs) {
+  const settings = answerSettings(exam);
   return {
     id: exam.id, title: exam.title, subject: exam.subject, grade: exam.grade,
     code: exam.code, durationMinutes: exam.durationMinutes, header: exam.header,
     active: exam.active !== false,
+    showAnswers: settings.showAnswers, answersReleaseAt: settings.answersReleaseAt,
     submissionCount: subs ? subs.filter((s) => s.examId === exam.id).length : undefined,
   };
 }
@@ -230,6 +313,11 @@ function validateExam(e) {
   (e.part3 || []).forEach((q, i) => {
     if (!q.question || Number.isNaN(parseNum(q.answer))) errs.push(`part3 câu ${i + 1}: cần question và answer là số`);
   });
+  // Cài đặt mở đáp án (không bắt buộc): nếu có thì phải hợp lệ
+  if (e.showAnswers !== undefined && !['off', 'immediate', 'scheduled'].includes(e.showAnswers))
+    errs.push('showAnswers phải là "off", "immediate" hoặc "scheduled"');
+  if (e.showAnswers === 'scheduled' && (!e.answersReleaseAt || Number.isNaN(Date.parse(e.answersReleaseAt))))
+    errs.push('showAnswers là "scheduled" thì cần answersReleaseAt (thời điểm mở đáp án, dạng ISO)');
   return errs;
 }
 
@@ -315,7 +403,49 @@ const handler = async (req, res) => {
         total: graded.total, submittedAt: new Date().toISOString(),
       };
       const subs = await loadSubs(); subs.push(sub); await saveSubs(subs);
-      return send(res, 200, { ...graded, correctAnswers: answerKey(exam), submissionId: sub.id, submittedAt: sub.submittedAt });
+      // Chỉ kèm đáp án + chi tiết đúng/sai khi giáo viên đã mở xem đáp án cho
+      // đề này (chế độ "immediate", hoặc "scheduled" đã tới giờ mở). Chưa mở
+      // thì kết quả chỉ có điểm số — tránh học sinh chụp đáp án gửi cho bạn
+      // khác đang thi.
+      const settings = answerSettings(exam);
+      const released = answersReleased(exam);
+      const result = {
+        scorePart1: graded.scorePart1, scorePart2: graded.scorePart2, scorePart3: graded.scorePart3,
+        total: graded.total, violations, submissionId: sub.id, submittedAt: sub.submittedAt,
+        answersMode: settings.showAnswers, answersReleaseAt: settings.answersReleaseAt, released,
+      };
+      if (released) { result.detail = graded.detail; result.correctAnswers = answerKey(exam); }
+      return send(res, 200, result);
+    }
+    // Học sinh xem lại bài đã nộp (đáp án + hướng dẫn giải) khi giáo viên đã mở
+    if (req.method === 'POST' && p === '/api/review') {
+      const body = await readBody(req);
+      const exam = (await loadExams()).find((e) => e.id === body.examId);
+      if (!exam) return send(res, 404, { error: 'Không tìm thấy đề' });
+      const name = String(body.name || '').trim();
+      const className = String(body.className || '').trim();
+      if (!name || !className) return send(res, 400, { error: 'Thiếu họ tên hoặc lớp' });
+      // Bài nộp MỚI NHẤT khớp họ tên + lớp (không phân biệt hoa/thường, bỏ
+      // khoảng trắng thừa ở hai đầu)
+      const norm = (s) => String(s || '').trim().toLowerCase();
+      let found = null;
+      for (const s of await loadSubs()) {
+        if (s.examId === exam.id && norm(s.name) === norm(name) && norm(s.className) === norm(className)) {
+          if (!found || s.submittedAt > found.submittedAt) found = s;
+        }
+      }
+      if (!found) return send(res, 404, { error: 'Chưa tìm thấy bài nộp nào khớp họ tên và lớp này. Em kiểm tra lại đúng họ tên và lớp đã dùng khi nộp bài.' });
+      const settings = answerSettings(exam);
+      const released = answersReleased(exam);
+      const common = {
+        examId: exam.id, examTitle: exam.title,
+        name: found.name, className: found.className,
+        scorePart1: found.scorePart1, scorePart2: found.scorePart2, scorePart3: found.scorePart3,
+        total: found.total, violations: found.violations ?? 0, submittedAt: found.submittedAt,
+        answersMode: settings.showAnswers, answersReleaseAt: settings.answersReleaseAt,
+      };
+      if (!released) return send(res, 200, { ...common, released: false });
+      return send(res, 200, { ...common, released: true, review: buildReview(exam, found) });
     }
 
     // ===== API admin: đăng nhập =====
@@ -347,9 +477,25 @@ const handler = async (req, res) => {
         if (errs.length) return send(res, 400, { error: errs.join('; ') });
         const exams = await loadExams();
         if (exams.some((e) => e.id === body.id)) return send(res, 409, { error: `Đã có đề id "${body.id}". Hãy xoá đề cũ hoặc đổi id.` });
-        const exam = { ...body, active: true };
+        // Cài đặt mở đáp án trong file đề (không bắt buộc): chuẩn hoá về
+        // "off"/null nếu không khai, giữ nguyên explanation từng câu nếu có
+        const settings = normalizeAnswerSettings(body);
+        const exam = { ...body, active: true, showAnswers: settings.showAnswers, answersReleaseAt: settings.answersReleaseAt };
         exams.push(exam); await saveExams(exams);
         return send(res, 201, { ok: true, exam: examSummary(exam, subs), link: `/thi/${exam.id}` });
+      }
+      // Giáo viên chỉnh cài đặt mở đáp án của một đề
+      const settingsMatch = p.match(/^\/api\/admin\/exams\/([a-z0-9-]+)\/answer-settings$/i);
+      if (settingsMatch && req.method === 'POST') {
+        const body = await readBody(req);
+        const exams = await loadExams(); const exam = exams.find((e) => e.id === settingsMatch[1]);
+        if (!exam) return send(res, 404, { error: 'Không tìm thấy đề' });
+        const settings = normalizeAnswerSettings(body);
+        if (settings.errs.length) return send(res, 400, { error: settings.errs.join('; ') });
+        exam.showAnswers = settings.showAnswers;
+        exam.answersReleaseAt = settings.answersReleaseAt;
+        await saveExams(exams);
+        return send(res, 200, { ok: true, exam: examSummary(exam, subs) });
       }
       const examAdminMatch = p.match(/^\/api\/admin\/exams\/([a-z0-9-]+)$/i);
       if (examAdminMatch && req.method === 'PATCH') {

@@ -5,6 +5,8 @@
   "grade": "Lớp 12",
   "code": "101",
   "durationMinutes": 45,
+  "showAnswers": "off",
+  "answersReleaseAt": null,
   "header": {
     "so": "Sở GD&ĐT Đắk Lắk",
     "school": "Trường THPT Cư M'gar",
