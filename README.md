@@ -17,7 +17,9 @@ Web viết bằng **Node.js thuần** (chỉ dùng module có sẵn, không có 
 ### Giáo viên thêm một đề thi mới
 
 1. Mở `https://<tên-web-của-bạn>/admin`, đăng nhập bằng mật khẩu quản lý.
-2. Ở mục **“Thêm đề mới bằng file JSON”**, chọn file `.json` của đề rồi bấm **Tải đề lên**.
+2. Ở mục **“Thêm đề mới”**, chọn file đề rồi bấm **Tải đề lên**. Có hai dạng file được nhận:
+   - File `.json` theo định dạng mẫu (file `mau-de-thi.json`, xem mục 2 bên dưới).
+   - File Word `.docx` soạn theo **file mẫu `mau-de-thi.docx`** (có nút tải ngay trong trang quản lý): đáp án đúng được **tô đỏ hoặc gạch chân** — Phần I đánh dấu trên phương án đúng; **Phần II: mỗi ý chỉ ghi nội dung phát biểu, ý nào đúng thì đánh dấu ngay trên nội dung của ý đó, ý sai để nguyên không đánh dấu (không cần ghi chữ Đúng/Sai)**; Phần III ghi đáp án (bắt buộc là một số) ở dòng `Đáp án: ...`, có thể thêm dòng `Lời giải: ...` làm hướng dẫn giải. Câu nào ghi thiếu/sai quy ước, hệ thống báo lỗi nêu đích danh câu đó.
 3. Tải lên thành công, vào mục **Danh sách đề**, bấm **Copy link** của đề đó (dạng `https://<tên-web>/thi/hoa12-101`) và gửi cho học sinh qua Zalo / nhóm lớp.
 4. Khi không muốn học sinh vào làm nữa, bấm **Tắt đề**. Cần thì **Xoá đề** (bài nộp cũ vẫn giữ).
 

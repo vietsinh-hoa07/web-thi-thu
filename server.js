@@ -366,8 +366,11 @@ function validateExam(e) {
 
 // ---------- Đọc file Word (.docx) theo file mẫu ----------
 // Giáo viên soạn đề trong file Word mẫu (mau-de-thi.docx): đáp án đúng được
-// TÔ ĐỎ hoặc GẠCH CHÂN; Phần III ghi đáp án ở dòng "Đáp án: ..."; dòng
-// "Lời giải: ..." (không bắt buộc) thành hướng dẫn giải của câu. Bộ đọc dưới
+// TÔ ĐỎ hoặc GẠCH CHÂN. Riêng Phần II: ý ĐÚNG thì tô đỏ/gạch chân ngay trên
+// nội dung của ý, ý SAI thì để nguyên không đánh dấu (cách ghi cũ — cuối ý
+// có "— Đúng / Sai" và đánh dấu vào chữ đúng — vẫn được nhận). Phần III ghi
+// đáp án (bắt buộc là số) ở dòng "Đáp án: ..."; dòng "Lời giải: ..." (không
+// bắt buộc) thành hướng dẫn giải của câu. Bộ đọc dưới
 // đây chỉ dùng module có sẵn của Node: tự giải nén zip (zlib) và đọc
 // word/document.xml, giữ lại định dạng đỏ/gạch chân của từng run chữ.
 function docxDocumentXml(buf) {
@@ -489,6 +492,7 @@ function parseDocxExam(buf) {
       if (cur.explanation) q.explanation = cur.explanation;
       part1.push(q);
     } else if (part === 2) {
+      cur.items.forEach((it) => { delete it._marked; }); // bỏ cờ tạm theo dõi đánh dấu (cách ghi mới)
       const q = { question: cur.question, items: cur.items };
       if (cur.explanation) q.explanation = cur.explanation;
       part2.push(q);
@@ -549,39 +553,63 @@ function parseDocxExam(buf) {
       curOptKey = key; sink = 'option';
       continue;
     }
-    // Phần II: dòng ý a–d, cuối ý có "— Đúng / Sai", đáp án đúng được đánh dấu
+    // Phần II: dòng ý a–d. Hai cách ghi đáp án đều được nhận:
+    //  - Cách mới: ý chỉ ghi nội dung phát biểu; ý ĐÚNG thì chính nội dung ý
+    //    được tô đỏ/gạch chân, ý SAI thì để nguyên không đánh dấu gì.
+    //  - Cách cũ: cuối ý có cặp "Đúng / Sai" (vd "— Đúng / Sai") và chữ đúng
+    //    với đáp án được tô đỏ/gạch chân.
+    // Nhận biết: cuối dòng ý có cặp Đúng/Sai thì theo cách cũ, ngược lại theo
+    // cách mới.
     if (part === 2 && (m = t.match(/^([a-d])[.)]\s*/))) {
       const label = m[1].toLowerCase();
       const rest = t.slice(m[0].length);
       const zone = rest.match(/(đúng|sai)\s*\/\s*(đúng|sai)\s*$/i);
-      if (!zone) fail(`Phần II Câu ${cur.num} ý ${label}: thiếu phần "— Đúng / Sai" ở cuối ý theo mẫu`);
-      const itemText = rest.slice(0, zone.index).replace(/[\s—–-]+$/, '').trim();
-      const zoneStart = lead + m[0].length + zone.index;
-      const w1 = zone[1];
-      const w2 = zone[2];
-      const w1Start = zoneStart;
-      const w2Start = zoneStart + zone[0].lastIndexOf(w2);
-      const w1Marked = spanMarked(para, w1Start, w1Start + w1.length);
-      const w2Marked = spanMarked(para, w2Start, w2Start + w2.length);
-      if (w1Marked && w2Marked) fail(`Phần II Câu ${cur.num} ý ${label}: cả Đúng và Sai đều được tô đỏ/gạch chân — chỉ đánh dấu một đáp án`);
-      if (!w1Marked && !w2Marked) fail(`Phần II Câu ${cur.num} ý ${label}: chưa thấy đáp án được tô đỏ/gạch chân (hãy tô đỏ hoặc gạch chân chữ Đúng hoặc Sai đúng với đáp án)`);
-      const correctWord = w1Marked ? w1 : w2;
-      curItem = { label, text: itemText, answer: /đúng/i.test(correctWord) ? 'Đ' : 'S' };
+      if (zone) {
+        // Cách cũ: đáp án là chữ Đúng/Sai được đánh dấu ở cuối ý
+        const itemText = rest.slice(0, zone.index).replace(/[\s—–-]+$/, '').trim();
+        const zoneStart = lead + m[0].length + zone.index;
+        const w1 = zone[1];
+        const w2 = zone[2];
+        const w1Start = zoneStart;
+        const w2Start = zoneStart + zone[0].lastIndexOf(w2);
+        const w1Marked = spanMarked(para, w1Start, w1Start + w1.length);
+        const w2Marked = spanMarked(para, w2Start, w2Start + w2.length);
+        if (w1Marked && w2Marked) fail(`Phần II Câu ${cur.num} ý ${label}: cả Đúng và Sai đều được tô đỏ/gạch chân — chỉ đánh dấu một đáp án`);
+        if (!w1Marked && !w2Marked) fail(`Phần II Câu ${cur.num} ý ${label}: chưa thấy đáp án được tô đỏ/gạch chân (hãy tô đỏ hoặc gạch chân chữ Đúng hoặc Sai đúng với đáp án)`);
+        const correctWord = w1Marked ? w1 : w2;
+        curItem = { label, text: itemText, answer: /đúng/i.test(correctWord) ? 'Đ' : 'S' };
+      } else {
+        // Cách mới: nội dung ý có đoạn được tô đỏ/gạch chân ⇔ ý đó ĐÚNG;
+        // không có đánh dấu nào ⇔ ý đó SAI. Cờ _marked (xoá khi chốt câu)
+        // còn dùng để cộng dồn đánh dấu ở các dòng nối tiếp của ý.
+        const marked = spanMarked(para, lead + m[0].length, line.length);
+        curItem = { label, text: rest.trim(), answer: marked ? 'Đ' : 'S', _marked: marked };
+      }
       cur.items.push(curItem);
       sink = 'item';
       continue;
     }
-    // Phần III: dòng đáp án
-    if (part === 3 && (m = t.match(/^đáp án\s*:\s*(.+)$/i))) {
+    // Phần III: dòng đáp án — giá trị bắt buộc phải có và phải là một số
+    // (chấp nhận thập phân dấu phẩy hoặc dấu chấm, có thể có dấu +/-).
+    if (part === 3 && (m = t.match(/^đáp án\s*:\s*(.*)$/i))) {
       const raw = m[1].trim();
-      const num = parseNum(raw);
-      cur.answer = (!Number.isNaN(num) && /^-?[\d.,\s]+$/.test(raw)) ? num : raw;
+      if (!raw) fail(`Phần III Câu ${cur.num}: dòng "Đáp án:" chưa ghi giá trị đáp án`);
+      if (!/^[+-]?\d+([.,]\d+)?$/.test(raw.replace(/\s/g, '')))
+        fail(`Phần III Câu ${cur.num}: đáp án "${raw}" không phải là số hợp lệ — hãy ghi một số (ví dụ: 6 hoặc 6,8)`);
+      cur.answer = parseNum(raw);
       sink = null;
       continue;
     }
     // Dòng tiếp nối của phần đang đọc dở
     if (sink === 'explanation') cur.explanation = cur.explanation ? cur.explanation + '\n' + t : t;
-    else if (part === 2 && curItem) curItem.text += '\n' + t;
+    else if (part === 2 && curItem) {
+      curItem.text += '\n' + t;
+      // Cách ghi mới ở Phần II: dòng nối tiếp của ý có đánh dấu thì ý là ĐÚNG
+      if (curItem._marked === false && spanMarked(para, 0, line.length)) {
+        curItem._marked = true;
+        curItem.answer = 'Đ';
+      }
+    }
     else if (part === 1 && curOptKey) cur.options[curOptKey] += '\n' + t;
     else cur.question += '\n' + t;
   }
