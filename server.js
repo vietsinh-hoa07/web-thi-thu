@@ -1128,6 +1128,18 @@ const handler = async (req, res) => {
         if (examId) list = list.filter((s) => s.examId === examId);
         return send(res, 200, list);
       }
+      if (req.method === 'DELETE' && p === '/api/admin/submissions') {
+        // Xoá hàng loạt bài nộp theo bộ lọc đề hiện tại (không có examId = mọi đề trong phạm vi quyền của người dùng).
+        const examId = url.searchParams.get('examId');
+        const kept = subs.filter((s) => {
+          if (!subVisible(s)) return true;
+          if (examId && s.examId !== examId) return true;
+          return false;
+        });
+        const deleted = subs.length - kept.length;
+        if (deleted > 0) { subs.length = 0; subs.push(...kept); await saveSubs(subs); }
+        return send(res, 200, { ok: true, deleted });
+      }
       const subMatch = p.match(/^\/api\/admin\/submissions\/([0-9a-f-]+)$/i);
       if (subMatch && req.method === 'GET') {
         const sub = subs.find((s) => s.id === subMatch[1]);
