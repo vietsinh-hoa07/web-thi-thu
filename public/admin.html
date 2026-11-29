@@ -24,14 +24,6 @@
   </div>
 
   <div id="panel" style="display:none">
-    <div class="flex" style="justify-content:space-between">
-      <div>
-        <h2>Quản lý</h2>
-        <p class="muted" id="meInfo"></p>
-      </div>
-      <button class="btn secondary small" id="logoutBtn">Đăng xuất</button>
-    </div>
-
     <!-- Thanh tab -->
     <div class="tabbar" id="tabBar">
       <button class="tabbtn active" id="tabBtnQuanLy" onclick="switchTab('quanly')">Quản lý</button>
@@ -97,6 +89,12 @@
       <div id="userList">Đang tải…</div>
     </div>
     </div><!-- /tabUsers -->
+
+    <!-- Thông tin đăng nhập + đăng xuất (để cuối trang) -->
+    <div class="flex" style="justify-content:space-between;align-items:center;margin-top:18px;border-top:1px solid #e5e7eb;padding-top:12px">
+      <p class="muted" id="meInfo" style="margin:0"></p>
+      <button class="btn secondary small" id="logoutBtn">Đăng xuất</button>
+    </div>
   </div>
 </div>
 <script src="/admin.js"></script>
