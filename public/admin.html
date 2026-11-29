@@ -29,9 +29,12 @@
 
     <!-- Thêm đề mới -->
     <div class="card">
-      <h3>➕ Thêm đề mới bằng file JSON</h3>
-      <p class="muted">Chọn file <b>.json</b> theo đúng định dạng mẫu (xem file <b>mau-de-thi.json</b> trong thư mục dự án, hoặc nhờ Muse chuyển từ file Word đề + Excel đáp án). Tải lên xong, link thi của đề sẽ hiện ngay ở danh sách bên dưới để copy gửi học sinh.</p>
-      <input type="file" id="examFile" accept=".json,application/json">
+      <h3>➕ Thêm đề mới bằng file JSON hoặc file Word</h3>
+      <p class="muted">Hai cách tải đề lên đều được:<br>
+      • File <b>.json</b> theo đúng định dạng mẫu (xem file <b>mau-de-thi.json</b> trong thư mục dự án).<br>
+      • File <b>Word .docx</b> soạn theo file mẫu: <a href="/mau-de-thi.docx" download><b>⬇ Tải file Word mẫu (mau-de-thi.docx)</b></a> — trong file Word, đáp án đúng chỉ cần <b>tô đỏ</b> hoặc <b>gạch chân</b>; Phần III ghi đáp án ở dòng “Đáp án: ...”.<br>
+      Tải lên xong, link thi của đề sẽ hiện ngay ở danh sách bên dưới để copy gửi học sinh.</p>
+      <input type="file" id="examFile" accept=".json,.docx,application/json,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
       <button class="btn" id="uploadBtn">Tải đề lên</button>
       <p id="uploadMsg"></p>
     </div>

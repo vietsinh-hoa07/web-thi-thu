@@ -1,4 +1,5 @@
-// Trang quản lý: đăng nhập, thêm đề bằng file JSON, bật/tắt/xoá đề, xem bài nộp, xuất CSV
+// Trang quản lý: đăng nhập, thêm đề bằng file JSON hoặc Word (.docx theo mẫu),
+// bật/tắt/xoá đề, xem bài nộp, xuất CSV
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 let examsCache = [];
@@ -111,10 +112,27 @@ window.deleteExam = async (id) => {
 $('uploadBtn').addEventListener('click', async () => {
   const f = $('examFile').files[0];
   const msg = $('uploadMsg');
-  if (!f) { msg.className = 'err'; msg.textContent = 'Thầy/cô hãy chọn file .json trước.'; return; }
+  if (!f) { msg.className = 'err'; msg.textContent = 'Thầy/cô hãy chọn file .json hoặc .docx trước.'; return; }
   try {
-    const exam = JSON.parse(await f.text());
-    const res = await api('/api/admin/exams', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(exam) });
+    let res;
+    if (/\.docx$/i.test(f.name)) {
+      // File Word theo mẫu: gửi nội dung file dạng base64, server tự phân tích
+      const dataUrl = await new Promise((resolve, reject) => {
+        const rd = new FileReader();
+        rd.onload = () => resolve(rd.result);
+        rd.onerror = () => reject(new Error('Không đọc được file đã chọn'));
+        rd.readAsDataURL(f);
+      });
+      const base64 = String(dataUrl).split(',')[1];
+      if (!base64) throw new Error('Không đọc được nội dung file Word');
+      res = await api('/api/admin/exams', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ docxBase64: base64, filename: f.name }),
+      });
+    } else {
+      const exam = JSON.parse(await f.text());
+      res = await api('/api/admin/exams', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(exam) });
+    }
     msg.className = 'ok';
     msg.innerHTML = `Đã thêm đề thành công! Link thi để gửi học sinh: <b>${location.origin}${res.link}</b> (bấm “Copy link” ở danh sách đề bên dưới).`;
     showPanel();
