@@ -138,6 +138,16 @@ fetch('/api/exams/' + encodeURIComponent(examId))
   .then((data) => {
     exam = data;
     document.getElementById('exam-title').textContent = exam.title;
+    // Banner hiện tên giáo viên chủ đề (đề của ai hiện tên người đó); tên được
+    // gán qua textContent để không chèn HTML thô từ dữ liệu.
+    if (exam.teacherName) {
+      const tl = document.getElementById('teacherLine');
+      tl.textContent = 'Giáo viên: ';
+      const strong = document.createElement('strong');
+      strong.textContent = exam.teacherName;
+      tl.appendChild(strong);
+      tl.appendChild(document.createTextNode(' — ' + (exam.teacherInfo || '')));
+    }
     const h = exam.header || {};
     document.getElementById('exam-header').textContent = [h.so, h.school, h.schoolYear].filter(Boolean).join(' — ');
     document.getElementById('exam-meta').textContent =
