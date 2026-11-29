@@ -18,6 +18,7 @@ function onLeaveTab() {
   if (!attemptActive || submitted || awayNow || uiPromptOpen) return;
   awayNow = true;
   violations++;
+  saveAttempt(); // ghi ngay số lần rời tab mới vào bản lưu dở (khôi phục không bị mất)
   if (violations >= 2) {
     submitExam(false, 'leave');
   } else {
@@ -133,6 +134,149 @@ function displayLetter(dq, key) {
 // Bản hiển thị hiện tại của đề (dựng khi bấm "Bắt đầu làm bài")
 let disp = null;
 
+// ==== TỰ LƯU BÀI ĐANG LÀM DỞ (localStorage) ====
+// Trong lúc làm bài, lượt thi được ghi vào localStorage của chính điện thoại/
+// máy tính học sinh (key riêng theo từng đề): họ tên, lớp, MỐC HẾT GIỜ (deadline
+// dạng epoch ms), đáp án theo THỨ TỰ GỐC, số lần rời tab và ÁNH XẠ THỨ TỰ HIỂN
+// THỊ (nếu đề có đảo). Nhờ vậy lỡ rớt mạng, tắt nhầm trang hay trình duyệt sập
+// thì mở lại trang, bấm "Bắt đầu làm bài" là khôi phục đúng lượt cũ: cùng thứ
+// tự câu đã đảo, đáp án đã chọn còn nguyên, đồng hồ chạy tiếp theo deadline đã
+// lưu (không được cộng thêm giờ). Nộp bài thành công thì bản ghi bị xoá; nộp
+// thất bại (rớt mạng...) thì bản ghi còn nguyên để nộp lại.
+const ATTEMPT_KEY = 'thi-thu-attempt:' + examId;
+let attemptDeadline = 0;    // mốc hết giờ của lượt thi hiện tại (epoch ms)
+let attemptRestored = false; // lượt thi hiện tại có phải được khôi phục không
+
+// Rút gọn bản hiển thị hiện tại thành ánh xạ thứ tự thuần (đủ để dựng lại
+// ĐÚNG bản hiển thị đó từ dữ liệu đề công khai ở lần mở trang sau).
+function serializeDisplay() {
+  return {
+    part1: disp.part1.map((dq) => ({ o: dq.origIndex, opts: dq.options.map((op) => op.key) })),
+    part2: disp.part2.map((dq) => ({ o: dq.origIndex, items: dq.items.map((it) => it.origItemIndex) })),
+    part3: disp.part3.map((dq) => dq.origIndex),
+  };
+}
+
+// Kiểm tra ánh xạ đã lưu còn khớp cấu trúc đề hiện tại không (đề bị giáo viên
+// thay bằng bản khác số câu thì bản ghi cũ không dùng được nữa).
+function isValidMapping(m, examData) {
+  if (!m || !Array.isArray(m.part1) || !Array.isArray(m.part2) || !Array.isArray(m.part3)) return false;
+  if (m.part1.length !== examData.part1.length || m.part2.length !== examData.part2.length || m.part3.length !== examData.part3.length) return false;
+  for (const rec of m.part1) {
+    const q = examData.part1[rec.o];
+    if (!q || !Array.isArray(rec.opts) || rec.opts.length !== SHUFFLE_LETTERS.length) return false;
+    if (!rec.opts.every((k) => Object.prototype.hasOwnProperty.call(q.options, k))) return false;
+  }
+  for (const rec of m.part2) {
+    const q = examData.part2[rec.o];
+    if (!q || !Array.isArray(rec.items) || rec.items.length !== q.items.length) return false;
+    if (!rec.items.every((oi) => Number.isInteger(oi) && oi >= 0 && oi < q.items.length)) return false;
+  }
+  for (const o of m.part3) {
+    if (!Number.isInteger(o) || o < 0 || o >= examData.part3.length) return false;
+  }
+  return true;
+}
+
+// Dựng lại bản hiển thị từ ánh xạ đã lưu (thay cho buildDisplay ngẫu nhiên) —
+// bản dựng lại giống hệt bản lúc học sinh đang làm dở.
+function buildDisplayFromMapping(examData, m) {
+  return {
+    part1: m.part1.map((rec) => {
+      const q = examData.part1[rec.o];
+      return {
+        question: q.question, image: q.image || null, images: q.images || null, origIndex: rec.o,
+        options: rec.opts.map((key) => ({ key, text: q.options[key] })),
+      };
+    }),
+    part2: m.part2.map((rec) => {
+      const q = examData.part2[rec.o];
+      return {
+        question: q.question, image: q.image || null, images: q.images || null, origIndex: rec.o,
+        items: rec.items.map((oi) => ({ text: q.items[oi].text, origItemIndex: oi })),
+      };
+    }),
+    part3: m.part3.map((o) => ({ question: examData.part3[o].question, image: examData.part3[o].image || null, images: examData.part3[o].images || null, origIndex: o })),
+  };
+}
+
+// Đáp án theo THỨ TỰ GỐC -> đáp án theo THỨ TỰ HIỂN THỊ (nghịch đảo của
+// canonicalize), để điền lại vào form khi khôi phục.
+function decanonicalize(dispMap, canon) {
+  const c1 = (canon && canon.part1) || [];
+  const c2 = (canon && canon.part2) || [];
+  const c3 = (canon && canon.part3) || [];
+  return {
+    part1: dispMap.part1.map((dq) => (c1[dq.origIndex] !== undefined ? c1[dq.origIndex] : null)),
+    part2: dispMap.part2.map((dq) => dq.items.map((it) => {
+      const arr = c2[dq.origIndex] || [];
+      return arr[it.origItemIndex] !== undefined ? arr[it.origItemIndex] : null;
+    })),
+    part3: dispMap.part3.map((dq) => (c3[dq.origIndex] !== undefined ? c3[dq.origIndex] : '')),
+  };
+}
+
+// Điền đáp án (theo thứ tự hiển thị) vào các ô của form sau khi đã render.
+function applyDisplayAnswers(da) {
+  const f = document.getElementById('examForm');
+  disp.part1.forEach((_, d) => {
+    const v = da.part1[d];
+    if (v) { const el = f.querySelector(`input[name="p1_${d}"][value="${v}"]`); if (el) el.checked = true; }
+  });
+  disp.part2.forEach((q, d) => q.items.forEach((_, e) => {
+    const v = (da.part2[d] || [])[e];
+    if (v) { const el = f.querySelector(`input[name="p2_${d}_${e}"][value="${v}"]`); if (el) el.checked = true; }
+  }));
+  disp.part3.forEach((_, d) => { f.querySelector(`input[name="p3_${d}"]`).value = da.part3[d] || ''; });
+}
+
+function saveAttempt() {
+  if (!attemptActive || submitted || !disp || !attemptDeadline) return;
+  try {
+    localStorage.setItem(ATTEMPT_KEY, JSON.stringify({
+      v: 1,
+      name: document.getElementById('name').value.trim(),
+      className: document.getElementById('className').value.trim(),
+      deadline: attemptDeadline,
+      answers: collectAnswers(),
+      violations,
+      display: serializeDisplay(),
+    }));
+  } catch { /* localStorage bị tắt/đầy: bỏ qua, không làm gián đoạn bài thi */ }
+}
+
+function clearAttempt() {
+  try { localStorage.removeItem(ATTEMPT_KEY); } catch { /* bỏ qua */ }
+}
+
+// Đọc bản ghi lượt làm dở của đề này; bản ghi hỏng hoặc không còn khớp cấu
+// trúc đề thì xoá đi và coi như không có.
+function loadAttemptRecord() {
+  let rec = null;
+  try { rec = JSON.parse(localStorage.getItem(ATTEMPT_KEY) || 'null'); } catch { rec = null; }
+  if (!rec || typeof rec.deadline !== 'number' || !rec.answers || !exam || !isValidMapping(rec.display, exam)) {
+    if (rec) clearAttempt();
+    return null;
+  }
+  return rec;
+}
+
+// Thông báo trong khung làm bài khi lượt thi được khôi phục từ bản lưu dở.
+function showRestoreNotice() {
+  let el = document.getElementById('restoreNotice');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'restoreNotice';
+    el.className = 'card';
+    el.style.cssText = 'background:#ecfdf5;border:1px solid #10b981;color:#065f46;font-weight:600';
+    const form = document.getElementById('examForm');
+    form.insertBefore(el, form.firstChild);
+  }
+  el.textContent = 'Đã khôi phục bài làm đang dở của em — đáp án đã chọn và thời gian còn lại được giữ nguyên, em kiểm tra lại rồi tiếp tục làm bài.';
+  el.style.display = 'block';
+}
+// ==== HẾT PHẦN TỰ LƯU BÀI ĐANG LÀM DỞ ====
+
 fetch('/api/exams/' + encodeURIComponent(examId))
   .then(async (r) => { if (!r.ok) throw new Error((await r.json()).error || 'Lỗi tải đề'); return r.json(); })
   .then((data) => {
@@ -196,28 +340,76 @@ function renderQuestions() {
     <input type="text" inputmode="decimal" name="p3_${d}" placeholder="Nhập đáp án (số)"></div>`).join('');
 }
 
-document.getElementById('startBtn').addEventListener('click', () => {
-  const name = document.getElementById('name').value.trim();
-  const className = document.getElementById('className').value.trim();
-  if (!name || !className) { document.getElementById('introErr').textContent = 'Em hãy nhập đầy đủ họ tên và lớp.'; return; }
-  if (!exam) return;
-  // Dựng bản hiển thị cho lượt thi này: nếu đề bật đảo đề thì trộn ngẫu
-  // nhiên ngay lúc bắt đầu, mỗi học sinh một thứ tự khác nhau.
-  disp = buildDisplay(exam, exam.shuffle === true);
+// Một nhịp đồng hồ: thời gian còn lại luôn tính từ deadline đã lưu (không
+// đếm lùi bằng biến tạm) nên khôi phục lượt cũ là chạy tiếp đúng phần thời
+// gian còn lại, và tab bị trình duyệt "đóng băng" lâu cũng không làm sai
+// giờ. Cứ mỗi 5 giây tự lưu lại bản ghi lượt thi một lần, phòng khi trang bị
+// tắt đột ngột mà không kịp bắt sự kiện thay đổi đáp án.
+let tickCount = 0;
+function tickTimer() {
+  const timer = document.getElementById('timer');
+  const remain = Math.max(0, Math.round((attemptDeadline - Date.now()) / 1000));
+  timer.textContent = fmt(remain);
+  if (remain <= 300) timer.classList.add('low');
+  tickCount++;
+  if (tickCount % 5 === 0) saveAttempt();
+  if (remain <= 0) { clearInterval(timerInt); submitExam(true); }
+}
+
+// Bắt đầu một lượt thi. saved = null: làm mới. saved là bản ghi localStorage:
+// khôi phục đúng lượt đó (cùng thứ tự hiển thị đã đảo, đáp án đã chọn, số lần
+// rời tab và deadline cũ — đồng hồ chạy tiếp, không làm lại từ đầu).
+function startAttempt(saved) {
+  if (saved) {
+    disp = buildDisplayFromMapping(exam, saved.display);
+    violations = saved.violations || 0;
+    attemptDeadline = saved.deadline;
+    attemptRestored = true;
+  } else {
+    // Dựng bản hiển thị cho lượt thi này: nếu đề bật đảo đề thì trộn ngẫu
+    // nhiên ngay lúc bắt đầu, mỗi học sinh một thứ tự khác nhau.
+    disp = buildDisplay(exam, exam.shuffle === true);
+    violations = 0;
+    attemptDeadline = Date.now() + exam.durationMinutes * 60 * 1000;
+    attemptRestored = false;
+  }
+  awayNow = false;
   renderQuestions();
+  if (saved) applyDisplayAnswers(decanonicalize(disp, saved.answers));
   attemptActive = true;
   document.getElementById('intro').style.display = 'none';
   document.getElementById('examForm').style.display = 'block';
+  if (attemptRestored) showRestoreNotice();
   const timer = document.getElementById('timer');
   timer.style.display = 'block';
-  let remain = exam.durationMinutes * 60;
-  timer.textContent = fmt(remain);
-  timerInt = setInterval(() => {
-    remain--;
-    timer.textContent = fmt(Math.max(remain, 0));
-    if (remain <= 300) timer.classList.add('low');
-    if (remain <= 0) { clearInterval(timerInt); submitExam(true); }
-  }, 1000);
+  tickCount = 0;
+  if (timerInt) clearInterval(timerInt);
+  timerInt = setInterval(tickTimer, 1000);
+  // Vẽ giờ ngay nhịp đầu (không chờ 1 giây). Nếu khôi phục một lượt đã quá
+  // giờ, nhịp này tự nộp bài luôn và tickTimer cũng tự dừng interval ở trên.
+  tickTimer();
+  saveAttempt();
+}
+
+document.getElementById('startBtn').addEventListener('click', () => {
+  if (!exam) return;
+  // Ưu tiên khôi phục lượt làm dở đã lưu trên chính máy này (nếu còn): họ
+  // tên/lớp lấy theo bản đã lưu, học sinh không phải nhập lại.
+  const saved = loadAttemptRecord();
+  if (saved) {
+    document.getElementById('name').value = saved.name || '';
+    document.getElementById('className').value = saved.className || '';
+    if (saved.deadline > Date.now()) { startAttempt(saved); return; }
+    // Đã quá giờ ngay từ lúc đang làm dở: dựng lại lượt thi rồi nộp luôn qua
+    // đúng đường nộp bài thường (submitExam), thay vì bắt đầu một lượt mới.
+    startAttempt(saved);
+    submitExam(true);
+    return;
+  }
+  const name = document.getElementById('name').value.trim();
+  const className = document.getElementById('className').value.trim();
+  if (!name || !className) { document.getElementById('introErr').textContent = 'Em hãy nhập đầy đủ họ tên và lớp.'; return; }
+  startAttempt(null);
 });
 
 // Đọc đáp án theo THỨ TỰ HIỂN THỊ (đúng vị trí học sinh đang nhìn thấy)
@@ -251,6 +443,7 @@ async function submitExam(auto = false, reason = '') {
     const r = await fetch('/api/submit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
     const data = await r.json();
     if (!r.ok) throw new Error(data.error || 'Nộp bài thất bại');
+    clearAttempt(); // nộp thành công mới xoá bản lưu dở; nộp thất bại thì giữ lại để nộp lại
     showResult(data, payload.answers, auto, reason);
   } catch (e) {
     submitted = false;
@@ -258,6 +451,11 @@ async function submitExam(auto = false, reason = '') {
     document.getElementById('submitErr').textContent = e.message + ' — hãy bấm Nộp bài lại.';
   }
 }
+
+// Tự lưu bản ghi lượt thi mỗi khi học sinh thay đổi đáp án (chọn phương án/
+// ý đúng-sai phát sự kiện change; gõ đáp án Phần III phát sự kiện input).
+document.getElementById('examForm').addEventListener('change', saveAttempt);
+document.getElementById('examForm').addEventListener('input', saveAttempt);
 
 document.getElementById('examForm').addEventListener('submit', (ev) => {
   ev.preventDefault();
