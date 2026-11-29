@@ -50,5 +50,5 @@ pre.detail { white-space: pre-wrap; background: #f8fafc; padding: 12px; border-r
 .filedrop.has-file { border-color: #16a34a; background: #f0fdf4; }
 .filedrop-title { display: block; font-weight: 600; font-size: 17px; }
 .filedrop-name { display: block; margin-top: 4px; color: #6b7280; font-size: 14px; word-break: break-all; }
-.upload-actions { display: flex; gap: 10px; margin-top: 12px; }
+.upload-actions { display: flex; gap: 14px; margin-top: 22px; }
 .upload-actions .btn { flex: 1; text-align: center; margin: 0; }
