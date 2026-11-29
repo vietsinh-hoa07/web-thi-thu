@@ -19,6 +19,12 @@
  * thi tự đảo thứ tự câu/ý/phương án cho từng học sinh để các em không hỏi
  * nhau; trang thi tự ánh xạ đáp án về thứ tự gốc trước khi nộp nên việc chấm
  * điểm ở server không thay đổi.
+ * Câu hỏi có thể kèm hình minh họa: đề JSON dùng trường image ("/img/..." —
+ * file tĩnh trong public/img) hoặc images (mảng). Riêng đề tải lên bằng file
+ * Word: hình chèn trong file Word được tự trích ra, lưu vào kho dữ liệu
+ * (key "web-thi-thu:exam-images" ở Redis, hoặc file exam-images.json) và
+ * phục vụ tại /img-upload/<examId>/<tên file>; câu hỏi tham chiếu qua
+ * trường images dạng "/img-upload/...". Xoá đề thì hình của đề cũng bị xoá.
  */
 const http = require('http');
 const fs = require('fs');
@@ -52,6 +58,7 @@ const DATA_DIR = resolveDataDir();
 const EXAMS_FILE = path.join(DATA_DIR, 'exams.json');
 const SUBS_FILE = path.join(DATA_DIR, 'submissions.json');
 const USERS_FILE = path.join(DATA_DIR, 'users.json');
+const IMAGES_FILE = path.join(DATA_DIR, 'exam-images.json');
 const SEED_FILE = path.join(ROOT, 'seed', 'exam-101.json');
 
 // ---------- Lưu trữ dữ liệu: 2 backend ----------
@@ -69,6 +76,7 @@ const USE_REDIS = Boolean(UPSTASH_URL && UPSTASH_TOKEN);
 const REDIS_EXAMS_KEY = 'web-thi-thu:exams';
 const REDIS_SUBS_KEY = 'web-thi-thu:submissions';
 const REDIS_USERS_KEY = 'web-thi-thu:users';
+const REDIS_IMAGES_KEY = 'web-thi-thu:exam-images';
 
 // Gọi một lệnh Redis qua REST API của Upstash (POST body là mảng JSON của lệnh,
 // ví dụ ["GET","key"] hoặc ["SET","key","value"]). Chỉ dùng fetch có sẵn của
@@ -117,6 +125,9 @@ async function ensureData() {
     if ((await redisGetRaw(REDIS_USERS_KEY)) == null) {
       await redisSetJSON(REDIS_USERS_KEY, []);
     }
+    if ((await redisGetRaw(REDIS_IMAGES_KEY)) == null) {
+      await redisSetJSON(REDIS_IMAGES_KEY, {});
+    }
     return;
   }
   fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -131,6 +142,9 @@ async function ensureData() {
   }
   if (!fs.existsSync(USERS_FILE)) {
     fs.writeFileSync(USERS_FILE, '[]', 'utf8');
+  }
+  if (!fs.existsSync(IMAGES_FILE)) {
+    fs.writeFileSync(IMAGES_FILE, '{}', 'utf8');
   }
 }
 // Chạy ensureData đúng một lần cho mỗi tiến trình (serverless: mỗi instance
@@ -149,6 +163,9 @@ const loadSubs = () => (USE_REDIS ? redisGetJSON(REDIS_SUBS_KEY, []) : Promise.r
 const saveSubs = (x) => (USE_REDIS ? redisSetJSON(REDIS_SUBS_KEY, x) : Promise.resolve(writeJSON(SUBS_FILE, x)));
 const loadUsers = () => (USE_REDIS ? redisGetJSON(REDIS_USERS_KEY, []) : Promise.resolve(readJSON(USERS_FILE, [])));
 const saveUsers = (x) => (USE_REDIS ? redisSetJSON(REDIS_USERS_KEY, x) : Promise.resolve(writeJSON(USERS_FILE, x)));
+// Kho hình trích từ file Word: object { <examId>: { <tên file>: {contentType, dataBase64} } }
+const loadExamImages = () => (USE_REDIS ? redisGetJSON(REDIS_IMAGES_KEY, {}) : Promise.resolve(readJSON(IMAGES_FILE, {})));
+const saveExamImages = (x) => (USE_REDIS ? redisSetJSON(REDIS_IMAGES_KEY, x) : Promise.resolve(writeJSON(IMAGES_FILE, x)));
 
 // ---------- Tài khoản người dùng (quản trị + giáo viên) ----------
 // Quản trị chính (super-admin) KHÔNG nằm trong danh sách users: tài khoản
@@ -241,9 +258,9 @@ function publicExam(exam) {
     id: exam.id, title: exam.title, subject: exam.subject, grade: exam.grade,
     code: exam.code, durationMinutes: exam.durationMinutes, header: exam.header,
     shuffle: exam.shuffle === true,
-    part1: exam.part1.map((q) => ({ question: q.question, options: q.options, ...(q.image ? { image: q.image } : {}) })),
-    part2: exam.part2.map((q) => ({ question: q.question, ...(q.image ? { image: q.image } : {}), items: q.items.map((it) => ({ label: it.label, text: it.text })) })),
-    part3: exam.part3.map((q) => ({ question: q.question, ...(q.image ? { image: q.image } : {}) })),
+    part1: exam.part1.map((q) => ({ question: q.question, options: q.options, ...(q.image ? { image: q.image } : {}), ...(Array.isArray(q.images) && q.images.length ? { images: q.images } : {}) })),
+    part2: exam.part2.map((q) => ({ question: q.question, ...(q.image ? { image: q.image } : {}), ...(Array.isArray(q.images) && q.images.length ? { images: q.images } : {}), items: q.items.map((it) => ({ label: it.label, text: it.text })) })),
+    part3: exam.part3.map((q) => ({ question: q.question, ...(q.image ? { image: q.image } : {}), ...(Array.isArray(q.images) && q.images.length ? { images: q.images } : {}) })),
   };
 }
 // Đáp án đúng — chỉ trả về sau khi đã nộp bài, hoặc trong trang admin
@@ -307,14 +324,14 @@ function buildReview(exam, sub) {
   const a3 = Array.isArray(a.part3) ? a.part3 : [];
   return {
     part1: exam.part1.map((q, i) => ({
-      question: q.question, options: q.options, image: q.image ?? null,
+      question: q.question, options: q.options, image: q.image ?? null, images: q.images ?? null,
       studentAnswer: a1[i] === null || a1[i] === undefined ? null : String(a1[i]).toUpperCase(),
       correctAnswer: q.answer,
       correct: graded.detail.part1[i],
       explanation: q.explanation ?? null,
     })),
     part2: exam.part2.map((q, i) => ({
-      question: q.question, image: q.image ?? null,
+      question: q.question, image: q.image ?? null, images: q.images ?? null,
       items: q.items.map((it, j) => ({
         label: it.label, text: it.text,
         studentAnswer: displayTF(Array.isArray(a2[i]) ? a2[i][j] : null),
@@ -324,7 +341,7 @@ function buildReview(exam, sub) {
       explanation: q.explanation ?? null,
     })),
     part3: exam.part3.map((q, i) => ({
-      question: q.question, image: q.image ?? null,
+      question: q.question, image: q.image ?? null, images: q.images ?? null,
       studentAnswer: a3[i] === undefined ? null : a3[i],
       correctAnswer: q.answer,
       correct: graded.detail.part3[i],
@@ -365,12 +382,16 @@ function validateExam(e) {
   (e.part3 || []).forEach((q, i) => {
     if (!q.question || Number.isNaN(parseNum(q.answer))) errs.push(`part3 câu ${i + 1}: cần question và answer là số`);
   });
-  // Hình minh họa (không bắt buộc) ở bất kỳ phần nào: nếu có phải là đường
-  // dẫn dạng "/img/..." tới file trong public/img
+  // Hình minh họa (không bắt buộc) ở bất kỳ phần nào: trường image (một hình)
+  // phải là đường dẫn dạng "/img/..." tới file trong public/img; trường
+  // images (nhiều hình) là mảng đường dẫn "/img-upload/..." (hình trích từ
+  // file Word, lưu trong kho dữ liệu) hoặc "/img/..."
   [['part1', e.part1], ['part2', e.part2], ['part3', e.part3]].forEach(([name, part]) => {
     (part || []).forEach((q, i) => {
       if (q.image !== undefined && (typeof q.image !== 'string' || !q.image.startsWith('/img/')))
         errs.push(`${name} câu ${i + 1}: image phải là đường dẫn bắt đầu bằng /img/`);
+      if (q.images !== undefined && (!Array.isArray(q.images) || q.images.some((s) => typeof s !== 'string' || !(s.startsWith('/img-upload/') || s.startsWith('/img/')))))
+        errs.push(`${name} câu ${i + 1}: images phải là mảng các đường dẫn bắt đầu bằng /img-upload/ hoặc /img/`);
     });
   });
   // Cài đặt mở đáp án (không bắt buộc): nếu có thì phải hợp lệ
@@ -390,10 +411,13 @@ function validateExam(e) {
 // nội dung của ý, ý SAI thì để nguyên không đánh dấu (cách ghi cũ — cuối ý
 // có "— Đúng / Sai" và đánh dấu vào chữ đúng — vẫn được nhận). Phần III ghi
 // đáp án (bắt buộc là số) ở dòng "Đáp án: ..."; dòng "Lời giải: ..." (không
-// bắt buộc) thành hướng dẫn giải của câu. Bộ đọc dưới
-// đây chỉ dùng module có sẵn của Node: tự giải nén zip (zlib) và đọc
+// bắt buộc) thành hướng dẫn giải của câu. Hình minh họa chèn trong file
+// Word (ở bất kỳ dòng nào thuộc một câu hỏi) được tự trích ra và gắn vào
+// câu đó; hình ở khu vực hướng dẫn/thông tin đầu file thì bỏ qua. Bộ đọc
+// dưới đây chỉ dùng module có sẵn của Node: tự giải nén zip (zlib) và đọc
 // word/document.xml, giữ lại định dạng đỏ/gạch chân của từng run chữ.
-function docxDocumentXml(buf) {
+// Đọc toàn bộ các phần (entry) của file zip .docx thành Map tên -> Buffer
+function docxEntries(buf) {
   // Tìm bản ghi End Of Central Directory ở cuối file zip
   let eocd = -1;
   const scanFrom = Math.max(0, buf.length - 66000);
@@ -403,6 +427,7 @@ function docxDocumentXml(buf) {
   if (eocd < 0) throw new Error('file không đúng định dạng .docx (không đọc được cấu trúc zip)');
   const count = buf.readUInt16LE(eocd + 10);
   let off = buf.readUInt32LE(eocd + 16);
+  const entries = new Map();
   for (let n = 0; n < count; n++) {
     if (off + 46 > buf.length || buf.readUInt32LE(off) !== 0x02014b50) break;
     const method = buf.readUInt16LE(off + 10);
@@ -412,18 +437,44 @@ function docxDocumentXml(buf) {
     const clen = buf.readUInt16LE(off + 32);
     const lhOff = buf.readUInt32LE(off + 42);
     const name = buf.toString('utf8', off + 46, off + 46 + nlen);
-    if (name === 'word/document.xml') {
-      const lnLen = buf.readUInt16LE(lhOff + 26);
-      const leLen = buf.readUInt16LE(lhOff + 28);
-      const start = lhOff + 30 + lnLen + leLen;
-      const comp = buf.subarray(start, start + csize);
-      if (method === 0) return comp.toString('utf8');
-      if (method === 8) return zlib.inflateRawSync(comp).toString('utf8');
-      throw new Error('file .docx dùng kiểu nén không hỗ trợ');
-    }
+    const lnLen = buf.readUInt16LE(lhOff + 26);
+    const leLen = buf.readUInt16LE(lhOff + 28);
+    const start = lhOff + 30 + lnLen + leLen;
+    const comp = buf.subarray(start, start + csize);
+    let data;
+    if (method === 0) data = Buffer.from(comp);
+    else if (method === 8) data = zlib.inflateRawSync(comp);
+    else throw new Error('file .docx dùng kiểu nén không hỗ trợ');
+    entries.set(name, data);
     off += 46 + nlen + elen + clen;
   }
-  throw new Error('file .docx thiếu phần nội dung (word/document.xml) — hãy dùng file Word mẫu của hệ thống');
+  if (!entries.has('word/document.xml'))
+    throw new Error('file .docx thiếu phần nội dung (word/document.xml) — hãy dùng file Word mẫu của hệ thống');
+  return entries;
+}
+// Đọc word/_rels/document.xml.rels: ánh xạ Id quan hệ -> tên entry trong
+// zip. Target của hình thường có dạng "media/image1.png" (tương đối từ
+// thư mục word/) hoặc "/word/media/image1.png" (tuyệt đối trong gói).
+function docxImageTargets(entries) {
+  const map = new Map();
+  const relsBuf = entries.get('word/_rels/document.xml.rels');
+  if (!relsBuf) return map;
+  const xml = relsBuf.toString('utf8');
+  const re = /<Relationship\b[^>]*>/g;
+  let m;
+  while ((m = re.exec(xml))) {
+    const id = (m[0].match(/\bId="([^"]+)"/) || [])[1];
+    const target = (m[0].match(/\bTarget="([^"]+)"/) || [])[1];
+    if (!id || !target) continue;
+    const raw = target.startsWith('/') ? target.slice(1) : 'word/' + target;
+    const segs = [];
+    for (const seg of raw.split('/')) {
+      if (seg === '..') segs.pop();
+      else if (seg !== '.' && seg !== '') segs.push(seg);
+    }
+    map.set(id, segs.join('/'));
+  }
+  return map;
 }
 function xmlUnescape(s) {
   return s.replace(/&(#x?[0-9a-fA-F]+|amp|lt|gt|quot|apos);/g, (whole, g) => {
@@ -445,13 +496,20 @@ function isRedColor(val) {
   const b = parseInt(val.slice(4, 6), 16);
   return r >= 0xC0 && g <= 0x60 && b <= 0x60;
 }
-// Tách XML thành các đoạn (paragraph); mỗi đoạn gồm các run {text, red, underline}
+// Tách XML thành các đoạn (paragraph); mỗi đoạn gồm các run {text, red,
+// underline} và imageIds: danh sách Id quan hệ của các hình chèn trong đoạn
+// (theo đúng thứ tự xuất hiện — hình vẽ DrawingML qua <a:blip r:embed>,
+// hình dạng VML cũ qua <v:imagedata r:id>)
 function docxParagraphs(xml) {
   const paras = [];
   const pRe = /<w:p(?:\s[^>]*)?>([\s\S]*?)<\/w:p>|<w:p(?:\s[^>]*)?\/>/g;
   let pm;
   while ((pm = pRe.exec(xml))) {
     const inner = pm[1] || '';
+    const imageIds = [];
+    const iRe = /<a:blip[^>]*?r:embed="([^"]+)"|<v:imagedata[^>]*?r:id="([^"]+)"/g;
+    let im;
+    while ((im = iRe.exec(inner))) imageIds.push(im[1] || im[2]);
     const runs = [];
     const rRe = /<w:r(?:\s[^>]*)?>([\s\S]*?)<\/w:r>/g;
     let rm;
@@ -468,7 +526,7 @@ function docxParagraphs(xml) {
       while ((tm = tRe.exec(rxml))) text += xmlUnescape(tm[1]);
       if (text) runs.push({ text, red, underline });
     }
-    paras.push({ runs, text: runs.map((r) => r.text).join('') });
+    paras.push({ runs, text: runs.map((r) => r.text).join(''), imageIds });
   }
   return paras;
 }
@@ -490,7 +548,9 @@ function spanMarked(para, from, to) {
 // Phân tích file .docx theo mẫu thành object đề (cùng dạng file JSON đề).
 // Ném Error với thông báo tiếng Việt rõ ràng, nêu đúng câu/ý bị lỗi.
 function parseDocxExam(buf) {
-  const paras = docxParagraphs(docxDocumentXml(buf));
+  const entries = docxEntries(buf);
+  const paras = docxParagraphs(entries.get('word/document.xml').toString('utf8'));
+  const imgTargets = docxImageTargets(entries);
   const fail = (msg) => { throw new Error(msg); };
   const meta = {};
   const part1 = [];
@@ -502,6 +562,44 @@ function parseDocxExam(buf) {
   let sink = null;     // dòng tiếp nối thuộc về: 'question' | 'item' | 'option' | 'explanation'
   let curOptKey = null;
 
+  // ----- Hình minh họa chèn trong file Word -----
+  // Hình thuộc về câu đang đọc tại thời điểm gặp đoạn chứa hình (dòng thân
+  // câu, dòng phương án/ý, dòng tiếp nối, đoạn chỉ có hình — đều tính).
+  // Giới hạn: mỗi hình tối đa 2 MB, tổng hình cả đề tối đa 15 MB, chỉ nhận
+  // png/jpg/jpeg/gif/webp. Dữ liệu hình gom vào pendingImages để handler
+  // lưu vào kho hình SAU khi đề được tạo thành công.
+  const IMG_TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' };
+  const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
+  const MAX_IMAGES_TOTAL = 15 * 1024 * 1024;
+  let totalImageBytes = 0;
+  const pendingImages = []; // [{fileName, contentType, data}]
+  function attachImages(para) {
+    if (!cur || !para.imageIds || !para.imageIds.length) return;
+    const partName = part === 1 ? 'Phần I' : part === 2 ? 'Phần II' : 'Phần III';
+    for (const rid of para.imageIds) {
+      const entryName = imgTargets.get(rid);
+      const data = entryName ? entries.get(entryName) : null;
+      if (!data) continue; // quan hệ không trỏ tới file hình trong gói — bỏ qua
+      const ext = (entryName.split('.').pop() || '').toLowerCase();
+      if (!IMG_TYPES[ext]) fail(`${partName} Câu ${cur.num}: định dạng file hình ".${ext}" không được hỗ trợ — chỉ nhận png, jpg, jpeg, gif, webp`);
+      if (data.length > MAX_IMAGE_BYTES) fail(`${partName} Câu ${cur.num}: file hình quá lớn (${(data.length / 1048576).toFixed(1)} MB — tối đa 2 MB cho mỗi hình)`);
+      totalImageBytes += data.length;
+      (cur._imgs = cur._imgs || []).push({ data, ext });
+    }
+  }
+  // Khi chốt một câu: sinh đường dẫn /img-upload/<id đề>/p<phần>-cau<n>-<k>
+  // cho các hình của câu và ghi dữ liệu hình vào pendingImages.
+  function applyImages(q) {
+    if (!cur._imgs || !cur._imgs.length) return;
+    const arr = part === 1 ? part1 : part === 2 ? part2 : part3;
+    const n = arr.length + 1;
+    q.images = cur._imgs.map((im, k) => {
+      const fileName = `p${part}-cau${n}-${k + 1}.${im.ext}`;
+      pendingImages.push({ fileName, contentType: IMG_TYPES[im.ext], data: im.data });
+      return `/img-upload/${meta.id}/${fileName}`;
+    });
+  }
+
   function finishQuestion() {
     if (!cur) return;
     if (part === 1) {
@@ -510,16 +608,19 @@ function parseDocxExam(buf) {
       if (marked.length > 1) fail(`Phần I Câu ${cur.num}: có nhiều phương án cùng được tô đỏ/gạch chân — mỗi câu chỉ đánh dấu đúng một đáp án`);
       const q = { question: cur.question, options: cur.options, answer: marked[0] };
       if (cur.explanation) q.explanation = cur.explanation;
+      applyImages(q);
       part1.push(q);
     } else if (part === 2) {
       cur.items.forEach((it) => { delete it._marked; }); // bỏ cờ tạm theo dõi đánh dấu (cách ghi mới)
       const q = { question: cur.question, items: cur.items };
       if (cur.explanation) q.explanation = cur.explanation;
+      applyImages(q);
       part2.push(q);
     } else if (part === 3) {
       if (cur.answer === undefined) fail(`Phần III Câu ${cur.num}: thiếu dòng "Đáp án: ..."`);
       const q = { question: cur.question, answer: cur.answer };
       if (cur.explanation) q.explanation = cur.explanation;
+      applyImages(q);
       part3.push(q);
     }
     cur = null; curItem = null; sink = null; curOptKey = null;
@@ -528,11 +629,10 @@ function parseDocxExam(buf) {
   for (const para of paras) {
     const line = para.text;
     const t = line.trim();
-    if (!t) continue;
     const lead = line.length - line.trimStart().length; // vị trí bắt đầu của t trong line
     let m;
     // Tiêu đề phần thi
-    if ((m = t.match(/^phần\s+(iii|ii|i)\b/i))) {
+    if (t && (m = t.match(/^phần\s+(iii|ii|i)\b/i))) {
       finishQuestion();
       const rn = m[1].toLowerCase();
       part = rn === 'i' ? 1 : rn === 'ii' ? 2 : 3;
@@ -549,16 +649,21 @@ function parseDocxExam(buf) {
       continue;
     }
     // Bắt đầu câu mới
-    if ((m = t.match(/^câu\s+(\d+)[.)]\s*(.*)$/i))) {
+    if (t && (m = t.match(/^câu\s+(\d+)[.)]\s*(.*)$/i))) {
       finishQuestion();
       const num = parseInt(m[1], 10);
       if (part === 1) cur = { num, question: m[2], options: {}, marks: {}, explanation: '' };
       else if (part === 2) cur = { num, question: m[2], items: [], explanation: '' };
       else cur = { num, question: m[2], answer: undefined, explanation: '' };
       curItem = null; curOptKey = null; sink = 'question';
+      attachImages(para); // hình nằm ngay trên dòng "Câu ..." thuộc về câu mới
       continue;
     }
     if (!cur) continue; // dòng lạ trước câu đầu tiên của phần — bỏ qua
+    // Hình trong đoạn này thuộc về câu đang đọc (thân câu, phương án/ý, dòng
+    // tiếp nối — kể cả đoạn chỉ có hình mà không có chữ nào)
+    attachImages(para);
+    if (!t) continue;
     // Dòng hướng dẫn giải (cả 3 phần)
     if ((m = t.match(/^lời giải\s*:\s*(.*)$/i))) {
       cur.explanation = m[1];
@@ -635,16 +740,22 @@ function parseDocxExam(buf) {
   }
   finishQuestion();
 
+  if (totalImageBytes > MAX_IMAGES_TOTAL)
+    fail(`Tổng dung lượng hình trong file đề quá lớn (${(totalImageBytes / 1048576).toFixed(1)} MB — tối đa 15 MB cho cả đề)`);
   if (!meta.id) fail('thiếu dòng "ID đề: ..." trong phần thông tin đề thi');
   if (!meta.title) fail('thiếu dòng "Tiêu đề: ..." trong phần thông tin đề thi');
   let grade = meta.grade || '';
   if (grade && !/^lớp/i.test(grade)) grade = 'Lớp ' + grade;
-  return {
+  const examObj = {
     id: meta.id, title: meta.title,
     subject: meta.subject || '', grade, code: meta.code || '',
     durationMinutes: meta.durationMinutes || 0,
     part1, part2, part3,
   };
+  // Dữ liệu hình trích được (nếu có): handler tách trường này ra và lưu vào
+  // kho hình sau khi đề được tạo thành công — nó KHÔNG nằm trong đề lưu trữ.
+  if (pendingImages.length) examObj._pendingImages = pendingImages;
+  return examObj;
 }
 
 // ---------- HTTP helpers ----------
@@ -653,11 +764,11 @@ function send(res, code, body, type = 'application/json; charset=utf-8') {
   res.writeHead(code, { 'Content-Type': type, 'Content-Length': buf.length });
   res.end(buf);
 }
-function readBody(req) {
+function readBody(req, maxBytes = 5 * 1024 * 1024) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let size = 0;
-    req.on('data', (c) => { size += c.length; if (size > 5 * 1024 * 1024) reject(new Error('Body quá lớn')); else chunks.push(c); });
+    req.on('data', (c) => { size += c.length; if (size > maxBytes) reject(new Error('Body quá lớn')); else chunks.push(c); });
     req.on('end', () => {
       const txt = Buffer.concat(chunks).toString('utf8');
       if (!txt) return resolve({});
@@ -725,6 +836,24 @@ const handler = async (req, res) => {
       const full = path.resolve(imgRoot, '.' + decodeURIComponent(p.slice(4)));
       if (!full.startsWith(imgRoot + path.sep)) return send(res, 404, 'Không tìm thấy trang', 'text/plain; charset=utf-8');
       return serveFile(res, full);
+    }
+    // Hình trích từ file Word khi tải đề: lưu trong kho dữ liệu (không phải
+    // file tĩnh) và phục vụ tại /img-upload/<examId>/<tên file>. Cả examId
+    // lẫn tên file đều bị giới hạn theo mẫu sinh tự động (chữ thường, số,
+    // dấu - và đúng đuôi hình) nên không thể leo thư mục; việc tra cứu là
+    // tra theo khóa trong kho, không qua đường dẫn file.
+    const upImgMatch = p.match(/^\/img-upload\/([a-z0-9][a-z0-9-]{1,60})\/([a-z0-9][a-z0-9-]*\.(?:png|jpe?g|gif|webp))$/);
+    if (req.method === 'GET' && upImgMatch) {
+      const store = await loadExamImages();
+      const rec = store[upImgMatch[1]] && store[upImgMatch[1]][upImgMatch[2]];
+      if (!rec) return send(res, 404, 'Không tìm thấy hình', 'text/plain; charset=utf-8');
+      const imgBuf = Buffer.from(rec.dataBase64 || '', 'base64');
+      res.writeHead(200, {
+        'Content-Type': rec.contentType || 'application/octet-stream',
+        'Content-Length': imgBuf.length,
+        'Cache-Control': 'public, max-age=86400',
+      });
+      return res.end(imgBuf);
     }
     // File Word mẫu để giáo viên tải về soạn đề
     if (req.method === 'GET' && p === '/mau-de-thi.docx') {
@@ -874,17 +1003,24 @@ const handler = async (req, res) => {
           .map((e) => ({ ...examSummary(e, subs), ownerId: ownerOf(e) })));
 
       if (req.method === 'POST' && p === '/api/admin/exams') {
-        const body = await readBody(req);
+        // Giới hạn body nâng lên 32 MB cho riêng endpoint này vì file Word
+        // chứa hình được gửi dạng base64 (tổng hình tối đa 15 MB)
+        const body = await readBody(req, 32 * 1024 * 1024);
         // Hai cách gửi đề: (1) object JSON đề như trước; (2) file Word .docx
         // theo mẫu — trang admin gửi nội dung file dạng base64 trong trường
         // docxBase64, server tự phân tích thành object đề.
         let examData = body;
+        let pendingImages = [];
         if (body && typeof body.docxBase64 === 'string') {
           try {
             examData = parseDocxExam(Buffer.from(body.docxBase64, 'base64'));
           } catch (e) {
             return send(res, 400, { error: 'Không đọc được file Word: ' + e.message });
           }
+          // Tách dữ liệu hình trích từ file Word ra khỏi object đề; hình chỉ
+          // được lưu vào kho SAU khi đề tạo thành công (bên dưới)
+          pendingImages = examData._pendingImages || [];
+          delete examData._pendingImages;
         }
         const errs = validateExam(examData);
         if (errs.length) return send(res, 400, { error: errs.join('; ') });
@@ -895,6 +1031,23 @@ const handler = async (req, res) => {
         const settings = normalizeAnswerSettings(examData);
         const exam = { ...examData, active: true, ownerId: me.id, showAnswers: settings.showAnswers, answersReleaseAt: settings.answersReleaseAt, shuffle: examData.shuffle === true };
         exams.push(exam); await saveExams(exams);
+        // Lưu hình trích từ file Word (nếu có) sau khi đề đã được tạo — tạo
+        // đề thất bại ở các bước trên thì không có hình nào bị lưu mồ côi.
+        // Nếu lưu hình lỗi thì gỡ lại đề vừa tạo để hai bên nhất quán.
+        if (pendingImages.length) {
+          try {
+            const store = await loadExamImages();
+            const bucket = {};
+            for (const im of pendingImages) bucket[im.fileName] = { contentType: im.contentType, dataBase64: im.data.toString('base64') };
+            store[exam.id] = bucket;
+            await saveExamImages(store);
+          } catch (e) {
+            const cur = await loadExams();
+            const ix = cur.findIndex((x) => x.id === exam.id);
+            if (ix >= 0) { cur.splice(ix, 1); await saveExams(cur); }
+            throw e;
+          }
+        }
         return send(res, 201, { ok: true, exam: { ...examSummary(exam, subs), ownerId: exam.ownerId }, link: `/thi/${exam.id}` });
       }
       // Giáo viên chỉnh cài đặt mở đáp án của một đề
@@ -935,6 +1088,12 @@ const handler = async (req, res) => {
         const exams = await loadExams(); const idx = exams.findIndex((e) => e.id === examAdminMatch[1]);
         if (idx < 0 || !canManage(exams[idx])) return send(res, 404, { error: 'Không tìm thấy đề' });
         exams.splice(idx, 1); await saveExams(exams);
+        // Xoá luôn các hình đã tải lên của đề này (hình trích từ file Word)
+        const imgStore = await loadExamImages();
+        if (Object.prototype.hasOwnProperty.call(imgStore, examAdminMatch[1])) {
+          delete imgStore[examAdminMatch[1]];
+          await saveExamImages(imgStore);
+        }
         return send(res, 200, { ok: true });
       }
 
