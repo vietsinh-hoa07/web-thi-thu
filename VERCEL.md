@@ -26,18 +26,41 @@ trên **Vercel** dạng serverless nhờ các file:
 
 Mỗi lần đẩy code mới lên GitHub, Vercel tự deploy lại bản mới.
 
-## ⚠️ Hạn chế quan trọng của bản Vercel
+## Lưu trữ bền trên Vercel bằng Upstash Redis (nên làm)
 
-Vercel là môi trường **serverless**: hệ thống file chỉ là **tạm thời (ephemeral)**.
-Đề thi và bài nộp được lưu trong thư mục tạm của function, nên:
+Vercel là môi trường **serverless**: hệ thống file chỉ là **tạm thời (ephemeral)**,
+mỗi function instance có thư mục tạm riêng và bị xoá khi function nguội. Nếu chỉ
+lưu vào file như bản máy chủ thường thì bài nộp của học sinh trên Vercel **sẽ lúc
+thấy lúc không và có thể mất hẳn**.
 
-- Bài nộp của học sinh trên bản Vercel **có thể bị mất** bất cứ lúc nào function khởi
-  động lại / nguội đi — **không đảm bảo lưu bền**.
-- Đề mới tải lên qua `/admin` trên bản Vercel cũng chỉ tồn tại tạm thời; mỗi lần
-  function khởi động lạnh, hệ thống quay về đề mẫu Hóa 12 mã 101 được nạp sẵn.
+Cách khắc phục: gắn thêm một cơ sở dữ liệu **Upstash Redis** (có gói **miễn phí**)
+để đề thi và bài nộp lưu ở đó thay vì lưu file. Code đã hỗ trợ sẵn: khi project có
+đủ hai biến môi trường `UPSTASH_REDIS_REST_URL` và `UPSTASH_REDIS_REST_TOKEN`,
+server tự chuyển sang lưu vào Redis (key `web-thi-thu:exams` cho danh sách đề và
+`web-thi-thu:submissions` cho bài nộp); không có hai biến này thì vẫn lưu file như cũ.
 
-Vì vậy: **bản Vercel chủ yếu dùng làm giao diện công khai cho học sinh vào thi**
-(nhanh, không "ngủ" như Render free). **Bản chính thức để nhận và giữ kết quả vẫn là
-bản chạy máy chủ thường trên Render (gói có đĩa bền) hoặc VPS**, nơi dữ liệu lưu trong
-thư mục `data/` không bị mất. Nếu dùng bản Vercel cho một buổi thi thật, hãy vào
-`/admin` **xuất CSV ngay sau buổi thi** và không coi dữ liệu trên Vercel là bản lưu lâu dài.
+Các bước làm (chỉ làm một lần):
+
+1. Vào [vercel.com](https://vercel.com) → mở project **`thi-thu-cu-mgar`**.
+2. Vào tab **Storage** → **Create Database** (hoặc **Marketplace** → tìm
+   **Upstash Redis**) → tạo một database Redis mới, chọn gói **Free**, đặt tên tuỳ ý
+   (ví dụ `web-thi-thu-db`), chọn region gần Việt Nam nếu có (Singapore).
+3. Khi được hỏi kết nối database với project nào, chọn **`thi-thu-cu-mgar`** và
+   **Connect**. Vercel sẽ **tự thêm** hai biến môi trường
+   `UPSTASH_REDIS_REST_URL` và `UPSTASH_REDIS_REST_TOKEN` vào project — không cần
+   copy/dán thủ công gì cả.
+4. Vào tab **Deployments** → bấm dấu **⋯** ở deployment mới nhất → **Redeploy**
+   (biến môi trường mới chỉ có hiệu lực sau khi deploy lại).
+5. Kiểm tra: mở trang web, vào `/thi/hoa12-101` nộp thử một bài, rồi vào `/admin`
+   xem — bài nộp phải hiện trong danh sách và **vẫn còn đó** ở các lần mở sau.
+   Lần chạy đầu tiên với Redis trống, hệ thống tự nạp sẵn đề mẫu Hóa 12 mã 101
+   như khi chạy local.
+
+Sau khi gắn Upstash Redis, bản Vercel lưu bài nộp **bền**: học sinh nộp bài xong
+là bài nằm trong Redis, giáo viên xem lại / xuất CSV lúc nào cũng được, không còn
+phụ thuộc vào function instance nào xử lý. Gói Free của Upstash (giới hạn số lệnh
+và dung lượng) thừa đủ cho quy mô một trường học; vẫn nên xuất CSV lưu về máy sau
+mỗi đợt thi quan trọng để có bản sao lưu riêng.
+
+> Nếu **chưa** gắn Upstash Redis: bản Vercel vẫn chạy và nhận bài trong phiên,
+> nhưng dữ liệu chỉ nằm ở thư mục tạm — **không dùng cho buổi thi thật**.

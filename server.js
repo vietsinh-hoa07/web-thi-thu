@@ -6,7 +6,10 @@
  * - Trang thi /thi/<examId>: học sinh làm bài, nộp -> chấm ở server, lưu bài nộp
  * - Quản lý  /admin        : đăng nhập mật khẩu, thêm đề (tải file JSON), bật/tắt, xoá đề,
  *                            xem bài nộp theo từng đề, xuất CSV
- * Đáp án chỉ nằm ở server (data/exams.json, seed/), KHÔNG bao giờ gửi xuống trang thi
+ * Dữ liệu (đề + bài nộp) lưu ở file JSON trong data/ khi chạy máy chủ thường,
+ * hoặc ở Upstash Redis khi có biến môi trường UPSTASH_REDIS_REST_URL +
+ * UPSTASH_REDIS_REST_TOKEN (bản Vercel — xem VERCEL.md).
+ * Đáp án chỉ nằm ở server, KHÔNG bao giờ gửi xuống trang thi
  * (chỉ gửi kèm trong kết quả SAU khi học sinh đã nộp bài).
  */
 const http = require('http');
@@ -41,8 +44,66 @@ const EXAMS_FILE = path.join(DATA_DIR, 'exams.json');
 const SUBS_FILE = path.join(DATA_DIR, 'submissions.json');
 const SEED_FILE = path.join(ROOT, 'seed', 'exam-101.json');
 
-// ---------- Tiện ích đọc/ghi dữ liệu ----------
-function ensureData() {
+// ---------- Lưu trữ dữ liệu: 2 backend ----------
+// 1) Upstash Redis (qua REST API) — khi có ĐỦ cả hai biến môi trường
+//    UPSTASH_REDIS_REST_URL và UPSTASH_REDIS_REST_TOKEN. Dữ liệu nằm ngoài
+//    function nên BỀN trên Vercel (không mất khi function nguội / đổi instance).
+//    Toàn bộ mảng đề nằm ở key "web-thi-thu:exams", toàn bộ mảng bài nộp ở key
+//    "web-thi-thu:submissions" (khối lượng dữ liệu của một trường học rất nhỏ).
+// 2) File JSON trong DATA_DIR — khi không có hai biến trên (chạy local / Render /
+//    VPS như trước giờ, hành vi không đổi).
+const UPSTASH_URL = (process.env.UPSTASH_REDIS_REST_URL || '').replace(/\/+$/, '');
+const UPSTASH_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN || '';
+const USE_REDIS = Boolean(UPSTASH_URL && UPSTASH_TOKEN);
+const REDIS_EXAMS_KEY = 'web-thi-thu:exams';
+const REDIS_SUBS_KEY = 'web-thi-thu:submissions';
+
+// Gọi một lệnh Redis qua REST API của Upstash (POST body là mảng JSON của lệnh,
+// ví dụ ["GET","key"] hoặc ["SET","key","value"]). Chỉ dùng fetch có sẵn của
+// Node >= 18 — vẫn không cần thêm thư viện nào.
+async function redisCmd(...args) {
+  const res = await fetch(UPSTASH_URL, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${UPSTASH_TOKEN}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(args),
+  });
+  if (!res.ok) throw new Error(`Upstash Redis trả HTTP ${res.status}`);
+  const data = await res.json();
+  if (data && data.error) throw new Error(`Upstash Redis: ${data.error}`);
+  return data ? data.result : null;
+}
+const redisGetRaw = (key) => redisCmd('GET', key);
+const redisSetJSON = (key, data) => redisCmd('SET', key, JSON.stringify(data));
+async function redisGetJSON(key, fallback) {
+  const raw = await redisGetRaw(key);
+  if (raw === null || raw === undefined) return fallback;
+  try { return JSON.parse(raw); } catch { return fallback; }
+}
+
+function readJSON(file, fallback) {
+  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; }
+}
+function writeJSON(file, data) {
+  // Ghi qua file tạm rồi đổi tên để tránh hỏng file khi ghi dở
+  const tmp = file + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf8');
+  fs.renameSync(tmp, file);
+}
+
+// Khởi tạo dữ liệu lần đầu (cả hai backend đều nạp sẵn đề mẫu Hóa 12 mã 101
+// khi kho còn trống).
+async function ensureData() {
+  if (USE_REDIS) {
+    if ((await redisGetRaw(REDIS_EXAMS_KEY)) == null) {
+      const seed = JSON.parse(fs.readFileSync(SEED_FILE, 'utf8'));
+      seed.active = true;
+      await redisSetJSON(REDIS_EXAMS_KEY, [seed]);
+    }
+    if ((await redisGetRaw(REDIS_SUBS_KEY)) == null) {
+      await redisSetJSON(REDIS_SUBS_KEY, []);
+    }
+    return;
+  }
   fs.mkdirSync(DATA_DIR, { recursive: true });
   if (!fs.existsSync(EXAMS_FILE)) {
     // Chạy lần đầu: nạp sẵn đề mẫu Hóa 12 mã 101
@@ -54,19 +115,20 @@ function ensureData() {
     fs.writeFileSync(SUBS_FILE, '[]', 'utf8');
   }
 }
-function readJSON(file, fallback) {
-  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; }
+// Chạy ensureData đúng một lần cho mỗi tiến trình (serverless: mỗi instance
+// tự khởi tạo khi nhận request đầu tiên); nếu lỗi thì lần sau thử lại.
+let readyPromise = null;
+function ensureReady() {
+  if (!readyPromise) {
+    readyPromise = ensureData().catch((err) => { readyPromise = null; throw err; });
+  }
+  return readyPromise;
 }
-function writeJSON(file, data) {
-  // Ghi qua file tạm rồi đổi tên để tránh hỏng file khi ghi dở
-  const tmp = file + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf8');
-  fs.renameSync(tmp, file);
-}
-const loadExams = () => readJSON(EXAMS_FILE, []);
-const saveExams = (x) => writeJSON(EXAMS_FILE, x);
-const loadSubs = () => readJSON(SUBS_FILE, []);
-const saveSubs = (x) => writeJSON(SUBS_FILE, x);
+
+const loadExams = () => (USE_REDIS ? redisGetJSON(REDIS_EXAMS_KEY, []) : Promise.resolve(readJSON(EXAMS_FILE, [])));
+const saveExams = (x) => (USE_REDIS ? redisSetJSON(REDIS_EXAMS_KEY, x) : Promise.resolve(writeJSON(EXAMS_FILE, x)));
+const loadSubs = () => (USE_REDIS ? redisGetJSON(REDIS_SUBS_KEY, []) : Promise.resolve(readJSON(SUBS_FILE, [])));
+const saveSubs = (x) => (USE_REDIS ? redisSetJSON(REDIS_SUBS_KEY, x) : Promise.resolve(writeJSON(SUBS_FILE, x)));
 
 // ---------- Chuẩn hoá đáp án ----------
 const isTrueVal = (v) => v === true || v === 'Đ' || v === 'D' || v === 'true' || v === 'dung' || v === 'Đúng';
@@ -206,11 +268,11 @@ function serveFile(res, file) {
 function csvCell(v) { return '"' + String(v ?? '').replace(/"/g, '""') + '"'; }
 
 // ---------- Handler (dùng chung cho server thường và serverless) ----------
-ensureData();
 const handler = async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   const p = url.pathname;
   try {
+    await ensureReady();
     // ===== Trang =====
     if (req.method === 'GET' && p === '/') return serveFile(res, path.join(PUBLIC_DIR, 'index.html'));
     if (req.method === 'GET' && p === '/admin') return serveFile(res, path.join(PUBLIC_DIR, 'admin.html'));
@@ -221,19 +283,19 @@ const handler = async (req, res) => {
 
     // ===== API học sinh =====
     if (req.method === 'GET' && p === '/api/exams') {
-      const subs = loadSubs();
-      return send(res, 200, loadExams().filter((e) => e.active !== false).map((e) => examSummary(e, subs)));
+      const subs = await loadSubs();
+      return send(res, 200, (await loadExams()).filter((e) => e.active !== false).map((e) => examSummary(e, subs)));
     }
     const getExamMatch = p.match(/^\/api\/exams\/([a-z0-9-]+)$/i);
     if (req.method === 'GET' && getExamMatch) {
-      const exam = loadExams().find((e) => e.id === getExamMatch[1]);
+      const exam = (await loadExams()).find((e) => e.id === getExamMatch[1]);
       if (!exam) return send(res, 404, { error: 'Không tìm thấy đề' });
       if (exam.active === false) return send(res, 403, { error: 'Đề đang tắt, chưa mở cho học sinh' });
       return send(res, 200, publicExam(exam));
     }
     if (req.method === 'POST' && p === '/api/submit') {
       const body = await readBody(req);
-      const exam = loadExams().find((e) => e.id === body.examId);
+      const exam = (await loadExams()).find((e) => e.id === body.examId);
       if (!exam) return send(res, 404, { error: 'Không tìm thấy đề' });
       if (exam.active === false) return send(res, 403, { error: 'Đề đang tắt' });
       const name = String(body.name || '').trim();
@@ -241,13 +303,17 @@ const handler = async (req, res) => {
       if (!name || !className) return send(res, 400, { error: 'Thiếu họ tên hoặc lớp' });
       const answers = body.answers || {};
       const graded = gradeExam(exam, answers);
+      // Số lần học sinh rời khỏi tab thi (trang thi tự đếm và gửi kèm; kẹp về số
+      // nguyên >= 0, thiếu/không hợp lệ thì coi như 0)
+      const violRaw = parseInt(body.violations, 10);
+      const violations = Number.isFinite(violRaw) && violRaw > 0 ? violRaw : 0;
       const sub = {
         id: crypto.randomUUID(), examId: exam.id, examTitle: exam.title, code: exam.code,
-        name, className, answers,
+        name, className, answers, violations,
         scorePart1: graded.scorePart1, scorePart2: graded.scorePart2, scorePart3: graded.scorePart3,
         total: graded.total, submittedAt: new Date().toISOString(),
       };
-      const subs = loadSubs(); subs.push(sub); saveSubs(subs);
+      const subs = await loadSubs(); subs.push(sub); await saveSubs(subs);
       return send(res, 200, { ...graded, correctAnswers: answerKey(exam), submissionId: sub.id, submittedAt: sub.submittedAt });
     }
 
@@ -269,34 +335,34 @@ const handler = async (req, res) => {
     // ===== API admin: cần đăng nhập =====
     if (p.startsWith('/api/admin/')) {
       if (!isAdmin(req)) return send(res, 401, { error: 'Chưa đăng nhập' });
-      const subs = loadSubs();
+      const subs = await loadSubs();
 
       if (req.method === 'GET' && p === '/api/admin/exams')
-        return send(res, 200, loadExams().map((e) => examSummary(e, subs)));
+        return send(res, 200, (await loadExams()).map((e) => examSummary(e, subs)));
 
       if (req.method === 'POST' && p === '/api/admin/exams') {
         const body = await readBody(req);
         const errs = validateExam(body);
         if (errs.length) return send(res, 400, { error: errs.join('; ') });
-        const exams = loadExams();
+        const exams = await loadExams();
         if (exams.some((e) => e.id === body.id)) return send(res, 409, { error: `Đã có đề id "${body.id}". Hãy xoá đề cũ hoặc đổi id.` });
         const exam = { ...body, active: true };
-        exams.push(exam); saveExams(exams);
+        exams.push(exam); await saveExams(exams);
         return send(res, 201, { ok: true, exam: examSummary(exam, subs), link: `/thi/${exam.id}` });
       }
       const examAdminMatch = p.match(/^\/api\/admin\/exams\/([a-z0-9-]+)$/i);
       if (examAdminMatch && req.method === 'PATCH') {
         const body = await readBody(req);
-        const exams = loadExams(); const exam = exams.find((e) => e.id === examAdminMatch[1]);
+        const exams = await loadExams(); const exam = exams.find((e) => e.id === examAdminMatch[1]);
         if (!exam) return send(res, 404, { error: 'Không tìm thấy đề' });
         if (typeof body.active === 'boolean') exam.active = body.active;
-        saveExams(exams);
+        await saveExams(exams);
         return send(res, 200, { ok: true, exam: examSummary(exam, subs) });
       }
       if (examAdminMatch && req.method === 'DELETE') {
-        const exams = loadExams(); const idx = exams.findIndex((e) => e.id === examAdminMatch[1]);
+        const exams = await loadExams(); const idx = exams.findIndex((e) => e.id === examAdminMatch[1]);
         if (idx < 0) return send(res, 404, { error: 'Không tìm thấy đề' });
-        exams.splice(idx, 1); saveExams(exams);
+        exams.splice(idx, 1); await saveExams(exams);
         return send(res, 200, { ok: true });
       }
 
@@ -310,13 +376,13 @@ const handler = async (req, res) => {
       if (subMatch && req.method === 'GET') {
         const sub = subs.find((s) => s.id === subMatch[1]);
         if (!sub) return send(res, 404, { error: 'Không tìm thấy bài nộp' });
-        const exam = loadExams().find((e) => e.id === sub.examId);
+        const exam = (await loadExams()).find((e) => e.id === sub.examId);
         return send(res, 200, { submission: sub, correctAnswers: exam ? answerKey(exam) : null, exam: exam ? publicExam(exam) : null });
       }
       if (subMatch && req.method === 'DELETE') {
         const idx = subs.findIndex((s) => s.id === subMatch[1]);
         if (idx < 0) return send(res, 404, { error: 'Không tìm thấy bài nộp' });
-        subs.splice(idx, 1); saveSubs(subs);
+        subs.splice(idx, 1); await saveSubs(subs);
         return send(res, 200, { ok: true });
       }
 
@@ -324,8 +390,8 @@ const handler = async (req, res) => {
         const examId = url.searchParams.get('examId');
         let list = [...subs];
         if (examId) list = list.filter((s) => s.examId === examId);
-        const rows = [['Thời gian nộp', 'Mã đề thi (examId)', 'Mã đề', 'Họ tên', 'Lớp', 'Phần I', 'Phần II', 'Phần III', 'Tổng điểm']];
-        for (const s of list) rows.push([s.submittedAt, s.examId, s.code || '', s.name, s.className, s.scorePart1, s.scorePart2, s.scorePart3, s.total]);
+        const rows = [['Thời gian nộp', 'Mã đề thi (examId)', 'Mã đề', 'Họ tên', 'Lớp', 'Phần I', 'Phần II', 'Phần III', 'Tổng điểm', 'Số lần rời tab thi']];
+        for (const s of list) rows.push([s.submittedAt, s.examId, s.code || '', s.name, s.className, s.scorePart1, s.scorePart2, s.scorePart3, s.total, s.violations ?? 0]);
         const csv = '﻿' + rows.map((r) => r.map(csvCell).join(',')).join('\r\n');
         res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="ket-qua${examId ? '-' + examId : ''}.csv"` });
         return res.end(Buffer.from(csv, 'utf8'));
