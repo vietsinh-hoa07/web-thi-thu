@@ -46,14 +46,15 @@ const SEED_FILE = path.join(ROOT, 'seed', 'exam-101.json');
 
 // ---------- Lưu trữ dữ liệu: 2 backend ----------
 // 1) Upstash Redis (qua REST API) — khi có ĐỦ cả hai biến môi trường
-//    UPSTASH_REDIS_REST_URL và UPSTASH_REDIS_REST_TOKEN. Dữ liệu nằm ngoài
+//    UPSTASH_REDIS_REST_URL và UPSTASH_REDIS_REST_TOKEN (hoặc cặp tương đương
+//    KV_REST_API_URL và KV_REST_API_TOKEN do integration Upstash trên Vercel tạo). Dữ liệu nằm ngoài
 //    function nên BỀN trên Vercel (không mất khi function nguội / đổi instance).
 //    Toàn bộ mảng đề nằm ở key "web-thi-thu:exams", toàn bộ mảng bài nộp ở key
 //    "web-thi-thu:submissions" (khối lượng dữ liệu của một trường học rất nhỏ).
 // 2) File JSON trong DATA_DIR — khi không có hai biến trên (chạy local / Render /
 //    VPS như trước giờ, hành vi không đổi).
-const UPSTASH_URL = (process.env.UPSTASH_REDIS_REST_URL || '').replace(/\/+$/, '');
-const UPSTASH_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN || '';
+const UPSTASH_URL = (process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL || '').replace(/\/+$/, '');
+const UPSTASH_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN || '';
 const USE_REDIS = Boolean(UPSTASH_URL && UPSTASH_TOKEN);
 const REDIS_EXAMS_KEY = 'web-thi-thu:exams';
 const REDIS_SUBS_KEY = 'web-thi-thu:submissions';
