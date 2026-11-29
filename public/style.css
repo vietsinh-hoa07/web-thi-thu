@@ -19,6 +19,7 @@ label { font-weight: 600; }
 #timer.low { background: #b91c1c; }
 .q { margin: 0 0 14px; }
 .q .qtext { font-weight: 600; margin-bottom: 8px; white-space: pre-wrap; }
+.qimg { display: block; max-width: 100%; height: auto; max-height: 480px; margin: 8px auto; border-radius: 8px; }
 .opt { display: block; padding: 8px 10px; border: 1px solid #e2e8f0; border-radius: 8px; margin: 6px 0; cursor: pointer; }
 .opt:hover { background: #f0fdf4; }
 .item-row { display: flex; gap: 8px; align-items: flex-start; padding: 8px 0; border-bottom: 1px dashed #e2e8f0; }

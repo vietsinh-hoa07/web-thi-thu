@@ -82,18 +82,18 @@ function buildDisplay(examData, shuffle, rand) {
     part1: pick(examData.part1.length).map((o) => {
       const q = examData.part1[o];
       return {
-        question: q.question, origIndex: o,
+        question: q.question, image: q.image || null, origIndex: o,
         options: pick(SHUFFLE_LETTERS.length).map((oi) => ({ key: SHUFFLE_LETTERS[oi], text: q.options[SHUFFLE_LETTERS[oi]] })),
       };
     }),
     part2: pick(examData.part2.length).map((o) => {
       const q = examData.part2[o];
       return {
-        question: q.question, origIndex: o,
+        question: q.question, image: q.image || null, origIndex: o,
         items: pick(q.items.length).map((oi) => ({ text: q.items[oi].text, origItemIndex: oi })),
       };
     }),
-    part3: pick(examData.part3.length).map((o) => ({ question: examData.part3[o].question, origIndex: o })),
+    part3: pick(examData.part3.length).map((o) => ({ question: examData.part3[o].question, image: examData.part3[o].image || null, origIndex: o })),
   };
 }
 
@@ -158,13 +158,16 @@ function fmt(sec) { return String(Math.floor(sec / 60)).padStart(2, '0') + ':' +
 // Vẽ câu hỏi theo bản hiển thị `disp`: số câu và chữ cái phương án/ý là vị
 // trí HIỂN THỊ mà học sinh nhìn thấy. Radio Phần I lưu value là key gốc của
 // phương án nên đáp án đọc lên chỉ cần đổi vị trí câu là về thứ tự gốc.
+// Hình minh họa của câu (nếu đề có): hiện ngay dưới nội dung câu hỏi
+const imgHtml = (q) => (q && q.image ? `<img class="qimg" src="${esc(q.image)}" alt="Hình minh họa" loading="lazy">` : '');
+
 function renderQuestions() {
   document.getElementById('part1').innerHTML = disp.part1.map((q, d) => `
-    <div class="q"><div class="qtext">Câu ${d + 1}. ${esc(q.question)}</div>
+    <div class="q"><div class="qtext">Câu ${d + 1}. ${esc(q.question)}</div>${imgHtml(q)}
     ${q.options.map((op, oi) => `<label class="opt"><input type="radio" name="p1_${d}" value="${op.key}"> <b>${SHUFFLE_LETTERS[oi]}.</b> ${esc(op.text)}</label>`).join('')}
     </div>`).join('');
   document.getElementById('part2').innerHTML = disp.part2.map((q, d) => `
-    <div class="q"><div class="qtext">Câu ${d + 1}. ${esc(q.question)}</div>
+    <div class="q"><div class="qtext">Câu ${d + 1}. ${esc(q.question)}</div>${imgHtml(q)}
     ${q.items.map((it, e) => `
       <div class="item-row"><div class="txt"><b>${SHUFFLE_ITEM_LABELS[e]})</b> ${esc(it.text)}</div>
       <div class="tf">
@@ -173,7 +176,7 @@ function renderQuestions() {
       </div></div>`).join('')}
     </div>`).join('');
   document.getElementById('part3').innerHTML = disp.part3.map((q, d) => `
-    <div class="q"><div class="qtext">Câu ${d + 1}. ${esc(q.question)}</div>
+    <div class="q"><div class="qtext">Câu ${d + 1}. ${esc(q.question)}</div>${imgHtml(q)}
     <input type="text" inputmode="decimal" name="p3_${d}" placeholder="Nhập đáp án (số)"></div>`).join('');
 }
 
@@ -284,15 +287,15 @@ function showResult(data, my, auto, reason = '') {
     review = '<h3>Xem lại bài làm</h3>';
     review += '<h4>Phần I</h4>' + disp.part1.map((dq, d) => {
       const o = dq.origIndex;
-      return line(data.detail.part1[o], `Câu ${d + 1}: em chọn ${my.part1[o] ? displayLetter(dq, my.part1[o]) : '(trống)'} — đáp án đúng: ${displayLetter(dq, k.part1[o])}`);
+      return line(data.detail.part1[o], `Câu ${d + 1}: em chọn ${my.part1[o] ? displayLetter(dq, my.part1[o]) : '(trống)'} — đáp án đúng: ${displayLetter(dq, k.part1[o])}`) + imgHtml(dq);
     }).join('');
     review += '<h4>Phần II</h4>' + disp.part2.map((dq, d) => dq.items.map((it, e) => {
       const o = dq.origIndex; const oi = it.origItemIndex;
       return line(data.detail.part2[o].items[oi], `Câu ${d + 1}${SHUFFLE_ITEM_LABELS[e]}: em chọn ${my.part2[o][oi] || '(trống)'} — đáp án đúng: ${k.part2[o][oi]}`);
-    }).join('')).join('');
+    }).join('') + imgHtml(dq)).join('');
     review += '<h4>Phần III</h4>' + disp.part3.map((dq, d) => {
       const o = dq.origIndex;
-      return line(data.detail.part3[o], `Câu ${d + 1}: em ghi ${my.part3[o] || '(trống)'} — đáp án đúng: ${k.part3[o]}`);
+      return line(data.detail.part3[o], `Câu ${d + 1}: em ghi ${my.part3[o] || '(trống)'} — đáp án đúng: ${k.part3[o]}`) + imgHtml(dq);
     }).join('');
     review += '<p class="muted">Muốn xem thêm hướng dẫn giải (nếu có), em tải lại trang này, nhập họ tên + lớp rồi bấm “Xem lại bài đã nộp”.</p>';
   } else if (data.answersMode === 'scheduled' && data.answersReleaseAt) {
@@ -349,14 +352,14 @@ function renderReview(data) {
   const expl = (e) => (e ? `<div class="muted" style="white-space:pre-wrap;margin:4px 0 10px">💡 Hướng dẫn giải: ${esc(e)}</div>` : '');
   let h = head + '<h3>Xem lại bài làm</h3>';
   h += '<h4>Phần I</h4>' + rv.part1.map((q, i) => `
-    <div class="q"><div class="qtext">Câu ${i + 1}. ${esc(q.question)}</div>
+    <div class="q"><div class="qtext">Câu ${i + 1}. ${esc(q.question)}</div>${imgHtml(q)}
     ${line(q.correct, `Em chọn: ${esc(q.studentAnswer || '(trống)')} — Đáp án đúng: ${esc(q.correctAnswer)}`)}${expl(q.explanation)}</div>`).join('');
   h += '<h4>Phần II</h4>' + rv.part2.map((q, i) => `
-    <div class="q"><div class="qtext">Câu ${i + 1}. ${esc(q.question)}</div>
+    <div class="q"><div class="qtext">Câu ${i + 1}. ${esc(q.question)}</div>${imgHtml(q)}
     ${q.items.map((it) => line(it.correct, `Ý ${esc(it.label)}: ${esc(it.text)} — Em chọn: ${esc(it.studentAnswer || '(trống)')} — Đáp án đúng: ${esc(it.correctAnswer)}`)).join('')}
     ${expl(q.explanation)}</div>`).join('');
   h += '<h4>Phần III</h4>' + rv.part3.map((q, i) => `
-    <div class="q"><div class="qtext">Câu ${i + 1}. ${esc(q.question)}</div>
+    <div class="q"><div class="qtext">Câu ${i + 1}. ${esc(q.question)}</div>${imgHtml(q)}
     ${line(q.correct, `Em ghi: ${esc(q.studentAnswer ?? '(trống)')} — Đáp án đúng: ${esc(q.correctAnswer)}`)}${expl(q.explanation)}</div>`).join('');
   box.innerHTML = h;
   box.style.display = 'block';
