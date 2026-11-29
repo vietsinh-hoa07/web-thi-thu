@@ -143,9 +143,23 @@ async function submitExam(auto = false, reason = '') {
 
 document.getElementById('examForm').addEventListener('submit', (ev) => {
   ev.preventDefault();
+  // Liệt kê các câu/ý chưa làm để học sinh kịp kiểm tra lại trước khi nộp
+  const a = collectAnswers();
+  const missing = [];
+  const m1 = a.part1.map((v, i) => (v ? null : i + 1)).filter((v) => v !== null);
+  if (m1.length) missing.push(`Phần I: câu ${m1.join(', ')}`);
+  a.part2.forEach((items, i) => {
+    const miss = items.map((v, j) => (v ? null : exam.part2[i].items[j].label)).filter((v) => v !== null);
+    if (miss.length) missing.push(`Phần II: câu ${i + 1} (chưa chọn ý ${miss.join(', ')})`);
+  });
+  const m3 = a.part3.map((v, i) => (v ? null : i + 1)).filter((v) => v !== null);
+  if (m3.length) missing.push(`Phần III: câu ${m3.join(', ')}`);
+  const text = missing.length
+    ? `Em còn chưa làm:\n• ${missing.join('\n• ')}\n\nVẫn nộp bài chứ?`
+    : 'Em có chắc muốn nộp bài không?';
   // Hộp confirm của trình duyệt có thể làm cửa sổ mất focus — không tính là rời tab
   uiPromptOpen = true;
-  const ok = confirm('Em có chắc muốn nộp bài không?');
+  const ok = confirm(text);
   uiPromptOpen = false;
   if (ok) submitExam(false);
 });
