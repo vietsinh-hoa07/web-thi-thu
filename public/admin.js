@@ -32,17 +32,65 @@ async function showPanel() {
   loadSubs();
 }
 
+// ----- Cài đặt mở đáp án cho học sinh -----
+function ansModeLabel(e) {
+  if (e.showAnswers === 'immediate') return 'Cho xem ngay sau khi nộp';
+  if (e.showAnswers === 'scheduled') return 'Cho xem từ ' + (e.answersReleaseAt ? new Date(e.answersReleaseAt).toLocaleString('vi-VN') : '(chưa đặt giờ)');
+  return 'Không cho xem';
+}
+function toLocalInput(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+window.ansModeChanged = (id) => {
+  const mode = $('ansMode_' + id).value;
+  $('ansAt_' + id).style.display = mode === 'scheduled' ? 'block' : 'none';
+};
+window.saveAnswerSettings = async (id) => {
+  const mode = $('ansMode_' + id).value;
+  const msg = $('ansMsg_' + id);
+  let at = null;
+  if (mode === 'scheduled') {
+    const v = $('ansAt_' + id).value;
+    if (!v) { msg.textContent = 'Hãy chọn thời điểm mở đáp án trước khi lưu.'; return; }
+    at = new Date(v).toISOString();
+  }
+  try {
+    const res = await api('/api/admin/exams/' + id + '/answer-settings', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ showAnswers: mode, answersReleaseAt: at }),
+    });
+    examsCache = examsCache.map((x) => (x.id === id ? res.exam : x));
+    renderExams();
+    $('ansMsg_' + id).textContent = 'Đã lưu cài đặt đáp án ✔';
+  } catch (e) { msg.textContent = 'Lỗi: ' + e.message; }
+};
+
 function renderExams() {
   const link = (e) => `${location.origin}/thi/${e.id}`;
   $('examList').innerHTML = examsCache.length ? examsCache.map((e) => `
     <div style="border-bottom:1px solid #e2e8f0;padding:10px 0">
       <b>${esc(e.title)}</b> ${e.active ? '<span class="ok">● Đang mở</span>' : '<span class="err">● Đang tắt</span>'}<br>
       <span class="muted">${esc(e.subject || '')} • ${esc(e.grade || '')} • Mã: ${esc(e.code || '')} • ${e.durationMinutes} phút • ${e.submissionCount} bài nộp</span><br>
-      <span class="muted">Link thi: <a href="/thi/${e.id}" target="_blank">${link(e)}</a></span>
+      <span class="muted">Link thi: <a href="/thi/${e.id}" target="_blank">${link(e)}</a></span><br>
+      <span class="muted">Xem đáp án của học sinh: <b>${esc(ansModeLabel(e))}</b></span>
       <div class="flex" style="margin-top:6px">
         <button class="btn secondary small" onclick="copyLink('${e.id}')">Copy link</button>
         <button class="btn secondary small" onclick="toggleExam('${e.id}', ${!e.active})">${e.active ? 'Tắt đề' : 'Bật đề'}</button>
         <button class="btn danger small" onclick="deleteExam('${e.id}')">Xoá đề</button>
+      </div>
+      <div class="flex" style="margin-top:6px;align-items:center">
+        <select id="ansMode_${e.id}" onchange="ansModeChanged('${e.id}')" style="max-width:250px;margin:0">
+          <option value="off" ${e.showAnswers === 'off' || !e.showAnswers ? 'selected' : ''}>Không cho xem đáp án</option>
+          <option value="immediate" ${e.showAnswers === 'immediate' ? 'selected' : ''}>Cho xem ngay sau khi nộp</option>
+          <option value="scheduled" ${e.showAnswers === 'scheduled' ? 'selected' : ''}>Cho xem từ thời điểm…</option>
+        </select>
+        <input type="datetime-local" id="ansAt_${e.id}" value="${toLocalInput(e.answersReleaseAt)}" style="max-width:230px;margin:0;${e.showAnswers === 'scheduled' ? '' : 'display:none'}">
+        <button class="btn secondary small" onclick="saveAnswerSettings('${e.id}')">Lưu cài đặt đáp án</button>
+        <span class="muted" id="ansMsg_${e.id}"></span>
       </div>
     </div>`).join('') : '<p>Chưa có đề nào.</p>';
 }

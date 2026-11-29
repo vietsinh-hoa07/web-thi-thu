@@ -150,16 +150,30 @@ document.getElementById('examForm').addEventListener('submit', (ev) => {
   if (ok) submitExam(false);
 });
 
+function fmtDateTime(iso) {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? String(iso || '') : d.toLocaleString('vi-VN');
+}
+
 function showResult(data, my, auto, reason = '') {
   document.getElementById('examForm').style.display = 'none';
   document.getElementById('timer').style.display = 'none';
-  const k = data.correctAnswers;
-  const line = (ok, txt) => `<div>${ok ? '<span class="correct">Đúng</span>' : '<span class="wrong">Sai</span>'} — ${txt}</div>`;
-  let review = '<h3>Xem lại bài làm</h3>';
-  review += '<h4>Phần I</h4>' + exam.part1.map((q, i) => line(data.detail.part1[i], `Câu ${i + 1}: em chọn ${my.part1[i] || '(trống)'} — đáp án đúng: ${k.part1[i]}`)).join('');
-  review += '<h4>Phần II</h4>' + exam.part2.map((q, i) => q.items.map((it, j) =>
-    line(data.detail.part2[i].items[j], `Câu ${i + 1}${it.label}: em chọn ${my.part2[i][j] || '(trống)'} — đáp án đúng: ${k.part2[i][j]}`)).join('')).join('');
-  review += '<h4>Phần III</h4>' + exam.part3.map((q, i) => line(data.detail.part3[i], `Câu ${i + 1}: em ghi ${my.part3[i] || '(trống)'} — đáp án đúng: ${k.part3[i]}`)).join('');
+  let review = '';
+  if (data.correctAnswers && data.detail) {
+    // Giáo viên đã mở xem đáp án (cho xem ngay): hiện luôn phần đối chiếu
+    const k = data.correctAnswers;
+    const line = (ok, txt) => `<div>${ok ? '<span class="correct">Đúng</span>' : '<span class="wrong">Sai</span>'} — ${txt}</div>`;
+    review = '<h3>Xem lại bài làm</h3>';
+    review += '<h4>Phần I</h4>' + exam.part1.map((q, i) => line(data.detail.part1[i], `Câu ${i + 1}: em chọn ${my.part1[i] || '(trống)'} — đáp án đúng: ${k.part1[i]}`)).join('');
+    review += '<h4>Phần II</h4>' + exam.part2.map((q, i) => q.items.map((it, j) =>
+      line(data.detail.part2[i].items[j], `Câu ${i + 1}${it.label}: em chọn ${my.part2[i][j] || '(trống)'} — đáp án đúng: ${k.part2[i][j]}`)).join('')).join('');
+    review += '<h4>Phần III</h4>' + exam.part3.map((q, i) => line(data.detail.part3[i], `Câu ${i + 1}: em ghi ${my.part3[i] || '(trống)'} — đáp án đúng: ${k.part3[i]}`)).join('');
+    review += '<p class="muted">Muốn xem thêm hướng dẫn giải (nếu có), em tải lại trang này, nhập họ tên + lớp rồi bấm “Xem lại bài đã nộp”.</p>';
+  } else if (data.answersMode === 'scheduled' && data.answersReleaseAt) {
+    review = `<p class="muted">Đáp án và hướng dẫn giải sẽ mở lúc <b>${fmtDateTime(data.answersReleaseAt)}</b>. Khi đó em quay lại trang này, nhập đúng họ tên + lớp rồi bấm <b>“Xem lại bài đã nộp”</b> để kiểm tra câu sai.</p>`;
+  } else {
+    review = '<p class="muted">Giáo viên chưa mở xem đáp án cho đề này.</p>';
+  }
   const el = document.getElementById('result');
   el.style.display = 'block';
   el.innerHTML = `
@@ -170,4 +184,55 @@ function showResult(data, my, auto, reason = '') {
     <p class="muted">Số lần rời khỏi tab thi: <b>${violations}</b>. Kết quả đã được lưu về cho giáo viên, em không cần gửi lại gì thêm.</p>
     ${review}`;
   window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+// ----- Xem lại bài đã nộp (đáp án + hướng dẫn giải khi giáo viên đã mở) -----
+document.getElementById('reviewBtn').addEventListener('click', async () => {
+  const name = document.getElementById('name').value.trim();
+  const className = document.getElementById('className').value.trim();
+  const errEl = document.getElementById('reviewErr');
+  errEl.textContent = '';
+  if (!name || !className) { errEl.textContent = 'Em hãy nhập họ tên và lớp (đúng như lúc nộp bài) trước khi xem lại.'; return; }
+  try {
+    const r = await fetch('/api/review', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ examId, name, className }),
+    });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error || 'Không xem lại được bài nộp');
+    renderReview(data);
+  } catch (e) { errEl.textContent = e.message; }
+});
+
+function renderReview(data) {
+  const box = document.getElementById('reviewBox');
+  const head = `
+    <h2>Bài đã nộp của ${esc(data.name)} — Lớp ${esc(data.className)}</h2>
+    <p class="muted">Nộp lúc: ${fmtDateTime(data.submittedAt)}</p>
+    <p class="score">Phần I: <b>${data.scorePart1}</b> &nbsp;•&nbsp; Phần II: <b>${data.scorePart2}</b> &nbsp;•&nbsp; Phần III: <b>${data.scorePart3}</b> &nbsp;•&nbsp; Tổng điểm: <b>${data.total}</b></p>`;
+  if (!data.released) {
+    box.innerHTML = head + (data.answersMode === 'scheduled' && data.answersReleaseAt
+      ? `<p>Đáp án và hướng dẫn giải sẽ mở lúc <b>${fmtDateTime(data.answersReleaseAt)}</b>. Em quay lại xem sau thời điểm đó nhé.</p>`
+      : '<p>Giáo viên chưa mở xem đáp án cho đề này.</p>');
+    box.style.display = 'block';
+    box.scrollIntoView({ behavior: 'smooth' });
+    return;
+  }
+  const rv = data.review;
+  const line = (ok, txt) => `<div>${ok ? '<span class="correct">Đúng</span>' : '<span class="wrong">Sai</span>'} — ${txt}</div>`;
+  const expl = (e) => (e ? `<div class="muted" style="white-space:pre-wrap;margin:4px 0 10px">💡 Hướng dẫn giải: ${esc(e)}</div>` : '');
+  let h = head + '<h3>Xem lại bài làm</h3>';
+  h += '<h4>Phần I</h4>' + rv.part1.map((q, i) => `
+    <div class="q"><div class="qtext">Câu ${i + 1}. ${esc(q.question)}</div>
+    ${line(q.correct, `Em chọn: ${esc(q.studentAnswer || '(trống)')} — Đáp án đúng: ${esc(q.correctAnswer)}`)}${expl(q.explanation)}</div>`).join('');
+  h += '<h4>Phần II</h4>' + rv.part2.map((q, i) => `
+    <div class="q"><div class="qtext">Câu ${i + 1}. ${esc(q.question)}</div>
+    ${q.items.map((it) => line(it.correct, `Ý ${esc(it.label)}: ${esc(it.text)} — Em chọn: ${esc(it.studentAnswer || '(trống)')} — Đáp án đúng: ${esc(it.correctAnswer)}`)).join('')}
+    ${expl(q.explanation)}</div>`).join('');
+  h += '<h4>Phần III</h4>' + rv.part3.map((q, i) => `
+    <div class="q"><div class="qtext">Câu ${i + 1}. ${esc(q.question)}</div>
+    ${line(q.correct, `Em ghi: ${esc(q.studentAnswer ?? '(trống)')} — Đáp án đúng: ${esc(q.correctAnswer)}`)}${expl(q.explanation)}</div>`).join('');
+  box.innerHTML = h;
+  box.style.display = 'block';
+  box.scrollIntoView({ behavior: 'smooth' });
 }
