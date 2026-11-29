@@ -47,6 +47,7 @@ function resolveDataDir() {
 const DATA_DIR = resolveDataDir();
 const EXAMS_FILE = path.join(DATA_DIR, 'exams.json');
 const SUBS_FILE = path.join(DATA_DIR, 'submissions.json');
+const USERS_FILE = path.join(DATA_DIR, 'users.json');
 const SEED_FILE = path.join(ROOT, 'seed', 'exam-101.json');
 
 // ---------- Lưu trữ dữ liệu: 2 backend ----------
@@ -63,6 +64,7 @@ const UPSTASH_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_RES
 const USE_REDIS = Boolean(UPSTASH_URL && UPSTASH_TOKEN);
 const REDIS_EXAMS_KEY = 'web-thi-thu:exams';
 const REDIS_SUBS_KEY = 'web-thi-thu:submissions';
+const REDIS_USERS_KEY = 'web-thi-thu:users';
 
 // Gọi một lệnh Redis qua REST API của Upstash (POST body là mảng JSON của lệnh,
 // ví dụ ["GET","key"] hoặc ["SET","key","value"]). Chỉ dùng fetch có sẵn của
@@ -108,6 +110,9 @@ async function ensureData() {
     if ((await redisGetRaw(REDIS_SUBS_KEY)) == null) {
       await redisSetJSON(REDIS_SUBS_KEY, []);
     }
+    if ((await redisGetRaw(REDIS_USERS_KEY)) == null) {
+      await redisSetJSON(REDIS_USERS_KEY, []);
+    }
     return;
   }
   fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -119,6 +124,9 @@ async function ensureData() {
   }
   if (!fs.existsSync(SUBS_FILE)) {
     fs.writeFileSync(SUBS_FILE, '[]', 'utf8');
+  }
+  if (!fs.existsSync(USERS_FILE)) {
+    fs.writeFileSync(USERS_FILE, '[]', 'utf8');
   }
 }
 // Chạy ensureData đúng một lần cho mỗi tiến trình (serverless: mỗi instance
@@ -135,6 +143,39 @@ const loadExams = () => (USE_REDIS ? redisGetJSON(REDIS_EXAMS_KEY, []) : Promise
 const saveExams = (x) => (USE_REDIS ? redisSetJSON(REDIS_EXAMS_KEY, x) : Promise.resolve(writeJSON(EXAMS_FILE, x)));
 const loadSubs = () => (USE_REDIS ? redisGetJSON(REDIS_SUBS_KEY, []) : Promise.resolve(readJSON(SUBS_FILE, [])));
 const saveSubs = (x) => (USE_REDIS ? redisSetJSON(REDIS_SUBS_KEY, x) : Promise.resolve(writeJSON(SUBS_FILE, x)));
+const loadUsers = () => (USE_REDIS ? redisGetJSON(REDIS_USERS_KEY, []) : Promise.resolve(readJSON(USERS_FILE, [])));
+const saveUsers = (x) => (USE_REDIS ? redisSetJSON(REDIS_USERS_KEY, x) : Promise.resolve(writeJSON(USERS_FILE, x)));
+
+// ---------- Tài khoản người dùng (quản trị + giáo viên) ----------
+// Quản trị chính (super-admin) KHÔNG nằm trong danh sách users: tài khoản
+// "admin" luôn tồn tại, đăng nhập bằng chính biến môi trường ADMIN_PASSWORD
+// như trước giờ, không khoá/xoá được. Mọi đề cũ chưa có ownerId thuộc về
+// "admin". Các tài khoản giáo viên do admin tạo nằm trong kho "users", mật
+// khẩu chỉ lưu dạng băm scrypt kèm salt ngẫu nhiên (không lưu mật khẩu gốc).
+const SUPER_ADMIN = { id: 'admin', username: 'admin', displayName: 'Nguyễn Viết Sinh', role: 'admin' };
+function hashPassword(pw) {
+  const salt = crypto.randomBytes(16);
+  const hash = crypto.scryptSync(String(pw), salt, 64);
+  return `scrypt:${salt.toString('hex')}:${hash.toString('hex')}`;
+}
+function verifyPassword(pw, stored) {
+  const parts = String(stored || '').split(':');
+  if (parts.length !== 3 || parts[0] !== 'scrypt') return false;
+  const salt = Buffer.from(parts[1], 'hex');
+  const expected = Buffer.from(parts[2], 'hex');
+  if (!salt.length || !expected.length) return false;
+  const actual = crypto.scryptSync(String(pw), salt, expected.length);
+  return actual.length === expected.length && crypto.timingSafeEqual(actual, expected);
+}
+// Thông tin tài khoản trả về cho client — TUYỆT ĐỐI không kèm passwordHash
+function publicUser(u) {
+  return {
+    id: u.id, username: u.username, displayName: u.displayName, role: u.role,
+    active: u.active !== false, createdAt: u.createdAt || null,
+  };
+}
+// Chủ sở hữu của một đề: trường ownerId; đề cũ chưa có thì thuộc "admin"
+const ownerOf = (exam) => exam.ownerId || 'admin';
 
 // ---------- Chuẩn hoá đáp án ----------
 const isTrueVal = (v) => v === true || v === 'Đ' || v === 'D' || v === 'true' || v === 'dung' || v === 'Đúng';
@@ -582,9 +623,32 @@ function getCookie(req, name) {
   const m = raw.match(new RegExp('(?:^|; )' + name + '=([^;]*)'));
   return m ? decodeURIComponent(m[1]) : null;
 }
-// Phiên đăng nhập admin: token ngẫu nhiên lưu trong RAM
-const sessions = new Set();
-const isAdmin = (req) => { const t = getCookie(req, 'admin_token'); return t && sessions.has(t); };
+// Phiên đăng nhập: cookie chứa payload {uid, username, role} được KÝ bằng
+// HMAC-SHA256 với khoá bí mật suy ra từ ADMIN_PASSWORD. Nhờ ký xác thực nên
+// server nhận diện được người dùng mà không cần lưu phiên trong RAM (phù hợp
+// cả môi trường serverless, nơi mỗi instance có RAM riêng).
+const SESSION_SECRET = crypto.createHash('sha256').update('web-thi-thu-session:' + ADMIN_PASSWORD).digest();
+function issueSession(user) {
+  const payload = Buffer.from(JSON.stringify({ uid: user.id, username: user.username, role: user.role }), 'utf8').toString('base64url');
+  const sig = crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('base64url');
+  return payload + '.' + sig;
+}
+// Giải mã cookie -> {uid, username, role} hoặc null nếu cookie không hợp lệ
+function sessionUser(req) {
+  const t = getCookie(req, 'admin_token');
+  if (!t) return null;
+  const dot = t.lastIndexOf('.');
+  if (dot < 1) return null;
+  const payload = t.slice(0, dot);
+  const sig = Buffer.from(t.slice(dot + 1));
+  const expected = Buffer.from(crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('base64url'));
+  if (sig.length !== expected.length || !crypto.timingSafeEqual(sig, expected)) return null;
+  try {
+    const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    if (!data || !data.uid || !data.role) return null;
+    return data;
+  } catch { return null; }
+}
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png', '.ico': 'image/x-icon' };
 function serveFile(res, file) {
@@ -698,27 +762,60 @@ const handler = async (req, res) => {
     }
 
     // ===== API admin: đăng nhập =====
+    // Hai cách đăng nhập:
+    //  - Quản trị chính: tên đăng nhập để trống hoặc "admin" + mật khẩu quản
+    //    lý (ADMIN_PASSWORD) — tương thích cách đăng nhập cũ chỉ có mật khẩu.
+    //  - Giáo viên: tên đăng nhập + mật khẩu do quản trị cấp, tài khoản phải
+    //    đang được kích hoạt.
     if (req.method === 'POST' && p === '/api/admin/login') {
       const body = await readBody(req);
-      if (String(body.password || '') !== ADMIN_PASSWORD) return send(res, 401, { error: 'Sai mật khẩu' });
-      const token = crypto.randomBytes(24).toString('hex');
-      sessions.add(token);
+      const username = String(body.username || '').trim().toLowerCase();
+      const password = String(body.password || '');
+      let user = null;
+      if (!username || username === 'admin') {
+        if (password !== ADMIN_PASSWORD) return send(res, 401, { error: 'Sai mật khẩu' });
+        user = SUPER_ADMIN;
+      } else {
+        const found = (await loadUsers()).find((u) => String(u.username).toLowerCase() === username);
+        if (!found || found.active === false || !verifyPassword(password, found.passwordHash))
+          return send(res, 401, { error: 'Sai tên đăng nhập hoặc mật khẩu (hoặc tài khoản đã bị khoá)' });
+        user = found;
+      }
+      const token = issueSession(user);
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Set-Cookie': `admin_token=${token}; HttpOnly; Path=/; SameSite=Lax` });
-      return res.end(JSON.stringify({ ok: true }));
+      return res.end(JSON.stringify({ ok: true, user: { username: user.username, displayName: user.displayName, role: user.role } }));
     }
     if (req.method === 'POST' && p === '/api/admin/logout') {
-      const t = getCookie(req, 'admin_token'); if (t) sessions.delete(t);
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Set-Cookie': 'admin_token=; HttpOnly; Path=/; Max-Age=0' });
       return res.end(JSON.stringify({ ok: true }));
     }
 
     // ===== API admin: cần đăng nhập =====
     if (p.startsWith('/api/admin/')) {
-      if (!isAdmin(req)) return send(res, 401, { error: 'Chưa đăng nhập' });
+      const session = sessionUser(req);
+      if (!session) return send(res, 401, { error: 'Chưa đăng nhập' });
+      // Đối chiếu lại với kho tài khoản: giáo viên bị khoá hoặc bị xoá thì
+      // phiên đăng nhập cũ cũng mất hiệu lực ngay.
+      const users = await loadUsers();
+      let me = null;
+      if (session.uid === 'admin') me = SUPER_ADMIN;
+      else {
+        const found = users.find((u) => u.id === session.uid);
+        if (found && found.active !== false) me = found;
+      }
+      if (!me) return send(res, 401, { error: 'Tài khoản đã bị khoá hoặc không còn tồn tại' });
+      const isAdminRole = me.role === 'admin';
+      // Giáo viên chỉ quản lý được đề của mình; quản trị quản lý mọi đề.
+      const canManage = (exam) => isAdminRole || ownerOf(exam) === me.id;
       const subs = await loadSubs();
 
+      if (req.method === 'GET' && p === '/api/admin/me')
+        return send(res, 200, { id: me.id, username: me.username, displayName: me.displayName, role: me.role });
+
       if (req.method === 'GET' && p === '/api/admin/exams')
-        return send(res, 200, (await loadExams()).map((e) => examSummary(e, subs)));
+        return send(res, 200, (await loadExams())
+          .filter((e) => canManage(e))
+          .map((e) => ({ ...examSummary(e, subs), ownerId: ownerOf(e) })));
 
       if (req.method === 'POST' && p === '/api/admin/exams') {
         const body = await readBody(req);
@@ -740,16 +837,16 @@ const handler = async (req, res) => {
         // Cài đặt mở đáp án trong file đề (không bắt buộc): chuẩn hoá về
         // "off"/null nếu không khai, giữ nguyên explanation từng câu nếu có
         const settings = normalizeAnswerSettings(examData);
-        const exam = { ...examData, active: true, showAnswers: settings.showAnswers, answersReleaseAt: settings.answersReleaseAt };
+        const exam = { ...examData, active: true, ownerId: me.id, showAnswers: settings.showAnswers, answersReleaseAt: settings.answersReleaseAt };
         exams.push(exam); await saveExams(exams);
-        return send(res, 201, { ok: true, exam: examSummary(exam, subs), link: `/thi/${exam.id}` });
+        return send(res, 201, { ok: true, exam: { ...examSummary(exam, subs), ownerId: exam.ownerId }, link: `/thi/${exam.id}` });
       }
       // Giáo viên chỉnh cài đặt mở đáp án của một đề
       const settingsMatch = p.match(/^\/api\/admin\/exams\/([a-z0-9-]+)\/answer-settings$/i);
       if (settingsMatch && req.method === 'POST') {
         const body = await readBody(req);
         const exams = await loadExams(); const exam = exams.find((e) => e.id === settingsMatch[1]);
-        if (!exam) return send(res, 404, { error: 'Không tìm thấy đề' });
+        if (!exam || !canManage(exam)) return send(res, 404, { error: 'Không tìm thấy đề' });
         const settings = normalizeAnswerSettings(body);
         if (settings.errs.length) return send(res, 400, { error: settings.errs.join('; ') });
         exam.showAnswers = settings.showAnswers;
@@ -761,41 +858,51 @@ const handler = async (req, res) => {
       if (examAdminMatch && req.method === 'PATCH') {
         const body = await readBody(req);
         const exams = await loadExams(); const exam = exams.find((e) => e.id === examAdminMatch[1]);
-        if (!exam) return send(res, 404, { error: 'Không tìm thấy đề' });
+        if (!exam || !canManage(exam)) return send(res, 404, { error: 'Không tìm thấy đề' });
         if (typeof body.active === 'boolean') exam.active = body.active;
         await saveExams(exams);
         return send(res, 200, { ok: true, exam: examSummary(exam, subs) });
       }
       if (examAdminMatch && req.method === 'DELETE') {
         const exams = await loadExams(); const idx = exams.findIndex((e) => e.id === examAdminMatch[1]);
-        if (idx < 0) return send(res, 404, { error: 'Không tìm thấy đề' });
+        if (idx < 0 || !canManage(exams[idx])) return send(res, 404, { error: 'Không tìm thấy đề' });
         exams.splice(idx, 1); await saveExams(exams);
         return send(res, 200, { ok: true });
       }
 
+      // Bài nộp: giáo viên chỉ thấy bài nộp thuộc các đề của mình (đề đã bị
+      // xoá thì giáo viên không xem được nữa; quản trị vẫn xem được tất cả).
+      const examsForSubs = await loadExams();
+      const examById = new Map(examsForSubs.map((e) => [e.id, e]));
+      const subVisible = (s) => {
+        if (isAdminRole) return true;
+        const exam = examById.get(s.examId);
+        return Boolean(exam) && ownerOf(exam) === me.id;
+      };
+
       if (req.method === 'GET' && p === '/api/admin/submissions') {
         const examId = url.searchParams.get('examId');
-        let list = [...subs].reverse();
+        let list = [...subs].reverse().filter(subVisible);
         if (examId) list = list.filter((s) => s.examId === examId);
         return send(res, 200, list);
       }
       const subMatch = p.match(/^\/api\/admin\/submissions\/([0-9a-f-]+)$/i);
       if (subMatch && req.method === 'GET') {
         const sub = subs.find((s) => s.id === subMatch[1]);
-        if (!sub) return send(res, 404, { error: 'Không tìm thấy bài nộp' });
-        const exam = (await loadExams()).find((e) => e.id === sub.examId);
+        if (!sub || !subVisible(sub)) return send(res, 404, { error: 'Không tìm thấy bài nộp' });
+        const exam = examById.get(sub.examId);
         return send(res, 200, { submission: sub, correctAnswers: exam ? answerKey(exam) : null, exam: exam ? publicExam(exam) : null });
       }
       if (subMatch && req.method === 'DELETE') {
         const idx = subs.findIndex((s) => s.id === subMatch[1]);
-        if (idx < 0) return send(res, 404, { error: 'Không tìm thấy bài nộp' });
+        if (idx < 0 || !subVisible(subs[idx])) return send(res, 404, { error: 'Không tìm thấy bài nộp' });
         subs.splice(idx, 1); await saveSubs(subs);
         return send(res, 200, { ok: true });
       }
 
       if (req.method === 'GET' && p === '/api/admin/export.csv') {
         const examId = url.searchParams.get('examId');
-        let list = [...subs];
+        let list = [...subs].filter(subVisible);
         if (examId) list = list.filter((s) => s.examId === examId);
         const rows = [['Thời gian nộp', 'Mã đề thi (examId)', 'Mã đề', 'Họ tên', 'Lớp', 'Phần I', 'Phần II', 'Phần III', 'Tổng điểm', 'Số lần rời tab thi']];
         for (const s of list) rows.push([s.submittedAt, s.examId, s.code || '', s.name, s.className, s.scorePart1, s.scorePart2, s.scorePart3, s.total, s.violations ?? 0]);
@@ -803,6 +910,63 @@ const handler = async (req, res) => {
         res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="ket-qua${examId ? '-' + examId : ''}.csv"` });
         return res.end(Buffer.from(csv, 'utf8'));
       }
+
+      // ===== Quản lý tài khoản giáo viên (chỉ quản trị) =====
+      if (p === '/api/admin/users' || p.startsWith('/api/admin/users/')) {
+        if (!isAdminRole) return send(res, 403, { error: 'Chỉ tài khoản quản trị mới quản lý được tài khoản giáo viên' });
+
+        if (req.method === 'GET' && p === '/api/admin/users')
+          return send(res, 200, users.map(publicUser));
+
+        if (req.method === 'POST' && p === '/api/admin/users') {
+          const body = await readBody(req);
+          const username = String(body.username || '').trim().toLowerCase();
+          const displayName = String(body.displayName || '').trim();
+          const password = String(body.password || '');
+          if (username === 'admin') return send(res, 400, { error: 'Tên đăng nhập "admin" dành cho quản trị chính, hãy chọn tên khác' });
+          if (!/^[a-z0-9._]{3,30}$/.test(username)) return send(res, 400, { error: 'Tên đăng nhập phải dài 3–30 ký tự, chỉ gồm chữ thường, số, dấu . và _' });
+          if (!displayName) return send(res, 400, { error: 'Họ tên hiển thị không được để trống' });
+          if (password.length < 6) return send(res, 400, { error: 'Mật khẩu phải có ít nhất 6 ký tự' });
+          if (users.some((u) => String(u.username).toLowerCase() === username))
+            return send(res, 400, { error: `Tên đăng nhập "${username}" đã có người dùng, hãy chọn tên khác` });
+          const user = {
+            id: crypto.randomUUID(), username, displayName, role: 'teacher',
+            passwordHash: hashPassword(password), active: true, createdAt: new Date().toISOString(),
+          };
+          users.push(user); await saveUsers(users);
+          return send(res, 201, { ok: true, user: publicUser(user) });
+        }
+
+        const userMatch = p.match(/^\/api\/admin\/users\/([0-9a-f-]+)$/i);
+        if (userMatch && req.method === 'PATCH') {
+          const body = await readBody(req);
+          const user = users.find((u) => u.id === userMatch[1]);
+          if (!user) return send(res, 404, { error: 'Không tìm thấy tài khoản' });
+          if (typeof body.active === 'boolean') user.active = body.active;
+          if (body.password !== undefined) {
+            const password = String(body.password || '');
+            if (password.length < 6) return send(res, 400, { error: 'Mật khẩu phải có ít nhất 6 ký tự' });
+            user.passwordHash = hashPassword(password);
+          }
+          await saveUsers(users);
+          return send(res, 200, { ok: true, user: publicUser(user) });
+        }
+        if (userMatch && req.method === 'DELETE') {
+          const idx = users.findIndex((u) => u.id === userMatch[1]);
+          if (idx < 0) return send(res, 404, { error: 'Không tìm thấy tài khoản' });
+          const removed = users[idx];
+          users.splice(idx, 1); await saveUsers(users);
+          // Đề của giáo viên bị xoá được chuyển về cho quản trị chính; bài nộp
+          // vẫn gắn với đề như cũ nên không mất dữ liệu.
+          const exams = await loadExams();
+          let changed = false;
+          for (const e of exams) if (e.ownerId === removed.id) { e.ownerId = 'admin'; changed = true; }
+          if (changed) await saveExams(exams);
+          return send(res, 200, { ok: true });
+        }
+        return send(res, 404, { error: 'API không tồn tại' });
+      }
+
       return send(res, 404, { error: 'API không tồn tại' });
     }
 
