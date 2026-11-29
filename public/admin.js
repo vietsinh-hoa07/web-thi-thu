@@ -107,6 +107,21 @@ window.ansModeChanged = (id) => {
   const mode = $('ansMode_' + id).value;
   $('ansAt_' + id).style.display = mode === 'scheduled' ? 'block' : 'none';
 };
+// ----- Cài đặt đảo đề (trộn thứ tự câu và đáp án) -----
+window.saveShuffleSettings = async (id) => {
+  const on = $('shuffleSel_' + id).value === 'on';
+  const msg = $('shuffleMsg_' + id);
+  try {
+    const res = await api('/api/admin/exams/' + id + '/shuffle-settings', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ shuffle: on }),
+    });
+    examsCache = examsCache.map((x) => (x.id === id ? { ...x, ...res.exam } : x));
+    renderExams();
+    $('shuffleMsg_' + id).textContent = 'Đã lưu cài đặt đảo đề ✔';
+  } catch (e) { msg.textContent = 'Lỗi: ' + e.message; }
+};
+
 window.saveAnswerSettings = async (id) => {
   const mode = $('ansMode_' + id).value;
   const msg = $('ansMsg_' + id);
@@ -134,7 +149,8 @@ function renderExams() {
       <b>${esc(e.title)}</b> ${e.active ? '<span class="ok">● Đang mở</span>' : '<span class="err">● Đang tắt</span>'}<br>
       <span class="muted">${esc(e.subject || '')} • ${esc(e.grade || '')} • Mã: ${esc(e.code || '')} • ${e.durationMinutes} phút • ${e.submissionCount} bài nộp</span><br>
       <span class="muted">Link thi: <a href="/thi/${e.id}" target="_blank">${link(e)}</a></span><br>
-      <span class="muted">Xem đáp án của học sinh: <b>${esc(ansModeLabel(e))}</b></span>
+      <span class="muted">Xem đáp án của học sinh: <b>${esc(ansModeLabel(e))}</b></span><br>
+      <span class="muted">Đảo đề: <b>${e.shuffle ? 'Đang bật' : 'Đang tắt'}</b></span>
       <div class="flex" style="margin-top:6px">
         <button class="btn secondary small" onclick="copyLink('${e.id}')">Copy link</button>
         <button class="btn secondary small" onclick="toggleExam('${e.id}', ${!e.active})">${e.active ? 'Tắt đề' : 'Bật đề'}</button>
@@ -149,6 +165,14 @@ function renderExams() {
         <input type="datetime-local" id="ansAt_${e.id}" value="${toLocalInput(e.answersReleaseAt)}" style="max-width:230px;margin:0;${e.showAnswers === 'scheduled' ? '' : 'display:none'}">
         <button class="btn secondary small" onclick="saveAnswerSettings('${e.id}')">Lưu cài đặt đáp án</button>
         <span class="muted" id="ansMsg_${e.id}"></span>
+      </div>
+      <div class="flex" style="margin-top:6px;align-items:center">
+        <select id="shuffleSel_${e.id}" style="max-width:250px;margin:0">
+          <option value="off" ${!e.shuffle ? 'selected' : ''}>Không đảo</option>
+          <option value="on" ${e.shuffle ? 'selected' : ''}>Đảo thứ tự câu và đáp án</option>
+        </select>
+        <button class="btn secondary small" onclick="saveShuffleSettings('${e.id}')">Lưu cài đặt đảo đề</button>
+        <span class="muted" id="shuffleMsg_${e.id}"></span>
       </div>
     </div>`).join('') : '<p>Chưa có đề nào.</p>';
 }

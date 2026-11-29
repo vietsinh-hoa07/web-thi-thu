@@ -49,6 +49,90 @@ document.addEventListener('contextmenu', (e) => { if (attemptActive) e.preventDe
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
+// ==== LOGIC ĐẢO ĐỀ (hàm thuần — kiểm thử được bằng Node, không cần DOM) ====
+// Khi đề bật "shuffle", mỗi lượt làm bài hiển thị thứ tự câu/ý/phương án đã
+// trộn ngẫu nhiên. Các hàm dưới đây dựng bản hiển thị kèm thông tin ánh xạ
+// (origIndex / origItemIndex / key gốc của phương án) để đáp án học sinh chọn
+// được đổi về THỨ TỰ GỐC trước khi gửi lên server — server chấm như bình
+// thường, không cần biết đề đã đảo. shuffle tắt -> ánh xạ đồng nhất, trang
+// thi chạy y hệt như trước.
+const SHUFFLE_LETTERS = ['A', 'B', 'C', 'D'];
+const SHUFFLE_ITEM_LABELS = ['a', 'b', 'c', 'd'];
+
+function identityIndices(n) { return Array.from({ length: n }, (_, i) => i); }
+
+// Trộn Fisher–Yates trên [0..n-1]; rand cho phép truyền vào để kiểm thử
+function shuffledIndices(n, rand) {
+  const r = typeof rand === 'function' ? rand : Math.random;
+  const a = identityIndices(n);
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(r() * (i + 1));
+    const t = a[i]; a[i] = a[j]; a[j] = t;
+  }
+  return a;
+}
+
+// Dựng bản hiển thị của đề từ dữ liệu công khai (không chứa đáp án).
+// Phần I: đảo thứ tự câu + thứ tự 4 phương án trong mỗi câu (mỗi phương án
+// giữ key gốc A–D của nó). Phần II: đảo thứ tự câu + thứ tự 4 ý trong mỗi
+// câu. Phần III: đảo thứ tự câu.
+function buildDisplay(examData, shuffle, rand) {
+  const pick = (n) => (shuffle ? shuffledIndices(n, rand) : identityIndices(n));
+  return {
+    part1: pick(examData.part1.length).map((o) => {
+      const q = examData.part1[o];
+      return {
+        question: q.question, origIndex: o,
+        options: pick(SHUFFLE_LETTERS.length).map((oi) => ({ key: SHUFFLE_LETTERS[oi], text: q.options[SHUFFLE_LETTERS[oi]] })),
+      };
+    }),
+    part2: pick(examData.part2.length).map((o) => {
+      const q = examData.part2[o];
+      return {
+        question: q.question, origIndex: o,
+        items: pick(q.items.length).map((oi) => ({ text: q.items[oi].text, origItemIndex: oi })),
+      };
+    }),
+    part3: pick(examData.part3.length).map((o) => ({ question: examData.part3[o].question, origIndex: o })),
+  };
+}
+
+// Đáp án học sinh chọn theo THỨ TỰ HIỂN THỊ -> mảng theo THỨ TỰ GỐC.
+// displayAnswers.part1[d] là key gốc của phương án được chọn ở vị trí hiển
+// thị d (radio lưu value là key gốc nên Phần I chỉ cần đổi vị trí câu);
+// part2[d][e] là Đ/S của ý hiển thị e thuộc câu hiển thị d; part3[d] là
+// chuỗi học sinh gõ ở vị trí hiển thị d.
+function canonicalize(disp, displayAnswers) {
+  const da1 = displayAnswers.part1 || [];
+  const da2 = displayAnswers.part2 || [];
+  const da3 = displayAnswers.part3 || [];
+  const part1 = new Array(disp.part1.length).fill(null);
+  disp.part1.forEach((dq, d) => { part1[dq.origIndex] = da1[d] !== undefined ? da1[d] : null; });
+  const part2 = new Array(disp.part2.length).fill(null);
+  disp.part2.forEach((dq, d) => {
+    const arr = new Array(dq.items.length).fill(null);
+    dq.items.forEach((it, e) => {
+      const v = (da2[d] || [])[e];
+      arr[it.origItemIndex] = v !== undefined ? v : null;
+    });
+    part2[dq.origIndex] = arr;
+  });
+  const part3 = new Array(disp.part3.length).fill('');
+  disp.part3.forEach((dq, d) => { part3[dq.origIndex] = da3[d] !== undefined ? da3[d] : ''; });
+  return { part1, part2, part3 };
+}
+
+// Chữ cái A–D THEO VỊ TRÍ HIỂN THỊ của một key gốc trong câu Phần I đang
+// hiển thị (để phần xem lại sau khi nộp khớp với những gì học sinh đã thấy).
+function displayLetter(dq, key) {
+  const pos = dq.options.findIndex((op) => op.key === key);
+  return pos >= 0 ? SHUFFLE_LETTERS[pos] : key;
+}
+// ==== HẾT LOGIC ĐẢO ĐỀ ====
+
+// Bản hiển thị hiện tại của đề (dựng khi bấm "Bắt đầu làm bài")
+let disp = null;
+
 fetch('/api/exams/' + encodeURIComponent(examId))
   .then(async (r) => { if (!r.ok) throw new Error((await r.json()).error || 'Lỗi tải đề'); return r.json(); })
   .then((data) => {
@@ -59,7 +143,9 @@ fetch('/api/exams/' + encodeURIComponent(examId))
     document.getElementById('exam-meta').textContent =
       `${exam.subject || ''} • ${exam.grade || ''} • Mã đề: ${exam.code || ''} • Thời gian: ${exam.durationMinutes} phút` + (h.note ? ` • ${h.note}` : '');
     document.getElementById('timer').textContent = fmt(exam.durationMinutes * 60);
-    renderQuestions();
+    // Bản hiển thị (có đảo hay không) chỉ dựng khi học sinh bắt đầu làm bài,
+    // để mỗi lượt thi nhận một thứ tự ngẫu nhiên riêng.
+    disp = buildDisplay(exam, false);
   })
   .catch((e) => {
     document.getElementById('exam-title').textContent = 'Không mở được đề';
@@ -69,23 +155,26 @@ fetch('/api/exams/' + encodeURIComponent(examId))
 
 function fmt(sec) { return String(Math.floor(sec / 60)).padStart(2, '0') + ':' + String(sec % 60).padStart(2, '0'); }
 
+// Vẽ câu hỏi theo bản hiển thị `disp`: số câu và chữ cái phương án/ý là vị
+// trí HIỂN THỊ mà học sinh nhìn thấy. Radio Phần I lưu value là key gốc của
+// phương án nên đáp án đọc lên chỉ cần đổi vị trí câu là về thứ tự gốc.
 function renderQuestions() {
-  document.getElementById('part1').innerHTML = exam.part1.map((q, i) => `
-    <div class="q"><div class="qtext">Câu ${i + 1}. ${esc(q.question)}</div>
-    ${['A', 'B', 'C', 'D'].map((L) => `<label class="opt"><input type="radio" name="p1_${i}" value="${L}"> <b>${L}.</b> ${esc(q.options[L])}</label>`).join('')}
+  document.getElementById('part1').innerHTML = disp.part1.map((q, d) => `
+    <div class="q"><div class="qtext">Câu ${d + 1}. ${esc(q.question)}</div>
+    ${q.options.map((op, oi) => `<label class="opt"><input type="radio" name="p1_${d}" value="${op.key}"> <b>${SHUFFLE_LETTERS[oi]}.</b> ${esc(op.text)}</label>`).join('')}
     </div>`).join('');
-  document.getElementById('part2').innerHTML = exam.part2.map((q, i) => `
-    <div class="q"><div class="qtext">Câu ${i + 1}. ${esc(q.question)}</div>
-    ${q.items.map((it, j) => `
-      <div class="item-row"><div class="txt"><b>${esc(it.label)})</b> ${esc(it.text)}</div>
+  document.getElementById('part2').innerHTML = disp.part2.map((q, d) => `
+    <div class="q"><div class="qtext">Câu ${d + 1}. ${esc(q.question)}</div>
+    ${q.items.map((it, e) => `
+      <div class="item-row"><div class="txt"><b>${SHUFFLE_ITEM_LABELS[e]})</b> ${esc(it.text)}</div>
       <div class="tf">
-        <label><input type="radio" name="p2_${i}_${j}" value="Đ"> Đúng</label>
-        <label><input type="radio" name="p2_${i}_${j}" value="S"> Sai</label>
+        <label><input type="radio" name="p2_${d}_${e}" value="Đ"> Đúng</label>
+        <label><input type="radio" name="p2_${d}_${e}" value="S"> Sai</label>
       </div></div>`).join('')}
     </div>`).join('');
-  document.getElementById('part3').innerHTML = exam.part3.map((q, i) => `
-    <div class="q"><div class="qtext">Câu ${i + 1}. ${esc(q.question)}</div>
-    <input type="text" inputmode="decimal" name="p3_${i}" placeholder="Nhập đáp án (số)"></div>`).join('');
+  document.getElementById('part3').innerHTML = disp.part3.map((q, d) => `
+    <div class="q"><div class="qtext">Câu ${d + 1}. ${esc(q.question)}</div>
+    <input type="text" inputmode="decimal" name="p3_${d}" placeholder="Nhập đáp án (số)"></div>`).join('');
 }
 
 document.getElementById('startBtn').addEventListener('click', () => {
@@ -93,6 +182,10 @@ document.getElementById('startBtn').addEventListener('click', () => {
   const className = document.getElementById('className').value.trim();
   if (!name || !className) { document.getElementById('introErr').textContent = 'Em hãy nhập đầy đủ họ tên và lớp.'; return; }
   if (!exam) return;
+  // Dựng bản hiển thị cho lượt thi này: nếu đề bật đảo đề thì trộn ngẫu
+  // nhiên ngay lúc bắt đầu, mỗi học sinh một thứ tự khác nhau.
+  disp = buildDisplay(exam, exam.shuffle === true);
+  renderQuestions();
   attemptActive = true;
   document.getElementById('intro').style.display = 'none';
   document.getElementById('examForm').style.display = 'block';
@@ -108,12 +201,18 @@ document.getElementById('startBtn').addEventListener('click', () => {
   }, 1000);
 });
 
-function collectAnswers() {
+// Đọc đáp án theo THỨ TỰ HIỂN THỊ (đúng vị trí học sinh đang nhìn thấy)
+function collectDisplayAnswers() {
   const f = document.getElementById('examForm');
-  const part1 = exam.part1.map((_, i) => { const el = f.querySelector(`input[name="p1_${i}"]:checked`); return el ? el.value : null; });
-  const part2 = exam.part2.map((q, i) => q.items.map((_, j) => { const el = f.querySelector(`input[name="p2_${i}_${j}"]:checked`); return el ? el.value : null; }));
-  const part3 = exam.part3.map((_, i) => f.querySelector(`input[name="p3_${i}"]`).value.trim());
+  const part1 = disp.part1.map((_, d) => { const el = f.querySelector(`input[name="p1_${d}"]:checked`); return el ? el.value : null; });
+  const part2 = disp.part2.map((q, d) => q.items.map((_, e) => { const el = f.querySelector(`input[name="p2_${d}_${e}"]:checked`); return el ? el.value : null; }));
+  const part3 = disp.part3.map((_, d) => f.querySelector(`input[name="p3_${d}"]`).value.trim());
   return { part1, part2, part3 };
+}
+// Đáp án gửi lên server chấm: đã ánh xạ về THỨ TỰ GỐC của đề (định dạng
+// payload nộp bài không đổi dù đề có đảo hay không)
+function collectAnswers() {
+  return canonicalize(disp, collectDisplayAnswers());
 }
 
 async function submitExam(auto = false, reason = '') {
@@ -143,16 +242,18 @@ async function submitExam(auto = false, reason = '') {
 
 document.getElementById('examForm').addEventListener('submit', (ev) => {
   ev.preventDefault();
-  // Liệt kê các câu/ý chưa làm để học sinh kịp kiểm tra lại trước khi nộp
-  const a = collectAnswers();
+  // Liệt kê các câu/ý chưa làm để học sinh kịp kiểm tra lại trước khi nộp.
+  // Số câu/ý ở đây là vị trí HIỂN THỊ trên màn hình của học sinh (khớp với
+  // bản đề đã đảo nếu đề có bật đảo đề).
+  const a = collectDisplayAnswers();
   const missing = [];
-  const m1 = a.part1.map((v, i) => (v ? null : i + 1)).filter((v) => v !== null);
+  const m1 = a.part1.map((v, d) => (v ? null : d + 1)).filter((v) => v !== null);
   if (m1.length) missing.push(`Phần I: câu ${m1.join(', ')}`);
-  a.part2.forEach((items, i) => {
-    const miss = items.map((v, j) => (v ? null : exam.part2[i].items[j].label)).filter((v) => v !== null);
-    if (miss.length) missing.push(`Phần II: câu ${i + 1} (chưa chọn ý ${miss.join(', ')})`);
+  a.part2.forEach((items, d) => {
+    const miss = items.map((v, e) => (v ? null : SHUFFLE_ITEM_LABELS[e])).filter((v) => v !== null);
+    if (miss.length) missing.push(`Phần II: câu ${d + 1} (chưa chọn ý ${miss.join(', ')})`);
   });
-  const m3 = a.part3.map((v, i) => (v ? null : i + 1)).filter((v) => v !== null);
+  const m3 = a.part3.map((v, d) => (v ? null : d + 1)).filter((v) => v !== null);
   if (m3.length) missing.push(`Phần III: câu ${m3.join(', ')}`);
   const text = missing.length
     ? `Em còn chưa làm:\n• ${missing.join('\n• ')}\n\nVẫn nộp bài chứ?`
@@ -177,11 +278,22 @@ function showResult(data, my, auto, reason = '') {
     // Giáo viên đã mở xem đáp án (cho xem ngay): hiện luôn phần đối chiếu
     const k = data.correctAnswers;
     const line = (ok, txt) => `<div>${ok ? '<span class="correct">Đúng</span>' : '<span class="wrong">Sai</span>'} — ${txt}</div>`;
+    // Phần đối chiếu hiện theo đúng THỨ TỰ HIỂN THỊ của lượt thi này (số
+    // câu và chữ cái khớp với lúc học sinh làm bài, kể cả khi đề đã đảo);
+    // điểm đúng/sai và đáp án đúng lấy từ mảng gốc qua origIndex.
     review = '<h3>Xem lại bài làm</h3>';
-    review += '<h4>Phần I</h4>' + exam.part1.map((q, i) => line(data.detail.part1[i], `Câu ${i + 1}: em chọn ${my.part1[i] || '(trống)'} — đáp án đúng: ${k.part1[i]}`)).join('');
-    review += '<h4>Phần II</h4>' + exam.part2.map((q, i) => q.items.map((it, j) =>
-      line(data.detail.part2[i].items[j], `Câu ${i + 1}${it.label}: em chọn ${my.part2[i][j] || '(trống)'} — đáp án đúng: ${k.part2[i][j]}`)).join('')).join('');
-    review += '<h4>Phần III</h4>' + exam.part3.map((q, i) => line(data.detail.part3[i], `Câu ${i + 1}: em ghi ${my.part3[i] || '(trống)'} — đáp án đúng: ${k.part3[i]}`)).join('');
+    review += '<h4>Phần I</h4>' + disp.part1.map((dq, d) => {
+      const o = dq.origIndex;
+      return line(data.detail.part1[o], `Câu ${d + 1}: em chọn ${my.part1[o] ? displayLetter(dq, my.part1[o]) : '(trống)'} — đáp án đúng: ${displayLetter(dq, k.part1[o])}`);
+    }).join('');
+    review += '<h4>Phần II</h4>' + disp.part2.map((dq, d) => dq.items.map((it, e) => {
+      const o = dq.origIndex; const oi = it.origItemIndex;
+      return line(data.detail.part2[o].items[oi], `Câu ${d + 1}${SHUFFLE_ITEM_LABELS[e]}: em chọn ${my.part2[o][oi] || '(trống)'} — đáp án đúng: ${k.part2[o][oi]}`);
+    }).join('')).join('');
+    review += '<h4>Phần III</h4>' + disp.part3.map((dq, d) => {
+      const o = dq.origIndex;
+      return line(data.detail.part3[o], `Câu ${d + 1}: em ghi ${my.part3[o] || '(trống)'} — đáp án đúng: ${k.part3[o]}`);
+    }).join('');
     review += '<p class="muted">Muốn xem thêm hướng dẫn giải (nếu có), em tải lại trang này, nhập họ tên + lớp rồi bấm “Xem lại bài đã nộp”.</p>';
   } else if (data.answersMode === 'scheduled' && data.answersReleaseAt) {
     review = `<p class="muted">Đáp án và hướng dẫn giải sẽ mở lúc <b>${fmtDateTime(data.answersReleaseAt)}</b>. Khi đó em quay lại trang này, nhập đúng họ tên + lớp rồi bấm <b>“Xem lại bài đã nộp”</b> để kiểm tra câu sai.</p>`;
