@@ -12,13 +12,31 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
 const crypto = require('crypto');
 
 const PORT = process.env.PORT || 3000;
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin101';
 const ROOT = __dirname;
 const PUBLIC_DIR = path.join(ROOT, 'public');
-const DATA_DIR = path.join(ROOT, 'data');
+// Thư mục dữ liệu: mặc định là data/ trong thư mục dự án (Render/VPS/máy nhà — dữ liệu bền).
+// Trên Vercel (serverless) hệ thống file của dự án chỉ đọc và là tạm thời, nên khi có biến
+// môi trường VERCEL, hoặc khi data/ không ghi được, thì chuyển sang thư mục tạm của hệ điều
+// hành (vẫn chạy và nhận bài nộp được trong phiên, nhưng dữ liệu có thể mất khi function nguội).
+// Có thể chỉ định rõ bằng biến môi trường DATA_DIR.
+function resolveDataDir() {
+  if (process.env.DATA_DIR) return process.env.DATA_DIR;
+  if (process.env.VERCEL) return path.join(os.tmpdir(), 'web-thi-thu-data');
+  const local = path.join(ROOT, 'data');
+  try {
+    fs.mkdirSync(local, { recursive: true });
+    fs.accessSync(local, fs.constants.W_OK);
+    return local;
+  } catch {
+    return path.join(os.tmpdir(), 'web-thi-thu-data');
+  }
+}
+const DATA_DIR = resolveDataDir();
 const EXAMS_FILE = path.join(DATA_DIR, 'exams.json');
 const SUBS_FILE = path.join(DATA_DIR, 'submissions.json');
 const SEED_FILE = path.join(ROOT, 'seed', 'exam-101.json');
@@ -187,9 +205,9 @@ function serveFile(res, file) {
 }
 function csvCell(v) { return '"' + String(v ?? '').replace(/"/g, '""') + '"'; }
 
-// ---------- Server ----------
+// ---------- Handler (dùng chung cho server thường và serverless) ----------
 ensureData();
-const server = http.createServer(async (req, res) => {
+const handler = async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   const p = url.pathname;
   try {
@@ -319,5 +337,15 @@ const server = http.createServer(async (req, res) => {
   } catch (err) {
     return send(res, 500, { error: String(err && err.message || err) });
   }
-});
-server.listen(PORT, () => console.log(`Web thi thử đang chạy tại http://localhost:${PORT} — trang quản lý: /admin`));
+};
+
+// Xuất handler cho môi trường serverless (Vercel dùng qua api/index.js)
+module.exports = handler;
+module.exports.handler = handler;
+
+// Chỉ tự lắng nghe khi chạy trực tiếp bằng `node server.js` / `npm start`
+// (Render, VPS, máy nhà). Khi được require() bởi serverless thì không listen.
+if (require.main === module) {
+  const server = http.createServer(handler);
+  server.listen(PORT, () => console.log(`Web thi thử đang chạy tại http://localhost:${PORT} — trang quản lý: /admin`));
+}
