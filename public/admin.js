@@ -224,6 +224,12 @@ window.deleteExam = async (id) => {
   showPanel();
 };
 
+$('examFile').addEventListener('change', () => {
+  const f = $('examFile').files[0];
+  $('fileName').textContent = f ? f.name : 'Chưa chọn file nào (.docx hoặc .json)';
+  $('fileDrop').classList.toggle('has-file', !!f);
+});
+
 $('uploadBtn').addEventListener('click', async () => {
   const f = $('examFile').files[0];
   const msg = $('uploadMsg');

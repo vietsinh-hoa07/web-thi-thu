@@ -36,9 +36,15 @@
     <!-- TAB: Tải đề lên -->
     <div id="tabUpload">
     <div class="card">
-      <input type="file" id="examFile" accept=".json,.docx,application/json,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
-      <button class="btn" id="uploadBtn">Tải đề lên</button>
-      <a class="btn secondary" href="/mau-de-thi.docx" download>Mẫu đề</a>
+      <label class="filedrop" id="fileDrop" for="examFile">
+        <span class="filedrop-title">📄 Bấm để chọn file đề</span>
+        <span class="filedrop-name" id="fileName">Chưa chọn file nào (.docx hoặc .json)</span>
+      </label>
+      <input type="file" id="examFile" accept=".json,.docx,application/json,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden>
+      <div class="upload-actions">
+        <button class="btn" id="uploadBtn">Tải đề lên</button>
+        <a class="btn secondary" href="/mau-de-thi.docx" download>Mẫu đề</a>
+      </div>
       <p id="uploadMsg"></p>
     </div>
     </div><!-- /tabUpload -->

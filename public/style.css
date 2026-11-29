@@ -44,3 +44,11 @@ pre.detail { white-space: pre-wrap; background: #f8fafc; padding: 12px; border-r
 
 /* Hình banner minh họa hóa học */
 .banner-img { width: 100%; height: auto; display: block; border-radius: 12px; margin: 0 0 14px; }
+
+/* Khung chọn file đề (tab Tải đề lên) */
+.filedrop { display: block; border: 2px dashed #9ca3af; border-radius: 12px; padding: 18px 12px; text-align: center; cursor: pointer; background: #f8fafc; }
+.filedrop.has-file { border-color: #16a34a; background: #f0fdf4; }
+.filedrop-title { display: block; font-weight: 600; font-size: 17px; }
+.filedrop-name { display: block; margin-top: 4px; color: #6b7280; font-size: 14px; word-break: break-all; }
+.upload-actions { display: flex; gap: 10px; margin-top: 12px; }
+.upload-actions .btn { flex: 1; text-align: center; margin: 0; }
