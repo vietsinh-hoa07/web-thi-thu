@@ -5,6 +5,11 @@ header.brand { background: #14532d; color: #fff; padding: 18px 16px; text-align:
 header.brand h1 { margin: 0 0 4px; font-size: 1.35rem; }
 header.brand p { margin: 2px 0; opacity: .9; font-size: .95rem; }
 .card { background: #fff; border-radius: 12px; padding: 16px; margin: 14px 0; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+.tabbar { display: flex; gap: 8px; flex-wrap: wrap; margin: 16px 0 2px; }
+.tabbtn { background: #e5e7eb; color: #334155; border: 0; border-radius: 8px; padding: 10px 18px; font-size: 1rem; cursor: pointer; }
+.tabbtn:hover { background: #d1d5db; }
+.tabbtn.active { background: #16a34a; color: #fff; font-weight: 700; }
+.tabbtn.active:hover { background: #15803d; }
 .exam-card { display: block; text-decoration: none; color: inherit; border-left: 5px solid #16a34a; }
 .exam-card h3 { margin: 0 0 6px; }
 .exam-card .meta { color: #555; font-size: .92rem; }

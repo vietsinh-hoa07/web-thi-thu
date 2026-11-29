@@ -35,13 +35,46 @@ async function showPanel() {
   // Mục tài khoản giáo viên chỉ hiện với quản trị chính
   if (meCache.role === 'admin') {
     $('usersCard').style.display = 'block';
+    $('tabBtnUsers').style.display = '';
     loadUsers();
   } else {
     $('usersCard').style.display = 'none';
+    $('tabBtnUsers').style.display = 'none';
+    switchTab('quanly');
   }
   renderExams();
   renderFilter();
   loadSubs();
+}
+
+// ----- Tab: chuyển qua lại giữa Quản lý / Thi thử / Tài khoản giáo viên -----
+// Chỉ ẩn/hiện, không tải lại dữ liệu nên trạng thái đang mở (bài nộp, form...) được giữ nguyên.
+window.switchTab = (name) => {
+  const panels = { quanly: $('tabQuanLy'), thithu: $('tabThiThu'), users: $('tabUsers') };
+  const btns = { quanly: $('tabBtnQuanLy'), thithu: $('tabBtnThiThu'), users: $('tabBtnUsers') };
+  for (const k of Object.keys(panels)) {
+    panels[k].style.display = k === name ? 'block' : 'none';
+    btns[k].classList.toggle('active', k === name);
+  }
+  if (name === 'thithu') renderShareList();
+};
+
+// ----- Tab Thi thử: danh sách đề đang mở để gửi link cho học sinh -----
+function renderShareList() {
+  const active = examsCache.filter((e) => e.active);
+  $('shareList').innerHTML = active.length ? active.map((e) => {
+    const url = `${location.origin}/thi/${e.id}`;
+    return `
+    <div style="border-bottom:1px solid #e2e8f0;padding:10px 0">
+      <b>${esc(e.title)}</b><br>
+      <span class="muted">${esc(e.subject || '')} • ${esc(e.grade || '')} • Mã: ${esc(e.code || '')} • ${e.durationMinutes} phút</span><br>
+      <span class="muted">Link thi: <a href="/thi/${e.id}" target="_blank">${url}</a></span>
+      <div class="flex" style="margin-top:6px">
+        <button class="btn secondary small" onclick="copyLink('${e.id}')">Copy link</button>
+        <a class="btn small" href="/thi/${e.id}" target="_blank">Mở trang thi</a>
+      </div>
+    </div>`;
+  }).join('') : '<p>Chưa có đề nào đang mở.</p>';
 }
 
 // ----- Quản lý tài khoản giáo viên (chỉ quản trị) -----
@@ -175,6 +208,7 @@ function renderExams() {
         <span class="muted" id="shuffleMsg_${e.id}"></span>
       </div>
     </div>`).join('') : '<p>Chưa có đề nào.</p>';
+  renderShareList();
 }
 window.copyLink = (id) => {
   const url = `${location.origin}/thi/${id}`;

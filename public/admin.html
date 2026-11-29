@@ -32,6 +32,15 @@
       <button class="btn secondary small" id="logoutBtn">Đăng xuất</button>
     </div>
 
+    <!-- Thanh tab -->
+    <div class="tabbar" id="tabBar">
+      <button class="tabbtn active" id="tabBtnQuanLy" onclick="switchTab('quanly')">Quản lý</button>
+      <button class="tabbtn" id="tabBtnThiThu" onclick="switchTab('thithu')">Thi thử</button>
+      <button class="tabbtn" id="tabBtnUsers" onclick="switchTab('users')" style="display:none">Tài khoản giáo viên</button>
+    </div>
+
+    <!-- TAB: Quản lý -->
+    <div id="tabQuanLy">
     <!-- Thêm đề mới -->
     <div class="card">
       <h3>➕ Thêm đề mới bằng file JSON hoặc file Word</h3>
@@ -50,7 +59,30 @@
       <div id="examList">Đang tải…</div>
     </div>
 
-    <!-- Tài khoản giáo viên (chỉ quản trị chính thấy) -->
+    <!-- Bài nộp -->
+    <div class="card">
+      <h3>📝 Bài nộp của học sinh</h3>
+      <div class="flex">
+        <select id="filterExam" style="max-width:320px"></select>
+        <a class="btn small" id="exportBtn" href="#" target="_blank">⬇ Xuất CSV (mở bằng Excel)</a>
+      </div>
+      <div id="subList">Đang tải…</div>
+      <div id="subDetail"></div>
+    </div>
+    </div><!-- /tabQuanLy -->
+
+    <!-- TAB: Thi thử (gửi link cho học sinh) -->
+    <div id="tabThiThu" style="display:none">
+      <div class="card">
+        <h3>📝 Thi thử — các đề đang mở</h3>
+        <p><a class="btn secondary small" href="/" target="_blank">Trang chủ học sinh</a></p>
+        <p class="muted">Copy link của đề đang mở để gửi cho học sinh. Bật/tắt đề ở tab “Quản lý”, danh sách này sẽ tự cập nhật.</p>
+        <div id="shareList">Đang tải…</div>
+      </div>
+    </div>
+
+    <!-- TAB: Tài khoản giáo viên (chỉ quản trị chính thấy) -->
+    <div id="tabUsers" style="display:none">
     <div class="card" id="usersCard" style="display:none">
       <h3>👥 Tài khoản giáo viên</h3>
       <p class="muted">Mỗi giáo viên có một tài khoản riêng, chỉ quản lý được đề và bài nộp của mình. Tạo tài khoản rồi gửi tên đăng nhập + mật khẩu cho giáo viên đó.</p>
@@ -63,17 +95,7 @@
       <p id="userMsg"></p>
       <div id="userList">Đang tải…</div>
     </div>
-
-    <!-- Bài nộp -->
-    <div class="card">
-      <h3>📝 Bài nộp của học sinh</h3>
-      <div class="flex">
-        <select id="filterExam" style="max-width:320px"></select>
-        <a class="btn small" id="exportBtn" href="#" target="_blank">⬇ Xuất CSV (mở bằng Excel)</a>
-      </div>
-      <div id="subList">Đang tải…</div>
-      <div id="subDetail"></div>
-    </div>
+    </div><!-- /tabUsers -->
   </div>
 </div>
 <script src="/admin.js"></script>
