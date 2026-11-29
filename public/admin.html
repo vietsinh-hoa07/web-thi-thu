@@ -15,15 +15,21 @@
 <div class="wrap">
   <!-- Đăng nhập -->
   <div class="card" id="loginBox">
-    <label for="pw">Mật khẩu quản lý</label>
-    <input type="password" id="pw" placeholder="Nhập mật khẩu (mặc định admin101 nếu chưa đặt ADMIN_PASSWORD)">
+    <label for="uname">Tên đăng nhập</label>
+    <input type="text" id="uname" placeholder="Tên đăng nhập được cấp" autocomplete="username">
+    <p class="muted">Quản trị chính: để trống hoặc nhập <b>admin</b>, dùng mật khẩu quản lý hiện tại. Giáo viên: nhập tên đăng nhập do quản trị cấp.</p>
+    <label for="pw">Mật khẩu</label>
+    <input type="password" id="pw" placeholder="Nhập mật khẩu" autocomplete="current-password">
     <button class="btn" id="loginBtn">Đăng nhập</button>
     <p class="err" id="loginErr"></p>
   </div>
 
   <div id="panel" style="display:none">
     <div class="flex" style="justify-content:space-between">
-      <h2>Quản lý</h2>
+      <div>
+        <h2>Quản lý</h2>
+        <p class="muted" id="meInfo"></p>
+      </div>
       <button class="btn secondary small" id="logoutBtn">Đăng xuất</button>
     </div>
 
@@ -43,6 +49,20 @@
     <div class="card">
       <h3>📚 Danh sách đề</h3>
       <div id="examList">Đang tải…</div>
+    </div>
+
+    <!-- Tài khoản giáo viên (chỉ quản trị chính thấy) -->
+    <div class="card" id="usersCard" style="display:none">
+      <h3>👥 Tài khoản giáo viên</h3>
+      <p class="muted">Mỗi giáo viên có một tài khoản riêng, chỉ quản lý được đề và bài nộp của mình. Tạo tài khoản rồi gửi tên đăng nhập + mật khẩu cho giáo viên đó.</p>
+      <div class="flex">
+        <input type="text" id="newUsername" placeholder="Tên đăng nhập (vd: gv.hoa)" style="max-width:220px;margin:0">
+        <input type="text" id="newDisplayName" placeholder="Họ tên hiển thị (vd: Cô Trần Thị B)" style="max-width:280px;margin:0">
+        <input type="text" id="newPassword" placeholder="Mật khẩu (ít nhất 6 ký tự)" style="max-width:220px;margin:0">
+        <button class="btn small" id="createUserBtn">Tạo tài khoản</button>
+      </div>
+      <p id="userMsg"></p>
+      <div id="userList">Đang tải…</div>
     </div>
 
     <!-- Bài nộp -->
