@@ -39,6 +39,17 @@ Khi đáp án đã mở, học sinh vào lại link thi, nhập đúng **họ t�
 
 Cài đặt này cũng đặt sẵn được ngay trong file JSON của đề bằng hai trường `showAnswers` (`"off"` / `"immediate"` / `"scheduled"`) và `answersReleaseAt` (thời điểm mở, dạng ISO — chỉ cần khi `scheduled`), và mỗi câu hỏi có thể thêm trường `explanation` (hướng dẫn giải) để hiện khi học sinh xem lại bài.
 
+### Tài khoản riêng cho từng giáo viên
+
+Ngoài tài khoản **quản trị chính**, hệ thống cho phép cấp **mỗi giáo viên một tài khoản riêng**:
+
+- **Quản trị chính** đăng nhập như trước: tên đăng nhập để trống hoặc `admin`, mật khẩu là `ADMIN_PASSWORD`. Tài khoản này quản lý được **mọi** đề và bài nộp, và là tài khoản duy nhất tạo/khoá/xoá được tài khoản giáo viên.
+- **Tạo tài khoản:** vào `/admin` bằng tài khoản quản trị → mục **“👥 Tài khoản giáo viên”** → nhập tên đăng nhập (chữ thường, số, dấu `.`/`_`, 3–30 ký tự), họ tên hiển thị và mật khẩu (ít nhất 6 ký tự) → **Tạo tài khoản**. Gửi tên đăng nhập + mật khẩu đó cho giáo viên.
+- **Giáo viên** đăng nhập bằng tài khoản của mình: chỉ thấy và quản lý được **đề do mình tải lên** cùng **bài nộp của các đề đó** (thêm đề, bật/tắt, xoá, cài đặt mở đáp án, xem bài nộp, xuất CSV). Đề và bài nộp của người khác không hiện ra.
+- Quản trị có thể **Khoá** tài khoản (giáo viên không đăng nhập được nữa, phiên đang mở cũng mất hiệu lực), **Đặt lại mật khẩu**, hoặc **Xoá** tài khoản — khi xoá, các đề của giáo viên đó **chuyển về cho quản trị chính** và bài nộp vẫn giữ nguyên.
+- Mật khẩu giáo viên chỉ lưu ở dạng băm (scrypt) trên máy chủ, không lưu mật khẩu gốc.
+- **Học sinh không bị ảnh hưởng gì:** vẫn mở link thi, nhập họ tên + lớp và làm bài như cũ, không cần tài khoản.
+
 ### Giáo viên xem kết quả
 
 1. Vào `/admin`, mục **Bài nộp của học sinh**: chọn đề ở ô lọc để xem riêng từng đề, bấm **Xem** để xem chi tiết một bài, **Xoá** để xoá bài nộp.
@@ -164,7 +175,7 @@ web-thi-thu-host-rieng/
 ├── mau-de-thi.json      # File JSON mẫu = đề Hóa 12 mã 101 (để xem/đối chiếu định dạng)
 ├── seed/exam-101.json   # Đề mẫu nạp sẵn khi chạy lần đầu
 ├── public/              # Trang học sinh + trang admin (không chứa đáp án)
-└── data/                # Tự sinh khi chạy: exams.json (đề), submissions.json (bài nộp)
+└── data/                # Tự sinh khi chạy: exams.json (đề), submissions.json (bài nộp), users.json (tài khoản giáo viên)
 ```
 
-Dữ liệu bài nộp nằm ở `data/submissions.json`, dữ liệu đề ở `data/exams.json` — sao lưu hai file này là sao lưu toàn bộ hệ thống.
+Dữ liệu bài nộp nằm ở `data/submissions.json`, dữ liệu đề ở `data/exams.json`, tài khoản giáo viên ở `data/users.json` — sao lưu ba file này là sao lưu toàn bộ hệ thống.
