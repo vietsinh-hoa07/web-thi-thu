@@ -13,7 +13,7 @@ async function api(url, opts = {}) {
 
 $('loginBtn').addEventListener('click', async () => {
   try {
-    await api('/api/admin/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: $('pw').value }) });
+    await api('/api/admin/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: $('uname').value.trim(), password: $('pw').value }) });
     showPanel();
   } catch (e) { $('loginErr').textContent = e.message; }
 });
@@ -22,16 +22,73 @@ $('logoutBtn').addEventListener('click', async () => {
   location.reload();
 });
 
+let meCache = null;
+
 async function showPanel() {
   try {
+    meCache = await api('/api/admin/me');
     examsCache = await api('/api/admin/exams');
   } catch { return; } // chưa đăng nhập thì giữ nguyên form
   $('loginBox').style.display = 'none';
   $('panel').style.display = 'block';
+  $('meInfo').textContent = `Đăng nhập: ${meCache.displayName} (${meCache.username}) — ${meCache.role === 'admin' ? 'Quản trị' : 'Giáo viên'}`;
+  // Mục tài khoản giáo viên chỉ hiện với quản trị chính
+  if (meCache.role === 'admin') {
+    $('usersCard').style.display = 'block';
+    loadUsers();
+  } else {
+    $('usersCard').style.display = 'none';
+  }
   renderExams();
   renderFilter();
   loadSubs();
 }
+
+// ----- Quản lý tài khoản giáo viên (chỉ quản trị) -----
+async function loadUsers() {
+  const list = await api('/api/admin/users');
+  $('userList').innerHTML = list.length ? `
+    <table><tr><th>Tên đăng nhập</th><th>Họ tên</th><th>Trạng thái</th><th>Ngày tạo</th><th></th></tr>
+    ${list.map((u) => `<tr>
+      <td>${esc(u.username)}</td><td>${esc(u.displayName)}</td>
+      <td>${u.active ? '<span class="ok">Đang kích hoạt</span>' : '<span class="err">Đã khoá</span>'}</td>
+      <td>${u.createdAt ? new Date(u.createdAt).toLocaleDateString('vi-VN') : ''}</td>
+      <td class="flex"><button class="btn secondary small" onclick="toggleUser('${u.id}', ${!u.active})">${u.active ? 'Khoá' : 'Kích hoạt'}</button>
+      <button class="btn secondary small" onclick="resetUserPw('${u.id}', '${esc(u.username)}')">Đặt lại mật khẩu</button>
+      <button class="btn danger small" onclick="deleteUser('${u.id}', '${esc(u.username)}')">Xoá</button></td></tr>`).join('')}
+    </table>` : '<p>Chưa có tài khoản giáo viên nào.</p>';
+}
+$('createUserBtn').addEventListener('click', async () => {
+  const msg = $('userMsg');
+  try {
+    await api('/api/admin/users', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: $('newUsername').value.trim(), displayName: $('newDisplayName').value.trim(), password: $('newPassword').value }),
+    });
+    msg.className = 'ok';
+    msg.textContent = 'Đã tạo tài khoản ✔';
+    $('newUsername').value = ''; $('newDisplayName').value = ''; $('newPassword').value = '';
+    loadUsers();
+  } catch (e) { msg.className = 'err'; msg.textContent = 'Tạo tài khoản thất bại: ' + e.message; }
+});
+window.toggleUser = async (id, active) => {
+  await api('/api/admin/users/' + id, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ active }) });
+  loadUsers();
+};
+window.resetUserPw = async (id, username) => {
+  const pw = prompt(`Mật khẩu mới cho tài khoản "${username}" (ít nhất 6 ký tự):`);
+  if (!pw) return;
+  try {
+    await api('/api/admin/users/' + id, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: pw }) });
+    alert('Đã đặt lại mật khẩu ✔');
+  } catch (e) { alert('Lỗi: ' + e.message); }
+};
+window.deleteUser = async (id, username) => {
+  if (!confirm(`Xoá tài khoản "${username}"? Các đề của giáo viên này sẽ chuyển về cho quản trị chính, bài nộp vẫn được giữ.`)) return;
+  await api('/api/admin/users/' + id, { method: 'DELETE' });
+  loadUsers();
+  showPanel();
+};
 
 // ----- Cài đặt mở đáp án cho học sinh -----
 function ansModeLabel(e) {
