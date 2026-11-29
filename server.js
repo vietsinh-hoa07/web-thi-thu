@@ -198,6 +198,20 @@ function publicUser(u) {
 // Chủ sở hữu của một đề: trường ownerId; đề cũ chưa có thì thuộc "admin"
 const ownerOf = (exam) => exam.ownerId || 'admin';
 
+// Thông tin giáo viên chủ đề, hiện trên banner trang thi của học sinh: đề của
+// ai thì hiện tên người đó. Quản trị chính hiện kèm chức danh môn học; giáo
+// viên hiện tên + trường. Tài khoản chủ đề đã bị xoá thì quay về tên quản trị.
+async function teacherInfoFor(exam) {
+  if (ownerOf(exam) === SUPER_ADMIN.id) {
+    return { teacherName: SUPER_ADMIN.displayName, teacherInfo: 'Giáo viên môn Hóa học, Trường THPT Cư M\'gar' };
+  }
+  const owner = (await loadUsers()).find((u) => u.id === ownerOf(exam));
+  return {
+    teacherName: owner ? owner.displayName : SUPER_ADMIN.displayName,
+    teacherInfo: 'Trường THPT Cư M\'gar',
+  };
+}
+
 // ---------- Chuẩn hoá đáp án ----------
 const isTrueVal = (v) => v === true || v === 'Đ' || v === 'D' || v === 'true' || v === 'dung' || v === 'Đúng';
 function parseNum(v) {
@@ -253,11 +267,12 @@ function gradeExam(exam, answers) {
 // Trường shuffle (không bắt buộc, mặc định false): khi true, trang thi tự đảo
 // thứ tự câu/ý/phương án ở phía học sinh; đáp án gửi lên vẫn theo thứ tự gốc
 // nên server chấm như bình thường, không cần biết thứ tự đã đảo.
-function publicExam(exam) {
+function publicExam(exam, teacher) {
   return {
     id: exam.id, title: exam.title, subject: exam.subject, grade: exam.grade,
     code: exam.code, durationMinutes: exam.durationMinutes, header: exam.header,
     shuffle: exam.shuffle === true,
+    ...(teacher ? { teacherName: teacher.teacherName, teacherInfo: teacher.teacherInfo } : {}),
     part1: exam.part1.map((q) => ({ question: q.question, options: q.options, ...(q.image ? { image: q.image } : {}), ...(Array.isArray(q.images) && q.images.length ? { images: q.images } : {}) })),
     part2: exam.part2.map((q) => ({ question: q.question, ...(q.image ? { image: q.image } : {}), ...(Array.isArray(q.images) && q.images.length ? { images: q.images } : {}), items: q.items.map((it) => ({ label: it.label, text: it.text })) })),
     part3: exam.part3.map((q) => ({ question: q.question, ...(q.image ? { image: q.image } : {}), ...(Array.isArray(q.images) && q.images.length ? { images: q.images } : {}) })),
@@ -878,7 +893,7 @@ const handler = async (req, res) => {
       const exam = (await loadExams()).find((e) => e.id === getExamMatch[1]);
       if (!exam) return send(res, 404, { error: 'Không tìm thấy đề' });
       if (exam.active === false) return send(res, 403, { error: 'Đề đang tắt, chưa mở cho học sinh' });
-      return send(res, 200, publicExam(exam));
+      return send(res, 200, publicExam(exam, await teacherInfoFor(exam)));
     }
     if (req.method === 'POST' && p === '/api/submit') {
       const body = await readBody(req);
