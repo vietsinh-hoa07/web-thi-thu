@@ -41,6 +41,14 @@ Khi đáp án đã mở, học sinh vào lại link thi, nhập đúng **họ t�
 
 Cài đặt này cũng đặt sẵn được ngay trong file JSON của đề bằng hai trường `showAnswers` (`"off"` / `"immediate"` / `"scheduled"`) và `answersReleaseAt` (thời điểm mở, dạng ISO — chỉ cần khi `scheduled`), và mỗi câu hỏi có thể thêm trường `explanation` (hướng dẫn giải) để hiện khi học sinh xem lại bài.
 
+### Đảo đề (trộn thứ tự câu và đáp án)
+
+Trong `/admin`, mỗi đề ở mục **Danh sách đề** có ô cài đặt **“Đảo đề”**: chọn **Đảo thứ tự câu và đáp án** rồi bấm **Lưu cài đặt đảo đề** để bật (mặc định là tắt — không đảo).
+
+- Khi bật, **mỗi học sinh nhận một thứ tự khác nhau**: Phần I đảo thứ tự câu và thứ tự 4 phương án A–D trong mỗi câu; Phần II đảo thứ tự câu và thứ tự 4 ý trong mỗi câu; Phần III đảo thứ tự câu. Nhờ vậy các em ngồi cạnh nhau khó hỏi bài nhau. Số câu học sinh nhìn thấy là số theo thứ tự hiển thị của chính em đó.
+- **Chấm điểm không thay đổi:** trang thi tự ánh xạ đáp án học sinh chọn về thứ tự gốc của đề trước khi gửi lên, nên điểm số, bài nộp lưu lại và phần xem lại bài vẫn đúng như khi không đảo. Giáo viên không cần làm gì thêm.
+- Cài sẵn trong file JSON của đề bằng trường `shuffle` (`true` / `false`, không ghi thì coi như `false`).
+
 ### Tài khoản riêng cho từng giáo viên
 
 Ngoài tài khoản **quản trị chính**, hệ thống cho phép cấp **mỗi giáo viên một tài khoản riêng**:

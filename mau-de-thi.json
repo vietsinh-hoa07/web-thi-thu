@@ -7,6 +7,7 @@
   "durationMinutes": 45,
   "showAnswers": "off",
   "answersReleaseAt": null,
+  "shuffle": false,
   "header": {
     "so": "Sở GD&ĐT Đắk Lắk",
     "school": "Trường THPT Cư M'gar",

@@ -15,6 +15,10 @@
  * (trường showAnswers của đề: "off" = không cho xem, "immediate" = xem ngay
  * sau khi nộp, "scheduled" = xem từ thời điểm answersReleaseAt). Học sinh xem
  * lại bài đã nộp (đáp án + hướng dẫn giải nếu có) qua POST /api/review.
+ * Mỗi đề còn có trường shuffle (true/false, mặc định false): khi bật, trang
+ * thi tự đảo thứ tự câu/ý/phương án cho từng học sinh để các em không hỏi
+ * nhau; trang thi tự ánh xạ đáp án về thứ tự gốc trước khi nộp nên việc chấm
+ * điểm ở server không thay đổi.
  */
 const http = require('http');
 const fs = require('fs');
@@ -229,10 +233,14 @@ function gradeExam(exam, answers) {
 }
 
 // Bản đề gửi xuống trang thi: bỏ toàn bộ đáp án
+// Trường shuffle (không bắt buộc, mặc định false): khi true, trang thi tự đảo
+// thứ tự câu/ý/phương án ở phía học sinh; đáp án gửi lên vẫn theo thứ tự gốc
+// nên server chấm như bình thường, không cần biết thứ tự đã đảo.
 function publicExam(exam) {
   return {
     id: exam.id, title: exam.title, subject: exam.subject, grade: exam.grade,
     code: exam.code, durationMinutes: exam.durationMinutes, header: exam.header,
+    shuffle: exam.shuffle === true,
     part1: exam.part1.map((q) => ({ question: q.question, options: q.options })),
     part2: exam.part2.map((q) => ({ question: q.question, items: q.items.map((it) => ({ label: it.label, text: it.text })) })),
     part3: exam.part3.map((q) => ({ question: q.question })),
@@ -331,6 +339,7 @@ function examSummary(exam, subs) {
     code: exam.code, durationMinutes: exam.durationMinutes, header: exam.header,
     active: exam.active !== false,
     showAnswers: settings.showAnswers, answersReleaseAt: settings.answersReleaseAt,
+    shuffle: exam.shuffle === true,
     submissionCount: subs ? subs.filter((s) => s.examId === exam.id).length : undefined,
   };
 }
@@ -361,6 +370,9 @@ function validateExam(e) {
     errs.push('showAnswers phải là "off", "immediate" hoặc "scheduled"');
   if (e.showAnswers === 'scheduled' && (!e.answersReleaseAt || Number.isNaN(Date.parse(e.answersReleaseAt))))
     errs.push('showAnswers là "scheduled" thì cần answersReleaseAt (thời điểm mở đáp án, dạng ISO)');
+  // Đảo đề (không bắt buộc): nếu có thì phải là true/false
+  if (e.shuffle !== undefined && typeof e.shuffle !== 'boolean')
+    errs.push('shuffle phải là true hoặc false');
   return errs;
 }
 
@@ -865,7 +877,7 @@ const handler = async (req, res) => {
         // Cài đặt mở đáp án trong file đề (không bắt buộc): chuẩn hoá về
         // "off"/null nếu không khai, giữ nguyên explanation từng câu nếu có
         const settings = normalizeAnswerSettings(examData);
-        const exam = { ...examData, active: true, ownerId: me.id, showAnswers: settings.showAnswers, answersReleaseAt: settings.answersReleaseAt };
+        const exam = { ...examData, active: true, ownerId: me.id, showAnswers: settings.showAnswers, answersReleaseAt: settings.answersReleaseAt, shuffle: examData.shuffle === true };
         exams.push(exam); await saveExams(exams);
         return send(res, 201, { ok: true, exam: { ...examSummary(exam, subs), ownerId: exam.ownerId }, link: `/thi/${exam.id}` });
       }
@@ -879,6 +891,18 @@ const handler = async (req, res) => {
         if (settings.errs.length) return send(res, 400, { error: settings.errs.join('; ') });
         exam.showAnswers = settings.showAnswers;
         exam.answersReleaseAt = settings.answersReleaseAt;
+        await saveExams(exams);
+        return send(res, 200, { ok: true, exam: examSummary(exam, subs) });
+      }
+      // Giáo viên bật/tắt đảo đề (trộn thứ tự câu và đáp án) của một đề
+      const shuffleMatch = p.match(/^\/api\/admin\/exams\/([a-z0-9-]+)\/shuffle-settings$/i);
+      if (shuffleMatch && req.method === 'POST') {
+        const body = await readBody(req);
+        const exams = await loadExams(); const exam = exams.find((e) => e.id === shuffleMatch[1]);
+        if (!exam || !canManage(exam)) return send(res, 404, { error: 'Không tìm thấy đề' });
+        if (!body || typeof body.shuffle !== 'boolean')
+          return send(res, 400, { error: 'shuffle phải là true hoặc false (bật/tắt đảo đề)' });
+        exam.shuffle = body.shuffle;
         await saveExams(exams);
         return send(res, 200, { ok: true, exam: examSummary(exam, subs) });
       }
