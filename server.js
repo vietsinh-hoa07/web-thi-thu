@@ -66,8 +66,10 @@ const SEED_FILE = path.join(ROOT, 'seed', 'exam-101.json');
 //    UPSTASH_REDIS_REST_URL và UPSTASH_REDIS_REST_TOKEN (hoặc cặp tương đương
 //    KV_REST_API_URL và KV_REST_API_TOKEN do integration Upstash trên Vercel tạo). Dữ liệu nằm ngoài
 //    function nên BỀN trên Vercel (không mất khi function nguội / đổi instance).
-//    Toàn bộ mảng đề nằm ở key "web-thi-thu:exams", toàn bộ mảng bài nộp ở key
-//    "web-thi-thu:submissions" (khối lượng dữ liệu của một trường học rất nhỏ).
+//    Toàn bộ mảng đề nằm ở key "web-thi-thu:exams"; bài nộp nằm trong hash
+//    "web-thi-thu:subs", mỗi bài một field theo id (xem chú thích ở hằng số
+//    REDIS_SUBS_HASH_KEY bên dưới — key cũ "web-thi-thu:submissions" chỉ còn
+//    là bản sao lưu của cơ chế lưu cũ).
 // 2) File JSON trong DATA_DIR — khi không có hai biến trên (chạy local / Render /
 //    VPS như trước giờ, hành vi không đổi).
 const UPSTASH_URL = (process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL || '').replace(/\/+$/, '');
@@ -77,6 +79,18 @@ const REDIS_EXAMS_KEY = 'web-thi-thu:exams';
 const REDIS_SUBS_KEY = 'web-thi-thu:submissions';
 const REDIS_USERS_KEY = 'web-thi-thu:users';
 const REDIS_IMAGES_KEY = 'web-thi-thu:exam-images';
+// Bài nộp trên Redis KHÔNG còn lưu chung một mảng JSON ở REDIS_SUBS_KEY nữa
+// (đọc–ghi cả mảng khiến hai lượt nộp cùng một tích tắc có thể ghi đè nhau).
+// Mỗi bài nộp là MỘT field trong hash REDIS_SUBS_HASH_KEY (field = id của bài
+// nộp, value = JSON của bài nộp): thêm bài = HSET đúng một field (nguyên tử),
+// xoá = HDEL đúng field đó, liệt kê = HGETALL. Key cũ REDIS_SUBS_KEY chỉ còn
+// là bản sao lưu: lần đọc đầu tiên theo cơ chế mới, nếu hash đang trống mà key
+// cũ có dữ liệu thì tự nhập sang hash (xem migrateLegacySubs) rồi đánh dấu
+// bằng REDIS_SUBS_MIGRATED_KEY để không nhập lại (và không "hồi sinh" bài đã
+// xoá). Bản file (data/submissions.json) vẫn giữ nguyên dạng mảng; việc ghi
+// file đã nguyên tử sẵn nhờ writeJSON (ghi file tạm rồi đổi tên).
+const REDIS_SUBS_HASH_KEY = 'web-thi-thu:subs';
+const REDIS_SUBS_MIGRATED_KEY = 'web-thi-thu:subs-migrated';
 
 // Gọi một lệnh Redis qua REST API của Upstash (POST body là mảng JSON của lệnh,
 // ví dụ ["GET","key"] hoặc ["SET","key","value"]). Chỉ dùng fetch có sẵn của
@@ -98,6 +112,25 @@ async function redisGetJSON(key, fallback) {
   const raw = await redisGetRaw(key);
   if (raw === null || raw === undefined) return fallback;
   try { return JSON.parse(raw); } catch { return fallback; }
+}
+// --- Lệnh hash (dùng cho kho bài nộp) — cùng phong cách với các helper trên:
+// HSET ghi đúng một field (nguyên tử ở phía Redis), HGETALL đọc toàn bộ hash
+// (REST của Upstash trả mảng phẳng [field1, value1, field2, value2, ...]),
+// HDEL xoá một hoặc nhiều field trong một lệnh.
+const redisHSetJSON = (key, field, data) => redisCmd('HSET', key, field, JSON.stringify(data));
+const redisHDel = (key, fields) => (fields.length ? redisCmd('HDEL', key, ...fields) : Promise.resolve(0));
+async function redisHGetAllJSON(key) {
+  const res = await redisCmd('HGETALL', key);
+  const out = [];
+  if (Array.isArray(res)) {
+    for (let i = 0; i + 1 < res.length; i += 2) {
+      try {
+        const v = JSON.parse(res[i + 1]);
+        if (v && typeof v === 'object') out.push(v);
+      } catch { /* bỏ qua field hỏng, không để một field lỗi làm sập cả danh sách */ }
+    }
+  }
+  return out;
 }
 
 function readJSON(file, fallback) {
@@ -159,8 +192,69 @@ function ensureReady() {
 
 const loadExams = () => (USE_REDIS ? redisGetJSON(REDIS_EXAMS_KEY, []) : Promise.resolve(readJSON(EXAMS_FILE, [])));
 const saveExams = (x) => (USE_REDIS ? redisSetJSON(REDIS_EXAMS_KEY, x) : Promise.resolve(writeJSON(EXAMS_FILE, x)));
-const loadSubs = () => (USE_REDIS ? redisGetJSON(REDIS_SUBS_KEY, []) : Promise.resolve(readJSON(SUBS_FILE, [])));
-const saveSubs = (x) => (USE_REDIS ? redisSetJSON(REDIS_SUBS_KEY, x) : Promise.resolve(writeJSON(SUBS_FILE, x)));
+// ---------- Kho bài nộp ----------
+// Đọc tất cả bài nộp (mảng, thứ tự nộp tăng dần theo submittedAt như trước).
+// Redis: đọc từ hash "web-thi-thu:subs" (HGETALL). Thứ tự field của hash
+// không được Redis đảm bảo nên sắp xếp lại theo submittedAt cho khớp hành vi
+// cũ (danh sách quản lý đảo ngược mảng này để hiện bài mới nhất trước).
+// File: đọc data/submissions.json như trước.
+// Thêm MỘT bài nộp: Redis chỉ HSET đúng field của bài đó — không đọc–ghi cả
+// tập hợp nên các lượt nộp đồng thời không thể ghi đè nhau. File vẫn theo
+// cách cũ đọc–thêm–ghi (máy chủ file là một tiến trình duy nhất, và writeJSON
+// ghi nguyên tử qua file tạm + đổi tên).
+// Xoá theo danh sách id: Redis HDEL đúng các field đó; file lọc mảng rồi ghi.
+let subsMigrationPromise = null;
+function migrateLegacySubs() {
+  if (!USE_REDIS) return Promise.resolve();
+  if (!subsMigrationPromise) {
+    subsMigrationPromise = (async () => {
+      if ((await redisGetRaw(REDIS_SUBS_MIGRATED_KEY)) != null) return;
+      const legacy = await redisGetJSON(REDIS_SUBS_KEY, []);
+      if (Array.isArray(legacy)) {
+        for (const s of legacy) {
+          if (s && s.id) await redisHSetJSON(REDIS_SUBS_HASH_KEY, s.id, s);
+        }
+      }
+      // Đánh dấu đã chuyển xong: các lần chạy sau bỏ qua, kể cả khi hash bị
+      // xoá bớt bài (bài đã xoá không bị "hồi sinh" từ bản sao lưu cũ). Bản
+      // sao lưu ở REDIS_SUBS_KEY được GIỮ NGUYÊN, không sửa/xoá. Việc nhập
+      // theo id (HSET từng field) tự nó cũng không trùng lặp nếu chạy lại:
+      // cùng một id vẫn chỉ là một field.
+      await redisCmd('SET', REDIS_SUBS_MIGRATED_KEY, '1');
+    })().catch((err) => { subsMigrationPromise = null; throw err; });
+  }
+  return subsMigrationPromise;
+}
+async function loadSubs() {
+  if (!USE_REDIS) return readJSON(SUBS_FILE, []);
+  await migrateLegacySubs();
+  const subs = await redisHGetAllJSON(REDIS_SUBS_HASH_KEY);
+  subs.sort((a, b) => {
+    const ta = String(a.submittedAt || ''); const tb = String(b.submittedAt || '');
+    return ta < tb ? -1 : ta > tb ? 1 : 0;
+  });
+  return subs;
+}
+async function addSub(sub) {
+  if (USE_REDIS) {
+    await migrateLegacySubs();
+    await redisHSetJSON(REDIS_SUBS_HASH_KEY, sub.id, sub);
+    return;
+  }
+  const subs = readJSON(SUBS_FILE, []);
+  subs.push(sub);
+  writeJSON(SUBS_FILE, subs);
+}
+async function deleteSubsByIds(ids) {
+  if (!ids || !ids.length) return;
+  if (USE_REDIS) {
+    await migrateLegacySubs();
+    await redisHDel(REDIS_SUBS_HASH_KEY, ids);
+    return;
+  }
+  const drop = new Set(ids);
+  writeJSON(SUBS_FILE, readJSON(SUBS_FILE, []).filter((s) => !drop.has(s.id)));
+}
 const loadUsers = () => (USE_REDIS ? redisGetJSON(REDIS_USERS_KEY, []) : Promise.resolve(readJSON(USERS_FILE, [])));
 const saveUsers = (x) => (USE_REDIS ? redisSetJSON(REDIS_USERS_KEY, x) : Promise.resolve(writeJSON(USERS_FILE, x)));
 // Kho hình trích từ file Word: object { <examId>: { <tên file>: {contentType, dataBase64} } }
@@ -919,7 +1013,9 @@ const handler = async (req, res) => {
         scorePart1: graded.scorePart1, scorePart2: graded.scorePart2, scorePart3: graded.scorePart3,
         total: graded.total, submittedAt: new Date().toISOString(),
       };
-      const subs = await loadSubs(); subs.push(sub); await saveSubs(subs);
+      // Lưu đúng MỘT bài nộp (HSET một field trên Redis) — không đọc–ghi cả
+      // tập hợp nên nhiều học sinh nộp cùng một tích tắc cũng không mất bài.
+      await addSub(sub);
       // Chỉ kèm đáp án + chi tiết đúng/sai khi giáo viên đã mở xem đáp án cho
       // đề này (chế độ "immediate", hoặc "scheduled" đã tới giờ mở). Chưa mở
       // thì kết quả chỉ có điểm số — tránh học sinh chụp đáp án gửi cho bạn
@@ -1134,15 +1230,12 @@ const handler = async (req, res) => {
       }
       if (req.method === 'DELETE' && p === '/api/admin/submissions') {
         // Xoá hàng loạt bài nộp theo bộ lọc đề hiện tại (không có examId = mọi đề trong phạm vi quyền của người dùng).
+        // Chỉ HDEL đúng các field thuộc diện xoá: bài nộp đến SAU thời điểm
+        // đọc danh sách vẫn an toàn, không bị ghi đè như cách ghi lại cả mảng.
         const examId = url.searchParams.get('examId');
-        const kept = subs.filter((s) => {
-          if (!subVisible(s)) return true;
-          if (examId && s.examId !== examId) return true;
-          return false;
-        });
-        const deleted = subs.length - kept.length;
-        if (deleted > 0) { subs.length = 0; subs.push(...kept); await saveSubs(subs); }
-        return send(res, 200, { ok: true, deleted });
+        const doomed = subs.filter((s) => subVisible(s) && (!examId || s.examId === examId));
+        if (doomed.length) await deleteSubsByIds(doomed.map((s) => s.id));
+        return send(res, 200, { ok: true, deleted: doomed.length });
       }
       const subMatch = p.match(/^\/api\/admin\/submissions\/([0-9a-f-]+)$/i);
       if (subMatch && req.method === 'GET') {
@@ -1152,9 +1245,9 @@ const handler = async (req, res) => {
         return send(res, 200, { submission: sub, correctAnswers: exam ? answerKey(exam) : null, exam: exam ? publicExam(exam) : null });
       }
       if (subMatch && req.method === 'DELETE') {
-        const idx = subs.findIndex((s) => s.id === subMatch[1]);
-        if (idx < 0 || !subVisible(subs[idx])) return send(res, 404, { error: 'Không tìm thấy bài nộp' });
-        subs.splice(idx, 1); await saveSubs(subs);
+        const sub = subs.find((s) => s.id === subMatch[1]);
+        if (!sub || !subVisible(sub)) return send(res, 404, { error: 'Không tìm thấy bài nộp' });
+        await deleteSubsByIds([sub.id]);
         return send(res, 200, { ok: true });
       }
 
