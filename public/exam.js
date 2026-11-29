@@ -146,7 +146,7 @@ fetch('/api/exams/' + encodeURIComponent(examId))
       const strong = document.createElement('strong');
       strong.textContent = exam.teacherName;
       tl.appendChild(strong);
-      tl.appendChild(document.createTextNode(' — ' + (exam.teacherInfo || '')));
+      if (exam.teacherInfo) tl.appendChild(document.createTextNode(' — ' + exam.teacherInfo));
     }
     const h = exam.header || {};
     document.getElementById('exam-header').textContent = [h.so, h.school, h.schoolYear].filter(Boolean).join(' — ');

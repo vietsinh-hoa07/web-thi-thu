@@ -83,10 +83,11 @@ async function loadUsers() {
   $('userList').innerHTML = list.length ? `
     <table><tr><th>Tên đăng nhập</th><th>Họ tên</th><th>Trạng thái</th><th>Ngày tạo</th><th></th></tr>
     ${list.map((u) => `<tr>
-      <td>${esc(u.username)}</td><td>${esc(u.displayName)}</td>
+      <td>${esc(u.username)}</td><td>${esc(u.displayName)}${(u.subject || u.school) ? `<br><span class="muted">${esc([u.subject ? 'Môn ' + u.subject : '', u.school || ''].filter(Boolean).join(' • '))}</span>` : ''}</td>
       <td>${u.active ? '<span class="ok">Đang kích hoạt</span>' : '<span class="err">Đã khoá</span>'}</td>
       <td>${u.createdAt ? new Date(u.createdAt).toLocaleDateString('vi-VN') : ''}</td>
-      <td class="flex"><button class="btn secondary small" onclick="toggleUser('${u.id}', ${!u.active})">${u.active ? 'Khoá' : 'Kích hoạt'}</button>
+      <td class="flex"><button class="btn secondary small" onclick="editUser('${u.id}')">Sửa thông tin</button>
+      <button class="btn secondary small" onclick="toggleUser('${u.id}', ${!u.active})">${u.active ? 'Khoá' : 'Kích hoạt'}</button>
       <button class="btn secondary small" onclick="resetUserPw('${u.id}', '${esc(u.username)}')">Đặt lại mật khẩu</button>
       <button class="btn danger small" onclick="deleteUser('${u.id}', '${esc(u.username)}')">Xoá</button></td></tr>`).join('')}
     </table>` : '<p>Chưa có tài khoản giáo viên nào.</p>';
@@ -96,14 +97,30 @@ $('createUserBtn').addEventListener('click', async () => {
   try {
     await api('/api/admin/users', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: $('newUsername').value.trim(), displayName: $('newDisplayName').value.trim(), password: $('newPassword').value }),
+      body: JSON.stringify({ username: $('newUsername').value.trim(), displayName: $('newDisplayName').value.trim(), school: $('newSchool').value.trim(), subject: $('newSubject').value.trim(), password: $('newPassword').value }),
     });
     msg.className = 'ok';
     msg.textContent = 'Đã tạo tài khoản ✔';
-    $('newUsername').value = ''; $('newDisplayName').value = ''; $('newPassword').value = '';
+    $('newUsername').value = ''; $('newDisplayName').value = ''; $('newSchool').value = ''; $('newSubject').value = ''; $('newPassword').value = '';
     loadUsers();
   } catch (e) { msg.className = 'err'; msg.textContent = 'Tạo tài khoản thất bại: ' + e.message; }
 });
+window.editUser = async (id) => {
+  const list = await api('/api/admin/users');
+  const u = list.find((x) => x.id === id);
+  if (!u) return;
+  const displayName = prompt('Họ tên hiển thị:', u.displayName);
+  if (displayName === null) return;
+  const subject = prompt('Môn dạy (để trống nếu không muốn hiện trên banner đề thi):', u.subject || '');
+  if (subject === null) return;
+  const school = prompt('Trường (để trống nếu không muốn hiện trên banner đề thi):', u.school || '');
+  if (school === null) return;
+  await api('/api/admin/users/' + id, {
+    method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ displayName: displayName.trim(), subject: subject.trim(), school: school.trim() }),
+  });
+  loadUsers();
+};
 window.toggleUser = async (id, active) => {
   await api('/api/admin/users/' + id, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ active }) });
   loadUsers();
