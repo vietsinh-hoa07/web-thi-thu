@@ -192,6 +192,7 @@ function verifyPassword(pw, stored) {
 function publicUser(u) {
   return {
     id: u.id, username: u.username, displayName: u.displayName, role: u.role,
+    school: u.school || '', subject: u.subject || '',
     active: u.active !== false, createdAt: u.createdAt || null,
   };
 }
@@ -206,10 +207,13 @@ async function teacherInfoFor(exam) {
     return { teacherName: SUPER_ADMIN.displayName, teacherInfo: 'Giáo viên môn Hóa học, Trường THPT Cư M\'gar' };
   }
   const owner = (await loadUsers()).find((u) => u.id === ownerOf(exam));
-  return {
-    teacherName: owner ? owner.displayName : SUPER_ADMIN.displayName,
-    teacherInfo: 'Trường THPT Cư M\'gar',
-  };
+  if (!owner) return { teacherName: SUPER_ADMIN.displayName, teacherInfo: '' };
+  // Môn dạy và trường lấy từ hồ sơ của chính giáo viên đó (khi tạo tài khoản),
+  // để trường khác, môn khác dùng nền tảng vẫn hiện đúng thông tin của họ.
+  const parts = [];
+  if (owner.subject) parts.push('Giáo viên môn ' + owner.subject);
+  if (owner.school) parts.push(owner.school);
+  return { teacherName: owner.displayName, teacherInfo: parts.join(', ') };
 }
 
 // ---------- Chuẩn hoá đáp án ----------
@@ -1176,6 +1180,8 @@ const handler = async (req, res) => {
           const body = await readBody(req);
           const username = String(body.username || '').trim().toLowerCase();
           const displayName = String(body.displayName || '').trim();
+          const school = String(body.school || '').trim().slice(0, 120);
+          const subject = String(body.subject || '').trim().slice(0, 60);
           const password = String(body.password || '');
           if (username === 'admin') return send(res, 400, { error: 'Tên đăng nhập "admin" dành cho quản trị chính, hãy chọn tên khác' });
           if (!/^[a-z0-9._]{3,30}$/.test(username)) return send(res, 400, { error: 'Tên đăng nhập phải dài 3–30 ký tự, chỉ gồm chữ thường, số, dấu . và _' });
@@ -1184,7 +1190,7 @@ const handler = async (req, res) => {
           if (users.some((u) => String(u.username).toLowerCase() === username))
             return send(res, 400, { error: `Tên đăng nhập "${username}" đã có người dùng, hãy chọn tên khác` });
           const user = {
-            id: crypto.randomUUID(), username, displayName, role: 'teacher',
+            id: crypto.randomUUID(), username, displayName, role: 'teacher', school, subject,
             passwordHash: hashPassword(password), active: true, createdAt: new Date().toISOString(),
           };
           users.push(user); await saveUsers(users);
@@ -1197,6 +1203,13 @@ const handler = async (req, res) => {
           const user = users.find((u) => u.id === userMatch[1]);
           if (!user) return send(res, 404, { error: 'Không tìm thấy tài khoản' });
           if (typeof body.active === 'boolean') user.active = body.active;
+          if (body.displayName !== undefined) {
+            const dn = String(body.displayName || '').trim();
+            if (!dn) return send(res, 400, { error: 'Họ tên hiển thị không được để trống' });
+            user.displayName = dn;
+          }
+          if (body.school !== undefined) user.school = String(body.school || '').trim().slice(0, 120);
+          if (body.subject !== undefined) user.subject = String(body.subject || '').trim().slice(0, 60);
           if (body.password !== undefined) {
             const password = String(body.password || '');
             if (password.length < 6) return send(res, 400, { error: 'Mật khẩu phải có ít nhất 6 ký tự' });
