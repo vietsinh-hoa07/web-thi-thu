@@ -1,0 +1,324 @@
+{
+  "id": "hoa12-101",
+  "title": "Đề thi thử cuối kì 1 – Hóa học 12 – Mã đề 101",
+  "subject": "Hóa học",
+  "grade": "Lớp 12",
+  "code": "101",
+  "durationMinutes": 45,
+  "header": {
+    "so": "Sở GD&ĐT Đắk Lắk",
+    "school": "Trường THPT Cư M'gar",
+    "schoolYear": "Năm học 2026–2027",
+    "note": "Cuối kì 1 – Chương 1–4, SGK Hóa học 12 Kết nối tri thức"
+  },
+  "part1": [
+    {
+      "question": "Ester no, đơn chức, mạch hở có công thức chung là",
+      "options": {
+        "A": "CₙH₂ₙO₂ (n ≥ 2).",
+        "B": "CₙH₂ₙ₋₂O₂ (n ≥ 2).",
+        "C": "CₙH₂ₙO (n ≥ 1).",
+        "D": "CₙH₂ₙ₊₂O₂ (n ≥ 2)."
+      },
+      "answer": "A"
+    },
+    {
+      "question": "Tên gọi của ester có công thức cấu tạo CH₃COOCH₃ là",
+      "options": {
+        "A": "ethyl acetate.",
+        "B": "methyl acetate.",
+        "C": "methyl formate.",
+        "D": "ethyl formate."
+      },
+      "answer": "B"
+    },
+    {
+      "question": "Chất béo là triester của glycerol với các",
+      "options": {
+        "A": "acetic acid.",
+        "B": "acid vô cơ.",
+        "C": "acid béo.",
+        "D": "amino acid."
+      },
+      "answer": "C"
+    },
+    {
+      "question": "Thuỷ phân ester CH₃COOC₂H₅ trong dung dịch NaOH, đun nóng, thu được muối có công thức là",
+      "options": {
+        "A": "C₂H₅COONa.",
+        "B": "HCOONa.",
+        "C": "CH₃ONa.",
+        "D": "CH₃COONa."
+      },
+      "answer": "D"
+    },
+    {
+      "question": "Glucose thuộc loại carbohydrate nào sau đây?",
+      "options": {
+        "A": "Disaccharide.",
+        "B": "Monosaccharide.",
+        "C": "Polysaccharide.",
+        "D": "Oligosaccharide."
+      },
+      "answer": "B"
+    },
+    {
+      "question": "Công thức phân tử của saccharose là",
+      "options": {
+        "A": "C₆H₁₂O₆.",
+        "B": "C₆H₁₀O₅.",
+        "C": "C₁₂H₂₂O₁₁.",
+        "D": "C₁₂H₂₄O₁₂."
+      },
+      "answer": "C"
+    },
+    {
+      "question": "Chất nào sau đây tác dụng với dung dịch iodine tạo thành hợp chất có màu xanh tím?",
+      "options": {
+        "A": "Glucose.",
+        "B": "Saccharose.",
+        "C": "Fructose.",
+        "D": "Hồ tinh bột."
+      },
+      "answer": "D"
+    },
+    {
+      "question": "Chất nào sau đây là polysaccharide?",
+      "options": {
+        "A": "Tinh bột.",
+        "B": "Glucose.",
+        "C": "Fructose.",
+        "D": "Saccharose."
+      },
+      "answer": "A"
+    },
+    {
+      "question": "Thuỷ phân hoàn toàn saccharose trong môi trường acid, đun nóng, thu được hai monosaccharide là",
+      "options": {
+        "A": "glucose và glucose.",
+        "B": "fructose và fructose.",
+        "C": "glucose và fructose.",
+        "D": "glucose và maltose."
+      },
+      "answer": "C"
+    },
+    {
+      "question": "Công thức phân tử của methylamine là",
+      "options": {
+        "A": "C₂H₇N.",
+        "B": "CH₃N.",
+        "C": "C₂H₅N.",
+        "D": "CH₅N."
+      },
+      "answer": "D"
+    },
+    {
+      "question": "Amino acid là hợp chất hữu cơ tạp chức, trong phân tử chứa đồng thời hai nhóm chức là",
+      "options": {
+        "A": "–NH₂ và –COOH.",
+        "B": "–NH₂ và –CHO.",
+        "C": "–OH và –COOH.",
+        "D": "–NH₂ và –OH."
+      },
+      "answer": "A"
+    },
+    {
+      "question": "Dung dịch chất nào sau đây làm quỳ tím chuyển sang màu xanh?",
+      "options": {
+        "A": "Glycine.",
+        "B": "Methylamine.",
+        "C": "Aniline.",
+        "D": "Acetic acid."
+      },
+      "answer": "B"
+    },
+    {
+      "question": "Số liên kết peptide trong phân tử một tripeptide mạch hở là",
+      "options": {
+        "A": "1.",
+        "B": "3.",
+        "C": "4.",
+        "D": "2."
+      },
+      "answer": "D"
+    },
+    {
+      "question": "Polymer nào sau đây được điều chế bằng phản ứng trùng hợp?",
+      "options": {
+        "A": "Polyethylene.",
+        "B": "Nylon-6,6.",
+        "C": "Poly(phenol-formaldehyde).",
+        "D": "Tơ visco."
+      },
+      "answer": "A"
+    },
+    {
+      "question": "Monomer dùng để điều chế poly(vinyl chloride) (PVC) là",
+      "options": {
+        "A": "CH₂=CH₂.",
+        "B": "CH₂=CHCl.",
+        "C": "CH₂=CH–CH₃.",
+        "D": "C₆H₅CH=CH₂."
+      },
+      "answer": "B"
+    },
+    {
+      "question": "Tơ nào sau đây thuộc loại tơ tổng hợp?",
+      "options": {
+        "A": "Tơ tằm.",
+        "B": "Tơ visco.",
+        "C": "Nylon-6,6.",
+        "D": "Bông."
+      },
+      "answer": "C"
+    },
+    {
+      "question": "Phản ứng điều chế nylon-6,6 từ hexamethylenediamine và adipic acid thuộc loại phản ứng",
+      "options": {
+        "A": "trùng ngưng.",
+        "B": "trùng hợp.",
+        "C": "thuỷ phân.",
+        "D": "ester hoá."
+      },
+      "answer": "A"
+    },
+    {
+      "question": "Một mẫu poly(vinyl chloride) có phân tử khối trung bình là 625 000. Số mắt xích trung bình trong phân tử polymer này là (Cho C = 12, H = 1, Cl = 35,5.)",
+      "options": {
+        "A": "1 000.",
+        "B": "5 000.",
+        "C": "10 000.",
+        "D": "20 000."
+      },
+      "answer": "C"
+    }
+  ],
+  "part2": [
+    {
+      "question": "Tiến hành thí nghiệm điều chế ethyl acetate theo các bước sau:\nBước 1: Cho 1 mL ethanol, 1 mL acetic acid và vài giọt dung dịch sulfuric acid đặc vào ống nghiệm.\nBước 2: Lắc đều ống nghiệm, đun nhẹ hỗn hợp (hoặc đun cách thuỷ) trong khoảng 5 phút.\nBước 3: Làm lạnh hỗn hợp, sau đó thêm khoảng 2 mL dung dịch sodium chloride bão hoà vào ống nghiệm.",
+      "items": [
+        {
+          "label": "a",
+          "text": "Sulfuric acid đặc vừa là chất xúc tác, vừa có tác dụng hút nước, làm tăng hiệu suất tạo thành ester.",
+          "answer": "Đ"
+        },
+        {
+          "label": "b",
+          "text": "Sau bước 3, chất lỏng trong ống nghiệm tách thành hai lớp, trong đó lớp phía trên là ethyl acetate.",
+          "answer": "Đ"
+        },
+        {
+          "label": "c",
+          "text": "Có thể thay sulfuric acid đặc bằng sulfuric acid loãng mà hiệu suất phản ứng vẫn không thay đổi.",
+          "answer": "S"
+        },
+        {
+          "label": "d",
+          "text": "Sau bước 2, trong ống nghiệm vẫn còn acetic acid và ethanol dư vì phản ứng ester hoá là phản ứng thuận nghịch.",
+          "answer": "Đ"
+        }
+      ]
+    },
+    {
+      "question": "Cho các phát biểu sau về carbohydrate:",
+      "items": [
+        {
+          "label": "a",
+          "text": "Glucose và fructose là đồng phân của nhau, cùng có công thức phân tử C₆H₁₂O₆.",
+          "answer": "Đ"
+        },
+        {
+          "label": "b",
+          "text": "Saccharose tham gia phản ứng tráng bạc với thuốc thử Tollens.",
+          "answer": "S"
+        },
+        {
+          "label": "c",
+          "text": "Sau khi thuỷ phân trong môi trường acid, saccharose tạo thành hỗn hợp có khả năng tham gia phản ứng tráng bạc.",
+          "answer": "Đ"
+        },
+        {
+          "label": "d",
+          "text": "Ở nhiệt độ thường, glucose tác dụng với copper(II) hydroxide tạo thành dung dịch màu xanh lam.",
+          "answer": "Đ"
+        }
+      ]
+    },
+    {
+      "question": "Cho các phát biểu sau về amino acid và protein:",
+      "items": [
+        {
+          "label": "a",
+          "text": "Glycine là α-amino acid đơn giản nhất, có công thức H₂N–CH₂–COOH.",
+          "answer": "Đ"
+        },
+        {
+          "label": "b",
+          "text": "Dung dịch lysine làm quỳ tím chuyển sang màu xanh.",
+          "answer": "Đ"
+        },
+        {
+          "label": "c",
+          "text": "Khi đun nóng hoặc thêm acid mạnh, protein trong lòng trắng trứng bị đông tụ.",
+          "answer": "Đ"
+        },
+        {
+          "label": "d",
+          "text": "Cho 7,5 gam glycine tác dụng với dung dịch NaOH dư, khối lượng muối thu được là 11,1 gam. (Cho H = 1, C = 12, N = 14, O = 16, Na = 23.)",
+          "answer": "S"
+        }
+      ]
+    },
+    {
+      "question": "Cho các phát biểu sau về polymer:",
+      "items": [
+        {
+          "label": "a",
+          "text": "Polymer là những hợp chất có phân tử khối rất lớn, do nhiều đơn vị nhỏ (mắt xích) liên kết với nhau tạo nên.",
+          "answer": "Đ"
+        },
+        {
+          "label": "b",
+          "text": "Nylon-6,6 được điều chế bằng phản ứng trùng hợp mở vòng caprolactam.",
+          "answer": "S"
+        },
+        {
+          "label": "c",
+          "text": "Trùng hợp hoàn toàn 1,04 kg styrene (hiệu suất 100%) thu được 1,04 kg polystyrene.",
+          "answer": "Đ"
+        },
+        {
+          "label": "d",
+          "text": "Một mẫu poly(vinyl chloride) có phân tử khối trung bình 62 500 chứa trung bình 2 000 mắt xích. (Cho C = 12, H = 1, Cl = 35,5.)",
+          "answer": "S"
+        }
+      ]
+    }
+  ],
+  "part3": [
+    {
+      "question": "Cho các chất sau: glucose, fructose, saccharose, tinh bột, cellulose, maltose. Có bao nhiêu chất thuộc loại carbohydrate?",
+      "answer": 6
+    },
+    {
+      "question": "Cho các chất sau: CH₃NH₂, NH₃, C₆H₅NH₂, (CH₃)₂NH. Có bao nhiêu chất là amine?",
+      "answer": 3
+    },
+    {
+      "question": "Thuỷ phân hoàn toàn 7,4 gam ethyl formate trong dung dịch NaOH dư, đun nóng. Tính khối lượng muối thu được (đơn vị gam). Cho C = 12, H = 1, O = 16, Na = 23.",
+      "answer": 6.8
+    },
+    {
+      "question": "Trùng hợp ethylene thu được polyethylene. Tính khối lượng ethylene cần dùng (đơn vị kg) để thu được 22,4 kg polyethylene, biết hiệu suất của quá trình trùng hợp là 80%.",
+      "answer": 28
+    },
+    {
+      "question": "Thuỷ phân hoàn toàn 16,2 gam tinh bột với hiệu suất 75%, thu được glucose. Cho toàn bộ lượng glucose tạo thành tham gia phản ứng tráng bạc với lượng dư dung dịch AgNO₃ trong NH₃. Tính khối lượng silver thu được (đơn vị gam). Cho C = 12, H = 1, O = 16, Ag = 108.",
+      "answer": 16.2
+    },
+    {
+      "question": "Trong sản xuất xà phòng, người ta xà phòng hoá hoàn toàn 8,9 kg tristearin (C₁₇H₃₅COO)₃C₃H₅ bằng dung dịch NaOH vừa đủ. Tính khối lượng xà phòng (sodium stearate, C₁₇H₃₅COONa) thu được (đơn vị kg, làm tròn kết quả đến một chữ số thập phân), biết hiệu suất của quá trình là 90%. Cho C = 12, H = 1, O = 16, Na = 23.",
+      "answer": 8.3
+    }
+  ]
+}
