@@ -4,8 +4,9 @@
  * Chỉ dùng module có sẵn của Node.js (http, fs, path, crypto), không cần npm install.
  * - Trang chủ /            : danh sách đề đang mở
  * - Trang thi /thi/<examId>: học sinh làm bài, nộp -> chấm ở server, lưu bài nộp
- * - Quản lý  /admin        : đăng nhập mật khẩu, thêm đề (tải file JSON), bật/tắt, xoá đề,
- *                            xem bài nộp theo từng đề, xuất CSV
+ * - Quản lý  /admin        : đăng nhập mật khẩu, thêm đề (tải file JSON hoặc file
+ *                            Word .docx theo mẫu), bật/tắt, xoá đề, xem bài nộp
+ *                            theo từng đề, xuất CSV. File Word mẫu: /mau-de-thi.docx
  * Dữ liệu (đề + bài nộp) lưu ở file JSON trong data/ khi chạy máy chủ thường,
  * hoặc ở Upstash Redis khi có biến môi trường UPSTASH_REDIS_REST_URL +
  * UPSTASH_REDIS_REST_TOKEN (bản Vercel — xem VERCEL.md).
@@ -20,6 +21,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
+const zlib = require('zlib');
 
 const PORT = process.env.PORT || 3000;
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin101';
@@ -321,6 +323,241 @@ function validateExam(e) {
   return errs;
 }
 
+// ---------- Đọc file Word (.docx) theo file mẫu ----------
+// Giáo viên soạn đề trong file Word mẫu (mau-de-thi.docx): đáp án đúng được
+// TÔ ĐỎ hoặc GẠCH CHÂN; Phần III ghi đáp án ở dòng "Đáp án: ..."; dòng
+// "Lời giải: ..." (không bắt buộc) thành hướng dẫn giải của câu. Bộ đọc dưới
+// đây chỉ dùng module có sẵn của Node: tự giải nén zip (zlib) và đọc
+// word/document.xml, giữ lại định dạng đỏ/gạch chân của từng run chữ.
+function docxDocumentXml(buf) {
+  // Tìm bản ghi End Of Central Directory ở cuối file zip
+  let eocd = -1;
+  const scanFrom = Math.max(0, buf.length - 66000);
+  for (let i = buf.length - 22; i >= scanFrom; i--) {
+    if (buf.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) throw new Error('file không đúng định dạng .docx (không đọc được cấu trúc zip)');
+  const count = buf.readUInt16LE(eocd + 10);
+  let off = buf.readUInt32LE(eocd + 16);
+  for (let n = 0; n < count; n++) {
+    if (off + 46 > buf.length || buf.readUInt32LE(off) !== 0x02014b50) break;
+    const method = buf.readUInt16LE(off + 10);
+    const csize = buf.readUInt32LE(off + 20);
+    const nlen = buf.readUInt16LE(off + 28);
+    const elen = buf.readUInt16LE(off + 30);
+    const clen = buf.readUInt16LE(off + 32);
+    const lhOff = buf.readUInt32LE(off + 42);
+    const name = buf.toString('utf8', off + 46, off + 46 + nlen);
+    if (name === 'word/document.xml') {
+      const lnLen = buf.readUInt16LE(lhOff + 26);
+      const leLen = buf.readUInt16LE(lhOff + 28);
+      const start = lhOff + 30 + lnLen + leLen;
+      const comp = buf.subarray(start, start + csize);
+      if (method === 0) return comp.toString('utf8');
+      if (method === 8) return zlib.inflateRawSync(comp).toString('utf8');
+      throw new Error('file .docx dùng kiểu nén không hỗ trợ');
+    }
+    off += 46 + nlen + elen + clen;
+  }
+  throw new Error('file .docx thiếu phần nội dung (word/document.xml) — hãy dùng file Word mẫu của hệ thống');
+}
+function xmlUnescape(s) {
+  return s.replace(/&(#x?[0-9a-fA-F]+|amp|lt|gt|quot|apos);/g, (whole, g) => {
+    if (g === 'amp') return '&';
+    if (g === 'lt') return '<';
+    if (g === 'gt') return '>';
+    if (g === 'quot') return '"';
+    if (g === 'apos') return "'";
+    const code = (g[1] === 'x' || g[1] === 'X') ? parseInt(g.slice(2), 16) : parseInt(g.slice(1), 10);
+    return Number.isFinite(code) ? String.fromCodePoint(code) : whole;
+  });
+}
+// Màu được coi là "đỏ": kênh đỏ cao, hai kênh xanh lá/xanh dương thấp
+// (bắt được FF0000, C00000, E00000... mà Word hay dùng cho chữ đỏ).
+function isRedColor(val) {
+  if (!/^[0-9a-fA-F]{6}$/.test(val || '')) return false;
+  const r = parseInt(val.slice(0, 2), 16);
+  const g = parseInt(val.slice(2, 4), 16);
+  const b = parseInt(val.slice(4, 6), 16);
+  return r >= 0xC0 && g <= 0x60 && b <= 0x60;
+}
+// Tách XML thành các đoạn (paragraph); mỗi đoạn gồm các run {text, red, underline}
+function docxParagraphs(xml) {
+  const paras = [];
+  const pRe = /<w:p(?:\s[^>]*)?>([\s\S]*?)<\/w:p>|<w:p(?:\s[^>]*)?\/>/g;
+  let pm;
+  while ((pm = pRe.exec(xml))) {
+    const inner = pm[1] || '';
+    const runs = [];
+    const rRe = /<w:r(?:\s[^>]*)?>([\s\S]*?)<\/w:r>/g;
+    let rm;
+    while ((rm = rRe.exec(inner))) {
+      const rxml = rm[1];
+      const rPr = (rxml.match(/<w:rPr>([\s\S]*?)<\/w:rPr>/) || [, ''])[1];
+      const cm = rPr.match(/<w:color[^>]*w:val="([0-9a-fA-F]{6})"/);
+      const red = cm ? isRedColor(cm[1]) : false;
+      const um = rPr.match(/<w:u(?:\s[^>]*)?\/?>/);
+      const underline = Boolean(um) && !/w:val="none"/.test(um[0]);
+      let text = '';
+      const tRe = /<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>/g;
+      let tm;
+      while ((tm = tRe.exec(rxml))) text += xmlUnescape(tm[1]);
+      if (text) runs.push({ text, red, underline });
+    }
+    paras.push({ runs, text: runs.map((r) => r.text).join('') });
+  }
+  return paras;
+}
+// Trong đoạn para, đoạn chữ [from, to) có chứa ký tự (khác khoảng trắng) nằm
+// trong một run được tô đỏ hoặc gạch chân hay không.
+function spanMarked(para, from, to) {
+  let pos = 0;
+  for (const r of para.runs) {
+    const start = pos;
+    const end = pos + r.text.length;
+    pos = end;
+    if (!(r.red || r.underline)) continue;
+    const s = Math.max(start, from);
+    const e = Math.min(end, to);
+    if (e > s && r.text.slice(s - start, e - start).trim()) return true;
+  }
+  return false;
+}
+// Phân tích file .docx theo mẫu thành object đề (cùng dạng file JSON đề).
+// Ném Error với thông báo tiếng Việt rõ ràng, nêu đúng câu/ý bị lỗi.
+function parseDocxExam(buf) {
+  const paras = docxParagraphs(docxDocumentXml(buf));
+  const fail = (msg) => { throw new Error(msg); };
+  const meta = {};
+  const part1 = [];
+  const part2 = [];
+  const part3 = [];
+  let part = 0;
+  let cur = null;      // câu đang đọc
+  let curItem = null;  // ý đang đọc (Phần II)
+  let sink = null;     // dòng tiếp nối thuộc về: 'question' | 'item' | 'option' | 'explanation'
+  let curOptKey = null;
+
+  function finishQuestion() {
+    if (!cur) return;
+    if (part === 1) {
+      const marked = ['A', 'B', 'C', 'D'].filter((k) => cur.marks[k]);
+      if (marked.length === 0) fail(`Phần I Câu ${cur.num}: chưa thấy đáp án được tô đỏ/gạch chân`);
+      if (marked.length > 1) fail(`Phần I Câu ${cur.num}: có nhiều phương án cùng được tô đỏ/gạch chân — mỗi câu chỉ đánh dấu đúng một đáp án`);
+      const q = { question: cur.question, options: cur.options, answer: marked[0] };
+      if (cur.explanation) q.explanation = cur.explanation;
+      part1.push(q);
+    } else if (part === 2) {
+      const q = { question: cur.question, items: cur.items };
+      if (cur.explanation) q.explanation = cur.explanation;
+      part2.push(q);
+    } else if (part === 3) {
+      if (cur.answer === undefined) fail(`Phần III Câu ${cur.num}: thiếu dòng "Đáp án: ..."`);
+      const q = { question: cur.question, answer: cur.answer };
+      if (cur.explanation) q.explanation = cur.explanation;
+      part3.push(q);
+    }
+    cur = null; curItem = null; sink = null; curOptKey = null;
+  }
+
+  for (const para of paras) {
+    const line = para.text;
+    const t = line.trim();
+    if (!t) continue;
+    const lead = line.length - line.trimStart().length; // vị trí bắt đầu của t trong line
+    let m;
+    // Tiêu đề phần thi
+    if ((m = t.match(/^phần\s+(iii|ii|i)\b/i))) {
+      finishQuestion();
+      const rn = m[1].toLowerCase();
+      part = rn === 'i' ? 1 : rn === 'ii' ? 2 : 3;
+      continue;
+    }
+    // Phần thông tin đề (trước PHẦN I)
+    if (part === 0) {
+      if ((m = t.match(/^tiêu đề\s*:\s*(.+)$/i))) meta.title = m[1].trim();
+      else if ((m = t.match(/^môn\s*:\s*(.+)$/i))) meta.subject = m[1].trim();
+      else if ((m = t.match(/^lớp\s*:\s*(.+)$/i))) meta.grade = m[1].trim();
+      else if ((m = t.match(/^mã đề\s*:\s*(.+)$/i))) meta.code = m[1].trim();
+      else if ((m = t.match(/^thời gian\s*\(phút\)\s*:\s*(\d+)/i))) meta.durationMinutes = parseInt(m[1], 10);
+      else if ((m = t.match(/^id đề\s*:\s*(\S+)/i))) meta.id = m[1].trim();
+      continue;
+    }
+    // Bắt đầu câu mới
+    if ((m = t.match(/^câu\s+(\d+)[.)]\s*(.*)$/i))) {
+      finishQuestion();
+      const num = parseInt(m[1], 10);
+      if (part === 1) cur = { num, question: m[2], options: {}, marks: {}, explanation: '' };
+      else if (part === 2) cur = { num, question: m[2], items: [], explanation: '' };
+      else cur = { num, question: m[2], answer: undefined, explanation: '' };
+      curItem = null; curOptKey = null; sink = 'question';
+      continue;
+    }
+    if (!cur) continue; // dòng lạ trước câu đầu tiên của phần — bỏ qua
+    // Dòng hướng dẫn giải (cả 3 phần)
+    if ((m = t.match(/^lời giải\s*:\s*(.*)$/i))) {
+      cur.explanation = m[1];
+      sink = 'explanation';
+      continue;
+    }
+    // Phần I: dòng phương án A–D
+    if (part === 1 && (m = t.match(/^([A-D])[.)]\s*/))) {
+      const key = m[1];
+      cur.options[key] = t.slice(m[0].length);
+      cur.marks[key] = spanMarked(para, lead + m[0].length, line.length);
+      curOptKey = key; sink = 'option';
+      continue;
+    }
+    // Phần II: dòng ý a–d, cuối ý có "— Đúng / Sai", đáp án đúng được đánh dấu
+    if (part === 2 && (m = t.match(/^([a-d])[.)]\s*/))) {
+      const label = m[1].toLowerCase();
+      const rest = t.slice(m[0].length);
+      const zone = rest.match(/(đúng|sai)\s*\/\s*(đúng|sai)\s*$/i);
+      if (!zone) fail(`Phần II Câu ${cur.num} ý ${label}: thiếu phần "— Đúng / Sai" ở cuối ý theo mẫu`);
+      const itemText = rest.slice(0, zone.index).replace(/[\s—–-]+$/, '').trim();
+      const zoneStart = lead + m[0].length + zone.index;
+      const w1 = zone[1];
+      const w2 = zone[2];
+      const w1Start = zoneStart;
+      const w2Start = zoneStart + zone[0].lastIndexOf(w2);
+      const w1Marked = spanMarked(para, w1Start, w1Start + w1.length);
+      const w2Marked = spanMarked(para, w2Start, w2Start + w2.length);
+      if (w1Marked && w2Marked) fail(`Phần II Câu ${cur.num} ý ${label}: cả Đúng và Sai đều được tô đỏ/gạch chân — chỉ đánh dấu một đáp án`);
+      if (!w1Marked && !w2Marked) fail(`Phần II Câu ${cur.num} ý ${label}: chưa thấy đáp án được tô đỏ/gạch chân (hãy tô đỏ hoặc gạch chân chữ Đúng hoặc Sai đúng với đáp án)`);
+      const correctWord = w1Marked ? w1 : w2;
+      curItem = { label, text: itemText, answer: /đúng/i.test(correctWord) ? 'Đ' : 'S' };
+      cur.items.push(curItem);
+      sink = 'item';
+      continue;
+    }
+    // Phần III: dòng đáp án
+    if (part === 3 && (m = t.match(/^đáp án\s*:\s*(.+)$/i))) {
+      const raw = m[1].trim();
+      const num = parseNum(raw);
+      cur.answer = (!Number.isNaN(num) && /^-?[\d.,\s]+$/.test(raw)) ? num : raw;
+      sink = null;
+      continue;
+    }
+    // Dòng tiếp nối của phần đang đọc dở
+    if (sink === 'explanation') cur.explanation = cur.explanation ? cur.explanation + '\n' + t : t;
+    else if (part === 2 && curItem) curItem.text += '\n' + t;
+    else if (part === 1 && curOptKey) cur.options[curOptKey] += '\n' + t;
+    else cur.question += '\n' + t;
+  }
+  finishQuestion();
+
+  if (!meta.id) fail('thiếu dòng "ID đề: ..." trong phần thông tin đề thi');
+  if (!meta.title) fail('thiếu dòng "Tiêu đề: ..." trong phần thông tin đề thi');
+  let grade = meta.grade || '';
+  if (grade && !/^lớp/i.test(grade)) grade = 'Lớp ' + grade;
+  return {
+    id: meta.id, title: meta.title,
+    subject: meta.subject || '', grade, code: meta.code || '',
+    durationMinutes: meta.durationMinutes || 0,
+    part1, part2, part3,
+  };
+}
+
 // ---------- HTTP helpers ----------
 function send(res, code, body, type = 'application/json; charset=utf-8') {
   const buf = Buffer.isBuffer(body) ? body : Buffer.from(typeof body === 'string' ? body : JSON.stringify(body));
@@ -369,6 +606,18 @@ const handler = async (req, res) => {
     if (req.method === 'GET' && thiMatch) return serveFile(res, path.join(PUBLIC_DIR, 'exam.html'));
     if (req.method === 'GET' && ['/style.css', '/home.js', '/exam.js', '/admin.js'].includes(p))
       return serveFile(res, path.join(PUBLIC_DIR, p.slice(1)));
+    // File Word mẫu để giáo viên tải về soạn đề
+    if (req.method === 'GET' && p === '/mau-de-thi.docx') {
+      const f = path.join(ROOT, 'mau-de-thi.docx');
+      if (!fs.existsSync(f)) return send(res, 404, 'Chưa có file Word mẫu', 'text/plain; charset=utf-8');
+      const buf = fs.readFileSync(f);
+      res.writeHead(200, {
+        'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        'Content-Disposition': 'attachment; filename="mau-de-thi.docx"',
+        'Content-Length': buf.length,
+      });
+      return res.end(buf);
+    }
 
     // ===== API học sinh =====
     if (req.method === 'GET' && p === '/api/exams') {
@@ -473,14 +722,25 @@ const handler = async (req, res) => {
 
       if (req.method === 'POST' && p === '/api/admin/exams') {
         const body = await readBody(req);
-        const errs = validateExam(body);
+        // Hai cách gửi đề: (1) object JSON đề như trước; (2) file Word .docx
+        // theo mẫu — trang admin gửi nội dung file dạng base64 trong trường
+        // docxBase64, server tự phân tích thành object đề.
+        let examData = body;
+        if (body && typeof body.docxBase64 === 'string') {
+          try {
+            examData = parseDocxExam(Buffer.from(body.docxBase64, 'base64'));
+          } catch (e) {
+            return send(res, 400, { error: 'Không đọc được file Word: ' + e.message });
+          }
+        }
+        const errs = validateExam(examData);
         if (errs.length) return send(res, 400, { error: errs.join('; ') });
         const exams = await loadExams();
-        if (exams.some((e) => e.id === body.id)) return send(res, 409, { error: `Đã có đề id "${body.id}". Hãy xoá đề cũ hoặc đổi id.` });
+        if (exams.some((e) => e.id === examData.id)) return send(res, 409, { error: `Đã có đề id "${examData.id}". Hãy xoá đề cũ hoặc đổi id.` });
         // Cài đặt mở đáp án trong file đề (không bắt buộc): chuẩn hoá về
         // "off"/null nếu không khai, giữ nguyên explanation từng câu nếu có
-        const settings = normalizeAnswerSettings(body);
-        const exam = { ...body, active: true, showAnswers: settings.showAnswers, answersReleaseAt: settings.answersReleaseAt };
+        const settings = normalizeAnswerSettings(examData);
+        const exam = { ...examData, active: true, showAnswers: settings.showAnswers, answersReleaseAt: settings.answersReleaseAt };
         exams.push(exam); await saveExams(exams);
         return send(res, 201, { ok: true, exam: examSummary(exam, subs), link: `/thi/${exam.id}` });
       }
@@ -555,6 +815,9 @@ const handler = async (req, res) => {
 // Xuất handler cho môi trường serverless (Vercel dùng qua api/index.js)
 module.exports = handler;
 module.exports.handler = handler;
+// Xuất thêm vài hàm để kiểm thử tự động (không ảnh hưởng chạy thật)
+module.exports.parseDocxExam = parseDocxExam;
+module.exports.validateExam = validateExam;
 
 // Chỉ tự lắng nghe khi chạy trực tiếp bằng `node server.js` / `npm start`
 // (Render, VPS, máy nhà). Khi được require() bởi serverless thì không listen.
