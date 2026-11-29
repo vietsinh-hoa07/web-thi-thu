@@ -1,0 +1,341 @@
+{
+  "id": "thi-thu-001",
+  "title": "Đề thi thử số 001 – Hóa học 12",
+  "subject": "Hóa học",
+  "grade": "Lớp 12",
+  "code": "001",
+  "durationMinutes": 50,
+  "header": {
+    "so": "Sở GD&ĐT Đắk Lắk",
+    "school": "Trường THPT Cư M'gar",
+    "schoolYear": "Năm học 2026–2027",
+    "note": "Thi thử TN THPT lần 2, năm học 2025–2026 — Liên trường chuyên Phan Bội Châu – Chuyên Hà Tĩnh (mã gốc 056) • Cho nguyên tử khối: H = 1; C = 12; N = 14; O = 16; Na = 23; Mg = 24; P = 31; S = 32; K = 39; Ca = 40; Zn = 65; Sr = 88; Ag = 108; Ba = 137."
+  },
+  "showAnswers": "off",
+  "answersReleaseAt": null,
+  "shuffle": false,
+  "part1": [
+    {
+      "question": "Một pin điện hóa Ni–H₂ được thiết lập như hình vẽ, vôn kế được sử dụng để đo sức điện động của pin ở điều kiện chuẩn. Cho thế điện cực chuẩn của cặp Ni²⁺/Ni bằng −0,257 V. Phát biểu nào sau đây đúng?",
+      "options": {
+        "A": "Ở anode xảy ra quá trình oxi hóa Ni, ở cathode xảy ra quá trình khử H⁺.",
+        "B": "Từ cầu muối, ion K⁺ đi vào dung dịch NiSO₄, ion Cl⁻ đi vào dung dịch HCl.",
+        "C": "Suất điện động chuẩn của pin đo được là −0,257 V.",
+        "D": "Khối lượng điện cực Ni tăng dần, khối lượng điện cực Pt không đổi."
+      },
+      "answer": "A",
+      "image": "/img/thi-thu-001/p1-cau1.png"
+    },
+    {
+      "question": "Phương pháp Solvay sản xuất Na₂CO₃ được mô tả bằng sơ đồ sau:\nPhát biểu nào sau đây đúng?",
+      "options": {
+        "A": "Từ quy trình trên, ta thấy trong điều kiện sản xuất NH₄Cl dễ tan hơn NaHCO₃.",
+        "B": "NaHCO₃ được tách ra trong quá trình sản xuất bằng phương pháp chưng cất.",
+        "C": "Theo quy trình trên, Na₂CO₃ thu được do đun nóng dung dịch.",
+        "D": "Chất thải của quá trình sản xuất theo quy trình trên là NH₃ và CO₂."
+      },
+      "answer": "A",
+      "image": "/img/thi-thu-001/p1-cau2.png"
+    },
+    {
+      "question": "Trong sản xuất gang, người ta nén không khí vào lò cao để than cháy nhanh hơn. Yếu tố nào được sử dụng để làm tăng tốc độ phản ứng?",
+      "options": {
+        "A": "Diện tích bề mặt tiếp xúc.",
+        "B": "Nhiệt độ.",
+        "C": "Xúc tác.",
+        "D": "Nồng độ."
+      },
+      "answer": "D"
+    },
+    {
+      "question": "Giấm ăn là dung dịch loãng (nồng độ 3–5%) của chất nào sau đây?",
+      "options": {
+        "A": "C₂H₅OH.",
+        "B": "HCOOH.",
+        "C": "CH₃COOH.",
+        "D": "C₂H₅CHO."
+      },
+      "answer": "C"
+    },
+    {
+      "question": "Polymer nào sau đây có cấu trúc mạch phân nhánh?",
+      "options": {
+        "A": "Amylopectin.",
+        "B": "Poly(vinyl chloride).",
+        "C": "Polypropylene.",
+        "D": "Cellulose."
+      },
+      "answer": "A"
+    },
+    {
+      "question": "Menthol và menthone (có cấu tạo như hình bên) là thành phần chính có trong tinh dầu bạc hà, chúng tạo nên mùi thơm đặc trưng của bạc hà. Phát biểu nào sau đây đúng?",
+      "options": {
+        "A": "Đun nóng menthol với H₂SO₄ đặc ở 170 °C thu được alkene tương ứng.",
+        "B": "Khử menthone bằng LiAlH₄ thu được menthol.",
+        "C": "Menthone có phản ứng với I₂/NaOH tạo kết tủa màu vàng.",
+        "D": "Hai chất này có cùng công thức phân tử."
+      },
+      "answer": "B",
+      "image": "/img/thi-thu-001/p1-cau6.png"
+    },
+    {
+      "question": "Khi đốt trên ngọn lửa đèn khí không màu, hơi chất của K sẽ làm ngọn lửa chuyển sang màu",
+      "options": {
+        "A": "đỏ tía.",
+        "B": "vàng.",
+        "C": "xanh.",
+        "D": "tím."
+      },
+      "answer": "D"
+    },
+    {
+      "question": "Phát biểu nào sau đây đúng khi nói về chất giặt rửa tự nhiên?",
+      "options": {
+        "A": "Tan tốt trong nước nên không tạo bọt khi tiếp xúc với nước.",
+        "B": "Không sử dụng được trong nước cứng do tạo kết tủa với Ca²⁺, Mg²⁺.",
+        "C": "Có sẵn trong tự nhiên nên dễ sản xuất quy mô công nghiệp và giá thành rẻ.",
+        "D": "Lành tính với da, dễ phân hủy sinh học nên không gây ô nhiễm môi trường."
+      },
+      "answer": "D"
+    },
+    {
+      "question": "Chất nào sau đây có liên kết ion?",
+      "options": {
+        "A": "NH₃.",
+        "B": "HCl.",
+        "C": "KCl.",
+        "D": "N₂."
+      },
+      "answer": "C"
+    },
+    {
+      "question": "Để nhận biết một phản ứng oxi hóa – khử ta dựa vào sự thay đổi đại lượng nào sau đây của nguyên tử?",
+      "options": {
+        "A": "Số proton.",
+        "B": "Số oxi hóa.",
+        "C": "Số mol.",
+        "D": "Số khối."
+      },
+      "answer": "B"
+    },
+    {
+      "question": "Để bảo vệ vật làm bằng gang, thép khỏi bị ăn mòn người ta thực hiện các biện pháp chống ăn mòn sau:\n(1) Gắn các tấm kẽm vào mặt ngoài vỏ tàu làm bằng thép.\n(2) Sơn kín bề mặt khung cửa làm bằng thép.\n(3) Tráng kẽm lên bề mặt thép khi sản xuất tôn.\n(4) Bôi dầu, mỡ lên ốc vít trên đường ray.\nTrong các biện pháp trên có bao nhiêu biện pháp chống ăn mòn kim loại bằng phương pháp bảo vệ bề mặt?",
+      "options": {
+        "A": "3.",
+        "B": "4.",
+        "C": "1.",
+        "D": "2."
+      },
+      "answer": "A"
+    },
+    {
+      "question": "Phát biểu nào sau đây không đúng khi nói về vật liệu composite?",
+      "options": {
+        "A": "Vật liệu cốt có vai trò đảm bảo cho composite có được các tính chất hóa học đặc trưng cần thiết.",
+        "B": "Vật liệu nền có vai trò đảm bảo cho các thành phần cốt của composite liên kết với nhau nhằm tạo ra tính thống nhất cho vật liệu composite.",
+        "C": "Vật liệu composite là vật liệu được tổ hợp từ hai hoặc nhiều vật liệu khác nhau, tạo nên vật liệu mới có tính chất vượt trội so với các vật liệu thành phần.",
+        "D": "Vật liệu composite thường bao gồm hai thành phần chính là vật liệu nền (chủ yếu là polymer) và vật liệu cốt (cốt sợi hoặc cốt hạt)."
+      },
+      "answer": "A"
+    },
+    {
+      "question": "Điện phân (với điện cực trơ, có màng ngăn) dung dịch chất nào sau đây thì giá trị pH của dung dịch giảm?",
+      "options": {
+        "A": "NaOH.",
+        "B": "HCl.",
+        "C": "CuSO₄.",
+        "D": "NaCl."
+      },
+      "answer": "C"
+    },
+    {
+      "question": "Phản ứng hóa học của ethylene với bromine trong dung dịch xảy ra qua hai giai đoạn theo cơ chế như sau:\nNhận định nào sau đây không đúng?",
+      "options": {
+        "A": "Phản ứng này thuộc loại phản ứng cộng electrophile.",
+        "B": "Giai đoạn 1 có sự phân cắt liên kết π trong phân tử ethylene.",
+        "C": "Giai đoạn 1 có sự tạo thành tiểu phân trung gian là carbanion.",
+        "D": "Giai đoạn 2 có sự tạo thành liên kết σ."
+      },
+      "answer": "C",
+      "image": "/img/thi-thu-001/p1-cau14.png"
+    },
+    {
+      "question": "Cho thế điện cực chuẩn: E°(Al³⁺/Al) = −1,66 V; E°(Cu²⁺/Cu) = +0,34 V. Sức điện động chuẩn của pin Al–Cu bằng bao nhiêu?",
+      "options": {
+        "A": "+1,32 V.",
+        "B": "−1,32 V.",
+        "C": "−2,00 V.",
+        "D": "+2,00 V."
+      },
+      "answer": "D"
+    },
+    {
+      "question": "Kết luận nào dưới đây không đúng khi nói về glucose và fructose?",
+      "options": {
+        "A": "Là đồng phân cấu tạo của nhau.",
+        "B": "Đều được tạo ra từ phản ứng thủy phân tinh bột.",
+        "C": "Đều có phản ứng tráng bạc với thuốc thử Tollens.",
+        "D": "Đều hòa tan Cu(OH)₂ trong môi trường kiềm."
+      },
+      "answer": "B"
+    },
+    {
+      "question": "Trong công nghiệp sản xuất đường ăn, người ta tách lấy đường saccharose từ nước ép thân cây mía bằng phương pháp nào?",
+      "options": {
+        "A": "Kết tinh.",
+        "B": "Chưng cất.",
+        "C": "Sắc kí.",
+        "D": "Chiết."
+      },
+      "answer": "A"
+    },
+    {
+      "question": "Cho cân bằng hóa học sau xảy ra trong bình kín: 2SO₂(g) + O₂(g) ⇌ 2SO₃(g), ΔrH°₂₉₈ = −197,8 kJ.\nKhi tác động một trong các yếu tố sau thì yếu tố nào sẽ làm cho cân bằng chuyển dịch theo chiều thuận?",
+      "options": {
+        "A": "Tăng nhiệt độ.",
+        "B": "Tăng áp suất.",
+        "C": "Thêm chất xúc tác.",
+        "D": "Tăng thể tích bình."
+      },
+      "answer": "B"
+    }
+  ],
+  "part2": [
+    {
+      "question": "Phân tích nguyên tố hợp chất hữu cơ E cho kết quả phần trăm khối lượng carbon, hydrogen và oxygen lần lượt là 54,55%; 9,09% và 36,36%. Cho E tác dụng với dung dịch NaOH dư nóng, thu được muối của carboxylic acid X và chất Y. Dựa vào phổ khối lượng (MS) xác định được phân tử khối của E bằng 88 và Y bằng 46. Phổ hồng ngoại (IR) của E và Y cho ở hình sau:\nCho bảng số sóng hấp thụ đặc trưng trên phổ hồng ngoại của một số nhóm chức:\n• Alcohol: liên kết O–H, số sóng 3500–3200 cm⁻¹\n• Aldehyde: liên kết C–H, số sóng 2830–2695 cm⁻¹; liên kết C=O, số sóng 1740–1685 cm⁻¹\n• Ketone: liên kết C=O, số sóng 1715–1666 cm⁻¹\n• Carboxylic acid: liên kết C=O, số sóng 1760–1690 cm⁻¹; liên kết O–H, số sóng 3300–2500 cm⁻¹\n• Ester: liên kết C=O, số sóng 1750–1715 cm⁻¹; liên kết C–O, số sóng 1300–1000 cm⁻¹",
+      "items": [
+        {
+          "label": "a",
+          "text": "Các chất X, Y tan tốt trong nước còn chất E ít tan trong nước và nhẹ hơn nước.",
+          "answer": "Đ"
+        },
+        {
+          "label": "b",
+          "text": "Do phân tử khối của E lớn hơn nhiều so với Y nên nhiệt độ sôi của E cao hơn nhiều so với nhiệt độ sôi của Y.",
+          "answer": "S"
+        },
+        {
+          "label": "c",
+          "text": "Chất Y có trong thành phần của xăng E5, rượu, bia và một số loại dung dịch sát khuẩn.",
+          "answer": "Đ"
+        },
+        {
+          "label": "d",
+          "text": "Trong phòng thí nghiệm, chất E được điều chế bằng cách đun nóng giấm ăn với dung dịch loãng của Y.",
+          "answer": "S"
+        }
+      ],
+      "image": "/img/thi-thu-001/p2-cau1.png"
+    },
+    {
+      "question": "Aspartame (APM) là một chất làm ngọt nhân tạo, còn được gọi là đường hóa học không chứa đường saccharide, có độ ngọt gấp 200 lần đường ăn thông thường. APM có chứa năng lượng tương đương saccharose (khoảng 17 kJ/g), tuy nhiên chỉ cần một lượng rất nhỏ APM đã tạo ra độ ngọt cần thiết. Do đó năng lượng chúng ta đưa vào cơ thể sẽ không đáng kể. Công thức cấu tạo của APM cho như hình bên.",
+      "items": [
+        {
+          "label": "a",
+          "text": "Người bị bệnh tiểu đường có thể sử dụng đường aspartame mà không làm tăng lượng glucose trong máu.",
+          "answer": "Đ"
+        },
+        {
+          "label": "b",
+          "text": "Aspartame bị thủy phân trong môi trường kiềm và 1 mol APM phản ứng được tối đa với 2 mol NaOH.",
+          "answer": "S"
+        },
+        {
+          "label": "c",
+          "text": "Phân tử aspartame là một dipeptide và được tạo bởi hai đơn vị α-amino acid là glutamic acid và alanine.",
+          "answer": "S"
+        },
+        {
+          "label": "d",
+          "text": "Aspartame thuộc loại hợp chất hữu cơ tạp chức, trong phân tử chứa hai loại nhóm chức.",
+          "answer": "S"
+        }
+      ],
+      "image": "/img/thi-thu-001/p2-cau2.png"
+    },
+    {
+      "question": "Các muối carbonate của kim loại nhóm IIA có công thức chung là MCO₃. Một số muối phổ biến trong tự nhiên và có nhiều ứng dụng quan trọng. Chúng đều bị phân hủy bởi nhiệt theo phản ứng sau: MCO₃(s) → MO(s) + CO₂(g).\nBiến thiên enthalpy chuẩn của các phản ứng với các chất được cho trong bảng sau:\n• MgCO₃(s): ΔrH°₂₉₈ = 101,08 kJ\n• CaCO₃(s): ΔrH°₂₉₈ = 183,31 kJ\n• SrCO₃(s): ΔrH°₂₉₈ = 234,55 kJ\n• BaCO₃(s): ΔrH°₂₉₈ = 274,68 kJ",
+      "items": [
+        {
+          "label": "a",
+          "text": "Độ bền nhiệt và nhiệt độ bắt đầu phân hủy của các muối carbonate tăng dần từ MgCO₃ đến BaCO₃.",
+          "answer": "Đ"
+        },
+        {
+          "label": "b",
+          "text": "Khi phân hủy cùng một khối lượng các muối carbonate, nhiệt lượng cần dùng tăng dần từ MgCO₃ đến BaCO₃.",
+          "answer": "S"
+        },
+        {
+          "label": "c",
+          "text": "Phản ứng nhiệt phân các muối MgCO₃, CaCO₃, SrCO₃, BaCO₃ đều là phản ứng thu nhiệt.",
+          "answer": "Đ"
+        },
+        {
+          "label": "d",
+          "text": "Giá trị ΔrH°₂₉₈ trong bảng trên cũng là nhiệt tạo thành chuẩn của các muối MCO₃ tương ứng.",
+          "answer": "S"
+        }
+      ]
+    },
+    {
+      "question": "Một học sinh đi trải nghiệm quan sát thấy các vật làm bằng thép carbon khi để trong không khí ở vùng gần biển thì bị gỉ nhiều hơn so với vùng xa biển. Từ đó học sinh đưa ra giả thiết “tốc độ ăn mòn của thép phụ thuộc vào nồng độ NaCl trong môi trường điện li, nếu môi trường điện li có nồng độ NaCl càng lớn thì tốc độ ăn mòn càng nhanh”. Để chứng minh giả thuyết, nhóm học sinh tiến hành thí nghiệm sau: Lấy ba đinh sắt (bằng thép) giống nhau và được làm sạch bề mặt, cho vào ba cốc thủy tinh như nhau (như hình vẽ): Cốc 1 chứa 50 mL dung dịch NaCl khoảng 1%; cốc 2 chứa 50 mL dung dịch NaCl 3% và cốc 3 chứa 50 mL nước cất. Để ba cốc ở trong không khí ở nhiệt độ khoảng 25 °C, sau 10 ngày thấy đinh sắt trong cốc 1 gỉ vừa, đinh sắt trong cốc 2 gỉ nhiều còn đinh sắt trong cốc 3 bị gỉ ít.",
+      "items": [
+        {
+          "label": "a",
+          "text": "Đinh sắt ở cốc 1 và 2 bị gỉ là do xảy ra ăn mòn điện hóa trong đó chất oxi hóa là NaCl.",
+          "answer": "S"
+        },
+        {
+          "label": "b",
+          "text": "Ở cốc 3, chỉ xảy ra ăn mòn hóa học nên tốc độ ăn mòn đinh sắt chậm hơn ở cốc 1 và 2.",
+          "answer": "S"
+        },
+        {
+          "label": "c",
+          "text": "Nồng độ NaCl càng lớn thì tốc độ phản ứng của Fe với NaCl xảy ra càng nhanh.",
+          "answer": "S"
+        },
+        {
+          "label": "d",
+          "text": "Từ kết quả thí nghiệm chứng minh giả thuyết mà nhóm học sinh đưa ra là đúng.",
+          "answer": "Đ"
+        }
+      ],
+      "image": "/img/thi-thu-001/p2-cau4.png"
+    }
+  ],
+  "part3": [
+    {
+      "question": "Các acid béo omega-3 trong cơ thể DHA (docosahexaenoic acid) và EPA (eicosapentaenoic acid) là hai loại omega-3 chuỗi dài có nhiều lợi ích cho cơ thể. Omega-3 và omega-6 có cấu trúc và vai trò khác nhau trong cơ thể và tỷ lệ thích hợp đối với 2 nhóm acid béo này là omega-3/omega-6 = 1/1 hoặc 2/1. Chỉ số acid của chất béo là số miligam KOH cần dùng để trung hòa acid béo tự do có trong 1 gam chất béo. Chỉ số xà phòng hóa là tổng số miligam KOH cần để trung hòa acid béo tự do và xà phòng hóa triglyceride trong 1 gam chất béo. Chất béo E gồm các triglyceride chỉ được tạo bởi DHA và EPA và acid béo DHA, EPA có chỉ số xà phòng hóa là 173,6 và chỉ số acid là 5,6. Khi sử dụng 100 gam E làm thức ăn thì cung cấp tối đa cho cơ thể bao nhiêu gam acid béo omega-3? (Chỉ làm tròn số ở phép tính cuối cùng và làm tròn số đến hàng phần mười).",
+      "answer": 96.2,
+      "explanation": "Tổng số mol acid béo (tự do và liên kết trong triglyceride) trong 1 gam E bằng số mol KOH theo chỉ số xà phòng hóa: 173,6/56 100 ≈ 3,0945×10⁻³ mol. Số mol triglyceride trong 1 gam E = (173,6 − 5,6)/(3 × 56 100) ≈ 9,982×10⁻⁴ mol. Từ cân bằng khối lượng 1 gam E: khối lượng acid béo trung bình M ≈ 310,9 → khối lượng acid béo omega-3 trong 100 gam E ≈ 3,0945×10⁻³ × 310,9 × 100 ≈ 96,2 gam."
+    },
+    {
+      "question": "Nhà máy công ty cổ phần Superphosphate và hóa chất Lâm Thao sản xuất 100 tấn phân bón NPK (15 – 15 – 15) bằng cách phối trộn các loại gồm SA (chứa (NH₄)₂SO₄, có độ dinh dưỡng 21%), Urea (có độ dinh dưỡng 46%), ammophos (16 – 48 – 0), phân kali (chứa KCl, có độ dinh dưỡng 60%) với 2 tấn là hỗn hợp các chất chống kết dính, chất chống vón cục, các phụ gia. Khối lượng (tấn) phân bón urea đã sử dụng để sản xuất 100 tấn NPK ở trên là bao nhiêu? (Chỉ làm tròn số ở phép tính cuối cùng và làm tròn số đến hàng phần trăm).",
+      "answer": 4.93,
+      "explanation": "Nhu cầu cho 100 tấn NPK 15–15–15: 15 tấn N, 15 tấn P₂O₅, 15 tấn K₂O. Phân kali = 15/0,60 = 25 tấn. Ammophos = 15/0,48 = 31,25 tấn, đồng thời cung cấp 31,25 × 16% = 5 tấn N. Còn lại SA + urea = 100 − 25 − 31,25 − 2 = 41,75 tấn và lượng N còn thiếu là 10 tấn: giải hệ 0,21·s + 0,46·u = 10 và s + u = 41,75 được u = 4,93 tấn urea."
+    },
+    {
+      "question": "Các kim loại X, Y, Z, T được đánh số thứ tự lần lượt từ 1 đến 4. Cho các pin điện hóa và sức điện động chuẩn tương ứng:\nBảng suất điện động chuẩn của các pin: pin X – Y: 0,32 V; pin T – X: 0,46 V; pin Z – X: 1,24 V.\nSắp xếp các kim loại (ứng với các số) theo chiều giảm dần tính khử từ trái sang phải (ví dụ 1324, 4321, …).",
+      "answer": 3412,
+      "explanation": "Theo quy ước pin A–B, kim loại đứng trước là cực âm (tính khử mạnh hơn): X khử mạnh hơn Y; T khử mạnh hơn X; Z khử mạnh hơn X và E°(Z–X) = 1,24 > E°(T–X) = 0,46 nên Z khử mạnh hơn T. Thứ tự giảm dần tính khử: Z (số 3) > T (số 4) > X (số 1) > Y (số 2) → 3412."
+    },
+    {
+      "question": "Cho peptide có cấu trúc như sau:\nSố đơn vị α-amino acid trong peptide trên là bao nhiêu?",
+      "answer": 6,
+      "explanation": "Đếm các gốc α-amino acid trong công thức cấu tạo: Gly – Ala – Val – Lys – Ser – Glu, tổng cộng 6 đơn vị.",
+      "image": "/img/thi-thu-001/p3-cau4.png"
+    },
+    {
+      "question": "Trong số các polymer: poly(vinyl chloride), cellulose triacetate, polystyrene, poly(hexamethylene adipamide), polyacrylonitrile, poly(buta-1,3-diene). Có bao nhiêu polymer được điều chế bằng phản ứng trùng hợp?",
+      "answer": 4,
+      "explanation": "Các polymer điều chế bằng phản ứng trùng hợp: poly(vinyl chloride), polystyrene, polyacrylonitrile, poly(buta-1,3-diene) — 4 polymer. Cellulose triacetate là polymer bán tổng hợp (biến tính cellulose); poly(hexamethylene adipamide) (nylon-6,6) điều chế bằng phản ứng trùng ngưng."
+    },
+    {
+      "question": "Quặng argentite (sau khi đã tuyển quặng) có hàm lượng Ag₂S là 86,8% (còn lại là tạp chất trơ). Từ loại quặng này người ta tách lấy kim loại Ag theo các bước sau:\n• Giai đoạn 1: Cho quặng vào dung dịch NaCN 0,5% (dư) đồng thời sục không khí dư vào hỗn hợp, khi đó xảy ra phản ứng:\n(1) Ag₂S + 4NaCN → 2Na[Ag(CN)₂] + Na₂S\n(2) 2NaCN + 2Na₂S + 2H₂O + O₂ → 2NaSCN + 4NaOH\n(3) Na₂S + 2O₂ → Na₂SO₄\n• Giai đoạn 2: Lọc bỏ cặn bẩn, cho kim loại kẽm (zinc, Zn) vào dung dịch nước lọc, khi đó xảy ra phản ứng:\n2Na[Ag(CN)₂] + Zn → Na₂[Zn(CN)₄] + 2Ag\nLọc lấy chất rắn, tinh chế chất rắn này bằng dung dịch H₂SO₄ loãng thu được kim loại Ag. Biết các phản ứng xảy ra hoàn toàn, lượng Zn dùng dư 2% so với lượng cần thiết. Khi xử lí 1 tấn quặng argentite ở trên theo quy trình này thì cần dùng bao nhiêu kg Zn? (Chỉ làm tròn số ở phép tính cuối cùng và làm tròn số đến hàng đơn vị).",
+      "answer": 232,
+      "explanation": "n(Ag₂S) trong 1 tấn quặng = 868/248 = 3,5 kmol → n(Na[Ag(CN)₂]) = 2 × 3,5 = 7 kmol → n(Zn) cần thiết = 7/2 = 3,5 kmol → m(Zn) = 3,5 × 65 = 227,5 kg. Dùng dư 2%: 227,5 × 1,02 ≈ 232 kg."
+    }
+  ]
+}
