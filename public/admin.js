@@ -273,6 +273,20 @@ function updateExportLink() {
 }
 $('filterExam').addEventListener('change', () => { updateExportLink(); loadSubs(); });
 
+$('deleteAllSubsBtn').addEventListener('click', async () => {
+  const id = $('filterExam').value;
+  const qs = id ? '?examId=' + encodeURIComponent(id) : '';
+  const list = await api('/api/admin/submissions' + qs);
+  if (!list.length) { alert('Chưa có bài nộp nào để xoá.'); return; }
+  const scope = id ? `của đề đang chọn ở bộ lọc (${id})` : 'của TẤT CẢ các đề';
+  if (!confirm(`Xoá toàn bộ ${list.length} bài nộp ${scope}?\nHành động này không khôi phục được.`)) return;
+  const r = await api('/api/admin/submissions' + qs, { method: 'DELETE' });
+  $('subDetail').innerHTML = '';
+  renderExams();
+  await loadSubs();
+  alert(`Đã xoá ${r.deleted} bài nộp.`);
+});
+
 async function loadSubs() {
   const id = $('filterExam').value;
   const list = await api('/api/admin/submissions' + (id ? '?examId=' + encodeURIComponent(id) : ''));
