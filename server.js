@@ -48,7 +48,20 @@ const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
 // dòng 2.5 cho dự án đã từng dùng, khoá/dự án mới gọi sẽ bị 404 NOT_FOUND.
 const GEMINI_FALLBACK_MODELS = ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-3.6-flash'];
 const GEMINI_API_BASE = (process.env.GEMINI_API_BASE || 'https://generativelanguage.googleapis.com').replace(/\/+$/, '');
-const AI_CONFIGURED = Boolean(GEMINI_API_KEY);
+// ---------- AI duyệt đề (GitHub Models — model GPT qua API tương thích OpenAI) ----------
+// Khi có AI_API_KEY (token GitHub có quyền Models) thì nút duyệt dùng GitHub
+// Models, mặc định openai/gpt-4.1: chất lượng soi đề hơn hẳn Gemini miễn phí
+// bản lite (anh Sinh chốt đổi 30/11/2026). Chưa có AI_API_KEY thì tự quay về
+// Gemini như trước; không có khoá nào thì tính năng ẩn hẳn. AI_API_BASE để
+// kiểm thử bằng máy chủ giả lập và để đổi nhà cung cấp tương thích OpenAI
+// khác (Groq, OpenRouter...) mà không sửa code.
+const AI_API_KEY = process.env.AI_API_KEY || '';
+const AI_API_BASE = (process.env.AI_API_BASE || 'https://models.github.ai/inference').replace(/\/+$/, '');
+const AI_MODEL = process.env.AI_MODEL || 'openai/gpt-4.1';
+const AI_FALLBACK_MODELS = ['openai/gpt-4.1', 'openai/gpt-4o', 'openai/gpt-4o-mini'];
+const AI_PROVIDER = AI_API_KEY ? 'github-models' : (GEMINI_API_KEY ? 'gemini' : null);
+const AI_ACTIVE_MODEL = AI_API_KEY ? AI_MODEL : GEMINI_MODEL;
+const AI_CONFIGURED = Boolean(AI_API_KEY || GEMINI_API_KEY);
 const ROOT = __dirname;
 const PUBLIC_DIR = path.join(ROOT, 'public');
 // Thư mục dữ liệu: mặc định là data/ trong thư mục dự án (Render/VPS/máy nhà — dữ liệu bền).
@@ -743,6 +756,65 @@ async function callGeminiReview(exam, part) {
   if (lastWasFormat && !lastStatus)
     throw aiHttpError(502, 'AI trả về định dạng không đọc được — hãy bấm duyệt lại.');
   throw aiHttpError(502, `AI đang bận hoặc lỗi (mã ${lastStatus || 'kết nối'}) — thử lại sau.`);
+}
+
+// Gọi API tương thích OpenAI (GitHub Models) duyệt MỘT phần của đề. Cùng
+// chính sách thử lại/chuyển model như callGeminiReview. Khác biệt theo gói
+// miễn phí của GitHub Models: mỗi request tối đa 8.000 token đầu vào (đề
+// gửi theo từng phần nên vừa) và 4.000 token đầu ra (max_tokens = 4000);
+// model GPT trả lời chậm hơn Gemini nên timeout nới lên 90 giây.
+async function callOpenAIReview(exam, part) {
+  const candidates = [...new Set([AI_MODEL, ...AI_FALLBACK_MODELS])];
+  let lastStatus = 0;
+  let lastWasFormat = false;
+  for (const model of candidates) {
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      let res = null;
+      try {
+        res = await fetch(`${AI_API_BASE}/chat/completions`, {
+          method: 'POST',
+          headers: { 'Authorization': `Bearer ${AI_API_KEY}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            model,
+            messages: [
+              { role: 'system', content: AI_REVIEW_SYSTEM_PROMPT },
+              { role: 'user', content: buildAiReviewPrompt(exam, part) },
+            ],
+            max_tokens: 4000,
+          }),
+          signal: AbortSignal.timeout(90000),
+        });
+      } catch { res = null; }
+      if (!res) break;
+      if (res.status === 404) { lastStatus = 404; break; }
+      if ([429, 500, 503].includes(res.status)) {
+        lastStatus = res.status;
+        if (attempt < 2) { await aiDelay(3000); continue; }
+        break;
+      }
+      if (!res.ok) throw aiHttpError(502, `AI đang bận hoặc lỗi (mã ${res.status}) — thử lại sau.`);
+      const data = await res.json().catch(() => null);
+      const text = data && Array.isArray(data.choices) && data.choices[0] && data.choices[0].message
+        ? String(data.choices[0].message.content || '') : '';
+      let parsed = null;
+      try { parsed = JSON.parse(stripJsonFences(text)); } catch { parsed = null; }
+      if (!parsed || !Array.isArray(parsed.findings)) {
+        lastWasFormat = true;
+        if (attempt < 2) { await aiDelay(2000); continue; }
+        break;
+      }
+      return { findings: sanitizeFindings(parsed.findings, part), model };
+    }
+  }
+  if (lastWasFormat && !lastStatus)
+    throw aiHttpError(502, 'AI trả về định dạng không đọc được — hãy bấm duyệt lại.');
+  throw aiHttpError(502, `AI đang bận hoặc lỗi (mã ${lastStatus || 'kết nối'}) — thử lại sau.`);
+}
+
+// Điểm vào duy nhất của tính năng duyệt: ưu tiên GitHub Models khi đã gắn
+// token, chưa có thì dùng Gemini như trước.
+async function callAiReview(exam, part) {
+  return AI_API_KEY ? callOpenAIReview(exam, part) : callGeminiReview(exam, part);
 }
 
 // ---------- Kiểm tra đề tải lên ----------
@@ -1832,20 +1904,20 @@ const handler = async (req, res) => {
 
       // ===== AI duyệt đề (Gemini) — chỉ hoạt động khi đã cấu hình khoá =====
       if (req.method === 'GET' && p === '/api/admin/ai-status')
-        return send(res, 200, { configured: AI_CONFIGURED, model: AI_CONFIGURED ? GEMINI_MODEL : null });
+        return send(res, 200, { configured: AI_CONFIGURED, provider: AI_PROVIDER, model: AI_CONFIGURED ? AI_ACTIVE_MODEL : null });
 
       // Duyệt MỘT phần của đề bằng AI (trang quản lý gọi 3 lượt cho 3 phần).
       // Quyền như các thao tác quản lý đề khác: chủ đề hoặc quản trị chính,
       // ngoài phạm vi thì trả 404 như không tồn tại.
       if (req.method === 'POST' && p === '/api/admin/ai-review') {
         const body = await readBody(req);
-        if (!AI_CONFIGURED) return send(res, 503, { error: 'Chưa cấu hình khóa AI (GEMINI_API_KEY) trên máy chủ.' });
+        if (!AI_CONFIGURED) return send(res, 503, { error: 'Chưa cấu hình khóa AI trên máy chủ.' });
         const part = Number(body.part);
         if (![1, 2, 3].includes(part)) return send(res, 400, { error: 'part phải là 1, 2 hoặc 3' });
         const exam = (await loadExams()).find((e) => e.id === body.examId);
         if (!exam || !canManage(exam)) return send(res, 404, { error: 'Không tìm thấy đề' });
         try {
-          const r = await callGeminiReview(exam, part);
+          const r = await callAiReview(exam, part);
           return send(res, 200, { findings: r.findings, model: r.model });
         } catch (e) {
           return send(res, e.aiStatus || 502, { error: e.message });
@@ -1861,7 +1933,7 @@ const handler = async (req, res) => {
         if (!exam || !canManage(exam)) return send(res, 404, { error: 'Không tìm thấy đề' });
         exam.aiReview = {
           at: new Date().toISOString(),
-          model: typeof body.model === 'string' && body.model ? body.model.slice(0, 60) : GEMINI_MODEL,
+          model: typeof body.model === 'string' && body.model ? body.model.slice(0, 60) : AI_ACTIVE_MODEL,
           findings: sanitizeFindings(body.findings), partial: !!body.partial,
           partErrors: sanitizePartErrors(body.partErrors),
         };
