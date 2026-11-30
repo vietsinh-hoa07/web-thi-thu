@@ -22,7 +22,7 @@ let awayNow = false;       // đang trong một "lượt rời" chưa quay lại
 let uiPromptOpen = false;  // đang mở hộp thoại của trình duyệt (confirm nộp bài) thì không tính vi phạm
 
 function onLeaveTab() {
-  if (!attemptActive || submitted || awayNow || uiPromptOpen) return;
+  if (previewMode || !attemptActive || submitted || awayNow || uiPromptOpen) return;
   awayNow = true;
   violations++;
   saveAttempt(); // ghi ngay số lần rời tab mới vào bản lưu dở (khôi phục không bị mất)
@@ -46,9 +46,9 @@ document.getElementById('warnOkBtn').addEventListener('click', () => {
 // Chặn nhẹ trong lúc làm bài: menu chuột phải, sao chép/cắt nội dung câu hỏi.
 // Dán (paste) và copy/cut CHỈ bị chặn ngoài ô nhập liệu — trong các ô gõ đáp án
 // (Phần III, họ tên, lớp) học sinh vẫn dán / sửa nội dung của mình bình thường.
-document.addEventListener('contextmenu', (e) => { if (attemptActive) e.preventDefault(); });
+document.addEventListener('contextmenu', (e) => { if (attemptActive && !previewMode) e.preventDefault(); });
 ['copy', 'cut', 'paste'].forEach((evt) => document.addEventListener(evt, (e) => {
-  if (!attemptActive) return;
+  if (!attemptActive || previewMode) return;
   const t = e.target;
   const inInput = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA');
   if (inInput) return; // trong ô nhập liệu thì để bình thường
@@ -298,9 +298,12 @@ fetch('/api/exams/' + encodeURIComponent(examId) + (wantPreview ? '?preview=1' :
       previewMode = true;
       const bar = document.createElement('div');
       bar.style.cssText = 'background:#fff3cd;color:#664d03;border:1px solid #ffecb5;padding:10px 14px;border-radius:8px;font-weight:600;text-align:center;margin:0 0 12px';
-      bar.textContent = '🔎 ĐANG XEM TRƯỚC — Giao diện như học sinh thấy. Đây không phải bài thi: đáp án thử và lần nộp thử ở chế độ này KHÔNG được lưu vào kết quả.';
+      bar.innerHTML = '<div>🔎 ĐANG XEM TRƯỚC — Giao diện như học sinh thấy. Đây không phải bài thi: đáp án thử và lần nộp thử ở chế độ này KHÔNG được lưu vào kết quả.</div>'
+        + '<div style="margin-top:8px"><button type="button" id="pvBackTop" class="btn secondary small">⬅ Quay lại trang quản lý</button></div>';
       const wrap = document.querySelector('.wrap');
       if (wrap) wrap.insertBefore(bar, wrap.firstChild);
+      const backTop = document.getElementById('pvBackTop');
+      if (backTop) backTop.addEventListener('click', () => window.pvBack());
       document.getElementById('name').value = 'Giáo viên xem trước';
       // Ô Lớp điền sẵn theo lớp của chính đề (vd "Lớp 12") để giáo viên
       // bấm "Bắt đầu làm bài" ngay mà không phải gõ gì; đề không ghi lớp
@@ -416,12 +419,19 @@ function startAttempt(saved) {
   if (attemptRestored) showRestoreNotice();
   const timer = document.getElementById('timer');
   timer.style.display = 'block';
-  tickCount = 0;
-  if (timerInt) clearInterval(timerInt);
-  timerInt = setInterval(tickTimer, 1000);
-  // Vẽ giờ ngay nhịp đầu (không chờ 1 giây). Nếu khôi phục một lượt đã quá
-  // giờ, nhịp này tự nộp bài luôn và tickTimer cũng tự dừng interval ở trên.
-  tickTimer();
+  if (previewMode) {
+    // Xem trước để rà soát/sửa đề: đồng hồ chỉ hiện thời lượng của đề,
+    // không đếm ngược và không tự nộp — giáo viên ở lại bao lâu cũng được.
+    timer.textContent = fmt(exam.durationMinutes * 60);
+    decoratePreview();
+  } else {
+    tickCount = 0;
+    if (timerInt) clearInterval(timerInt);
+    timerInt = setInterval(tickTimer, 1000);
+    // Vẽ giờ ngay nhịp đầu (không chờ 1 giây). Nếu khôi phục một lượt đã quá
+    // giờ, nhịp này tự nộp bài luôn và tickTimer cũng tự dừng interval ở trên.
+    tickTimer();
+  }
   saveAttempt();
 }
 
@@ -627,3 +637,195 @@ function renderReview(data) {
   box.style.display = 'block';
   box.scrollIntoView({ behavior: 'smooth' });
 }
+
+// ==== XEM TRƯỚC + SỬA TRỰC TIẾP (kiểu Azota — anh Sinh chốt bản A 30/11/2026) ====
+// Ở chế độ xem trước, giáo viên sửa được ngay tại trang thi: nội dung câu
+// hỏi, phương án/ý, đáp án đúng và lời giải của từng câu. "Áp dụng vào bản
+// sửa" chỉ đổi dữ liệu ở máy; bấm "💾 Lưu thay đổi" mới ghi lên hệ thống
+// (endpoint /api/admin/exams/<id>/content — server kiểm tra quyền chủ đề/
+// quản trị, giữ nguyên hình và số câu). Nút "Nộp bài" được ẩn ở chế độ
+// này, thay bằng thanh Lưu thay đổi / Quay lại trang quản lý.
+let editData = null;   // toàn bộ nội dung đề kèm đáp án (chỉ có ở xem trước)
+let editDirty = false; // đã áp dụng sửa ở máy nhưng chưa lưu lên hệ thống
+
+const pvIsTrue = (v) => v === true || v === 'Đ' || v === 'true' || v === 'Đúng';
+
+async function ensureEditData() {
+  if (editData) return true;
+  try {
+    const r = await fetch('/api/admin/exams/' + encodeURIComponent(examId) + '/content');
+    if (!r.ok) return false;
+    editData = await r.json();
+    return true;
+  } catch { return false; }
+}
+
+// Dựng "bản công khai" (không đáp án) từ dữ liệu sửa để vẽ lại phần câu
+// hỏi bằng đúng đường vẽ của học sinh. Xem trước không bao giờ đảo đề nên
+// thứ tự hiển thị trùng thứ tự gốc.
+function publicShapeFromEdit(ed) {
+  const keep = (q) => ({ question: q.question, image: q.image || null, images: q.images || null });
+  return {
+    part1: ed.part1.map((q) => ({ ...keep(q), options: q.options })),
+    part2: ed.part2.map((q) => ({ ...keep(q), items: q.items.map((it) => ({ text: it.text })) })),
+    part3: ed.part3.map((q) => ({ ...keep(q) })),
+  };
+}
+
+function refreshPreviewView() {
+  if (!editData) return;
+  disp = buildDisplay(publicShapeFromEdit(editData), false);
+  renderQuestions();
+  decoratePreview();
+}
+
+function setEditMsg(text, isErr) {
+  const m = document.getElementById('editMsg');
+  if (!m) return;
+  m.textContent = text;
+  m.className = isErr ? 'err' : 'muted';
+}
+
+// Trang trí chế độ xem trước sau mỗi lần vẽ câu hỏi: ẩn nút Nộp bài, gắn
+// thanh hành động (Lưu thay đổi / Quay lại) và nút Sửa cho từng câu.
+function decoratePreview() {
+  if (!previewMode) return;
+  const submitBtn = document.getElementById('submitBtn');
+  if (submitBtn) submitBtn.style.display = 'none';
+  if (!document.getElementById('editBar')) {
+    const bar = document.createElement('div');
+    bar.id = 'editBar';
+    bar.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:center;margin:14px 0';
+    bar.innerHTML = '<button type="button" class="btn" id="pvSaveBtn">💾 Lưu thay đổi</button>'
+      + '<button type="button" class="btn secondary" id="pvBackBtn">⬅ Quay lại trang quản lý</button>'
+      + '<span class="muted" id="editMsg"></span>';
+    submitBtn.parentNode.insertBefore(bar, submitBtn.nextSibling);
+    document.getElementById('pvSaveBtn').addEventListener('click', () => window.pvSave());
+    document.getElementById('pvBackBtn').addEventListener('click', () => window.pvBack());
+    // Enter trong ô nhập của form sửa không được nộp cả form thi
+    document.getElementById('examForm').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && e.target.tagName === 'INPUT' && e.target.closest('.pv-editor')) e.preventDefault();
+    });
+  }
+  [['part1', 1], ['part2', 2], ['part3', 3]].forEach(([cid, part]) => {
+    const cont = document.getElementById(cid);
+    if (!cont) return;
+    Array.from(cont.children).forEach((block, idx) => {
+      if (block.querySelector('.pv-edit-btn')) return;
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'btn secondary small pv-edit-btn';
+      b.style.marginTop = '8px';
+      b.textContent = '✏️ Sửa câu này';
+      b.addEventListener('click', () => window.pvEdit(part, idx));
+      block.appendChild(b);
+    });
+  });
+}
+
+const pvImgNote = (q) => (q.image || (Array.isArray(q.images) && q.images.length))
+  ? '<p class="muted">Câu này có hình minh họa — hình được giữ nguyên, không sửa tại đây.</p>' : '';
+
+function pvEditorHtml(part, idx) {
+  const q = editData['part' + part][idx];
+  const head = `<label>Nội dung câu hỏi</label><textarea id="edq" rows="3" style="width:100%">${esc(q.question)}</textarea>`;
+  const expl = `<label>Lời giải / hướng dẫn giải</label><textarea id="edexp" rows="2" style="width:100%">${esc(q.explanation || '')}</textarea>`;
+  const tail = `${pvImgNote(q)}<p class="err" id="ederr"></p>`
+    + `<button type="button" class="btn small" onclick="pvApply(${part}, ${idx})">✔ Áp dụng vào bản sửa</button> `
+    + `<button type="button" class="btn secondary small" onclick="pvClose()">Đóng (huỷ sửa câu này)</button>`;
+  if (part === 1) {
+    const opts = Object.keys(q.options).map((k) => `
+      <div style="display:flex;gap:8px;align-items:center;margin:4px 0">
+        <input type="radio" name="edans" value="${k}" ${q.answer === k ? 'checked' : ''} title="Đáp án đúng">
+        <b>${k}.</b>
+        <input type="text" id="edopt_${k}" value="${esc(q.options[k])}" style="flex:1">
+      </div>`).join('');
+    return `<div class="pv-editor">${head}<p class="muted" style="margin:6px 0 2px">Các phương án — chọn nút tròn ở phương án đúng:</p>${opts}${expl}${tail}</div>`;
+  }
+  if (part === 2) {
+    const items = q.items.map((it, j) => `
+      <div style="display:flex;gap:8px;align-items:center;margin:4px 0">
+        <b>${esc(it.label || String.fromCharCode(97 + j))})</b>
+        <input type="text" id="edit_${j}" value="${esc(it.text)}" style="flex:1">
+        <select id="eda_${j}">
+          <option value="Đ" ${pvIsTrue(it.answer) ? 'selected' : ''}>Đúng</option>
+          <option value="S" ${pvIsTrue(it.answer) ? '' : 'selected'}>Sai</option>
+        </select>
+      </div>`).join('');
+    return `<div class="pv-editor">${head}<p class="muted" style="margin:6px 0 2px">Các ý — chọn Đúng/Sai đúng với đáp án:</p>${items}${expl}${tail}</div>`;
+  }
+  return `<div class="pv-editor">${head}<label>Đáp án đúng (số)</label><input type="text" id="edans" value="${esc(q.answer)}" style="max-width:200px">${expl}${tail}</div>`;
+}
+
+window.pvEdit = async (part, idx) => {
+  if (!(await ensureEditData())) { setEditMsg('Không tải được dữ liệu để sửa — anh/chị tải lại trang xem trước rồi thử lại.', true); return; }
+  const cont = document.getElementById('part' + part);
+  const block = cont && cont.children[idx];
+  if (!block) return;
+  block.innerHTML = pvEditorHtml(part, idx);
+  block.scrollIntoView({ block: 'center', behavior: 'smooth' });
+};
+
+window.pvClose = () => { refreshPreviewView(); };
+
+window.pvApply = (part, idx) => {
+  const q = editData['part' + part][idx];
+  const err = (m) => { document.getElementById('ederr').textContent = m; };
+  const question = document.getElementById('edq').value.trim();
+  if (!question) return err('Nội dung câu hỏi không được để trống.');
+  const explanation = document.getElementById('edexp').value;
+  if (part === 1) {
+    const options = {};
+    for (const k of Object.keys(q.options)) {
+      const t = document.getElementById('edopt_' + k).value.trim();
+      if (!t) return err('Phương án ' + k + ' đang bị trống.');
+      options[k] = t;
+    }
+    const sel = document.querySelector('input[name="edans"]:checked');
+    if (!sel) return err('Chưa chọn phương án đúng.');
+    q.question = question; q.options = options; q.answer = sel.value;
+  } else if (part === 2) {
+    const items = q.items.map((it, j) => {
+      const t = document.getElementById('edit_' + j).value.trim();
+      return { ...it, text: t, answer: document.getElementById('eda_' + j).value };
+    });
+    if (items.some((it) => !it.text)) return err('Có ý đang bị trống nội dung.');
+    q.question = question; q.items = items;
+  } else {
+    const raw = document.getElementById('edans').value.trim().replace(',', '.');
+    const n = parseFloat(raw);
+    if (!Number.isFinite(n)) return err('Đáp án Phần III phải là một số.');
+    q.question = question; q.answer = n;
+  }
+  if (explanation.trim()) q.explanation = explanation; else delete q.explanation;
+  editDirty = true;
+  refreshPreviewView();
+  setEditMsg('Đã áp dụng vào bản sửa ở câu vừa sửa — nhớ bấm "💾 Lưu thay đổi" để lưu lên hệ thống.');
+};
+
+window.pvSave = async () => {
+  if (!editData) return;
+  const btn = document.getElementById('pvSaveBtn');
+  if (btn) btn.disabled = true;
+  setEditMsg('Đang lưu…');
+  try {
+    const r = await fetch('/api/admin/exams/' + encodeURIComponent(examId) + '/content', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ part1: editData.part1, part2: editData.part2, part3: editData.part3 }),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || 'Lưu thất bại');
+    editDirty = false;
+    setEditMsg('Đã lưu thay đổi ✓ — đề trên hệ thống đã cập nhật, áp dụng cho các lượt thi từ bây giờ. Bài học sinh đã nộp trước đó giữ nguyên điểm.');
+  } catch (e) {
+    setEditMsg('Lỗi: ' + e.message, true);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+};
+
+window.pvBack = () => {
+  if (editDirty && !confirm('Còn thay đổi chưa lưu lên hệ thống. Quay lại trang quản lý và bỏ các thay đổi này?')) return;
+  window.close();
+  setTimeout(() => { location.href = '/admin'; }, 350);
+};
