@@ -654,6 +654,34 @@ function mapScriptChars(text, table) {
   for (const ch of text) out += table[ch] || ch;
   return out;
 }
+// Ký hiệu chèn bằng Insert → Symbol với font "Symbol" cổ điển KHÔNG nằm
+// trong <w:t> mà là phần tử <w:sym w:font="Symbol" w:char="F061"/> — mã
+// char dạng hex, thường ở vùng F0xx (trừ 0xF000 được byte gốc). Bảng ánh xạ
+// byte gốc -> ký tự Unicode cho font Symbol (chữ Hy Lạp + ký hiệu toán);
+// mã nào ngoài bảng thì quay về ký tự ASCII in được nếu có, không thì bỏ
+// qua — không bao giờ làm hỏng cả file vì một <w:sym>.
+const SYMBOL_FONT_MAP = {
+  0x61: 'α', 0x62: 'β', 0x63: 'χ', 0x64: 'δ', 0x65: 'ε', 0x66: 'φ', 0x67: 'γ',
+  0x68: 'η', 0x69: 'ι', 0x6A: 'ϕ', 0x6B: 'κ', 0x6C: 'λ', 0x6D: 'μ', 0x6E: 'ν',
+  0x6F: 'ο', 0x70: 'π', 0x71: 'θ', 0x72: 'ρ', 0x73: 'σ', 0x74: 'τ', 0x75: 'υ',
+  0x76: 'ϖ', 0x77: 'ω', 0x78: 'ξ', 0x79: 'ψ', 0x7A: 'ζ',
+  0x41: 'Α', 0x42: 'Β', 0x43: 'Χ', 0x44: 'Δ', 0x45: 'Ε', 0x46: 'Φ', 0x47: 'Γ',
+  0x48: 'Η', 0x49: 'Ι', 0x4B: 'Κ', 0x4C: 'Λ', 0x4D: 'Μ', 0x4E: 'Ν', 0x4F: 'Ο',
+  0x50: 'Π', 0x51: 'Θ', 0x52: 'Ρ', 0x53: 'Σ', 0x54: 'Τ', 0x55: 'Υ', 0x57: 'Ω',
+  0x58: 'Ξ', 0x59: 'Ψ', 0x5A: 'Ζ',
+  0xA5: '∞', 0xB1: '±', 0xB3: '≥', 0xA3: '≤', 0xB9: '≠', 0xBB: '≈', 0xB0: '°',
+  0xAE: '→', 0xAB: '↔', 0xAD: '↑', 0xAF: '↓', 0xB6: '∂', 0xD6: '√', 0xF2: '∫',
+  0xE5: '∑', 0xD5: '∏', 0xCE: '∈', 0xCF: '∉', 0xC7: '∩', 0xC8: '∪', 0xCC: '⊂',
+  0xC9: '⊃', 0xD0: '∠', 0xA2: '′', 0xA7: '§', 0xD7: '×', 0xF7: '÷',
+};
+function symChar(font, charHex) {
+  const cp = parseInt(charHex, 16);
+  if (Number.isNaN(cp)) return '';
+  const base = cp >= 0xF000 ? cp - 0xF000 : cp;
+  if (font === 'Symbol' && SYMBOL_FONT_MAP[base]) return SYMBOL_FONT_MAP[base];
+  if (base >= 0x21 && base <= 0x7E) return String.fromCharCode(base);
+  return '';
+}
 // Bộ phân tích XML tối giản cho riêng mảnh công thức OMML (cấu trúc đều đặn
 // nên không cần bộ phân tích XML đầy đủ): dựng cây {tag, attrs, children},
 // nút chữ là {text}.
@@ -725,7 +753,22 @@ function ommlText(node) {
       const sub = part('sub'); const sup = part('sup');
       return chr + (sub ? mapScriptChars(sub, SUB_CHARS) : '') + (sup ? mapScriptChars(sup, SUP_CHARS) : '') + part('e');
     }
-    case 'limUpp': // chữ nằm TRÊN thân — trường hợp mũi tên phản ứng có xúc tác/t°
+    case 'limUpp': { // chữ nằm TRÊN thân — mũi tên phản ứng (xúc tác/t°) hoặc số oxi hoá trên ký hiệu nguyên tố
+      const base = part('e'); const lim = part('lim');
+      if (/[→⟶⇌↔←]/.test(base)) {
+        if (base === '→' || base === '⟶') return `—${lim}→`;
+        return `${base}(${lim})`;
+      }
+      // Số oxi hoá ghi trên đầu ký hiệu nguyên tố (vd "+5" trên N, "−2"
+      // trên O): thân là ký hiệu ngắn (1–3 chữ cái) và phần trên là số có
+      // tối đa 2 chữ số kèm dấu -> hiện thành chỉ số trên ngay sau ký hiệu
+      // (N⁺⁵) cho sát cách ghi chuẩn, thay vì "N (+5)".
+      const lt = lim.trim(); const bt = base.trim();
+      if (/^[+\-−]?\d{1,2}$/.test(lt) && /^[A-Za-z]{1,3}$/.test(bt)) {
+        return bt + mapScriptChars(lt, SUP_CHARS);
+      }
+      return `${base} (${lim})`;
+    }
     case 'limLow': { // chữ nằm DƯỚI thân — cũng hay gặp ở mũi tên phản ứng
       const base = part('e'); const lim = part('lim');
       if (/[→⟶⇌↔←]/.test(base)) {
@@ -798,9 +841,17 @@ function docxParagraphs(xml) {
         const um = rPr.match(/<w:u(?:\s[^>]*)?\/?>/);
         const underline = Boolean(um) && !/w:val="none"/.test(um[0]);
         let text = '';
-        const tRe = /<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>/g;
+        // Quét <w:t> và <w:sym> theo đúng thứ tự xuất hiện trong run: ký
+        // hiệu font Symbol (<w:sym>) được đổi thành ký tự Unicode tương
+        // ứng thay vì bị bỏ mất lặng lẽ như trước.
+        const segRe = /<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>|<w:sym\b[^>]*>/g;
         let tm;
-        while ((tm = tRe.exec(rxml))) text += xmlUnescape(tm[1]);
+        while ((tm = segRe.exec(rxml))) {
+          if (tm[1] !== undefined) { text += xmlUnescape(tm[1]); continue; }
+          const fontM = tm[0].match(/w:font="([^"]*)"/);
+          const charM = tm[0].match(/w:char="([^"]*)"/);
+          if (charM) text += symChar(fontM ? fontM[1] : '', charM[1]);
+        }
         // Run được định dạng chỉ số dưới/trên (vertAlign): đổi chữ trong run
         // sang ký tự chỉ số Unicode để lên web không bị "phẳng" (H2SO4).
         const va = rPr.match(/<w:vertAlign[^>]*w:val="(subscript|superscript)"/);
