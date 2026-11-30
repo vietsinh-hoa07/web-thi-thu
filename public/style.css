@@ -35,6 +35,13 @@ label { font-weight: 600; }
 .q .qtext { font-weight: 600; margin-bottom: 8px; white-space: pre-wrap; }
 .qimg { display: block; max-width: 100%; height: auto; max-height: 480px; margin: 8px auto; border-radius: 8px; }
 .opt { display: block; padding: 8px 10px; border: 1px solid #e2e8f0; border-radius: 8px; margin: 6px 0; cursor: pointer; }
+/* Dấu đáp án đúng — CHỈ dùng trong chế độ xem trước của giáo viên */
+.opt.correct-answer { background: #dcfce7; border-color: #16a34a; }
+.ans-check { color: #15803d; font-weight: 700; }
+.ans-badge { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 999px; font-size: .8rem; font-weight: 700; vertical-align: middle; }
+.ans-badge.ok { background: #dcfce7; color: #15803d; }
+.ans-badge.no { background: #fee2e2; color: #b91c1c; }
+.ans-line { margin-top: 8px; padding: 8px 10px; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; color: #14532d; }
 .opt:hover { background: #f0fdf4; }
 .item-row { display: flex; gap: 8px; align-items: flex-start; padding: 8px 0; border-bottom: 1px dashed #e2e8f0; }
 .item-row .txt { flex: 1; }

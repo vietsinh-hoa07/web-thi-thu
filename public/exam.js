@@ -298,7 +298,7 @@ fetch('/api/exams/' + encodeURIComponent(examId) + (wantPreview ? '?preview=1' :
       previewMode = true;
       const bar = document.createElement('div');
       bar.style.cssText = 'background:#fff3cd;color:#664d03;border:1px solid #ffecb5;padding:10px 14px;border-radius:8px;font-weight:600;text-align:center;margin:0 0 12px';
-      bar.innerHTML = '<div>🔎 ĐANG XEM TRƯỚC — Giao diện như học sinh thấy. Đây không phải bài thi: đáp án thử và lần nộp thử ở chế độ này KHÔNG được lưu vào kết quả.</div>'
+      bar.innerHTML = '<div>🔎 ĐANG XEM TRƯỚC — Giao diện như học sinh thấy. Đây không phải bài thi: đáp án thử và lần nộp thử ở chế độ này KHÔNG được lưu vào kết quả. Đáp án đúng được tô xanh lá kèm dấu ✓ để thầy/cô tự kiểm tra — học sinh không thấy phần này.</div>'
         + '<div style="margin-top:8px"><button type="button" id="pvBackTop" class="btn secondary small">⬅ Quay lại trang quản lý</button></div>';
       const wrap = document.querySelector('.wrap');
       if (wrap) wrap.insertBefore(bar, wrap.firstChild);
@@ -336,6 +336,13 @@ fetch('/api/exams/' + encodeURIComponent(examId) + (wantPreview ? '?preview=1' :
       // (anh Sinh yêu cầu 30/11/2026). Nộp thử vẫn không lưu bài nộp và
       // tự lưu nháp vẫn tắt ở chế độ này như trước.
       startAttempt(null);
+      // Nạp đáp án gốc của đề (endpoint chỉ dành cho phiên quản lý của
+      // chủ đề/quản trị) để hiện đáp án đúng ngay trên đề cho giáo viên
+      // tự mắt kiểm tra (anh Sinh yêu cầu 30/11/2026 vì AI duyệt còn hay
+      // báo sai). Học sinh không bao giờ nhận được dữ liệu này: chế độ
+      // xem trước tự nó đã cần phiên quản lý, và hàm hiện đáp án chỉ
+      // chạy khi previewMode bật.
+      ensureEditData().then((ok) => { if (ok) decorateAnswers(); });
     }
   })
   .catch((e) => {
@@ -686,6 +693,61 @@ function setEditMsg(text, isErr) {
   m.className = isErr ? 'err' : 'muted';
 }
 
+// Hiện đáp án đúng ngay trên đề ở chế độ xem trước để giáo viên tự mắt
+// kiểm tra (anh Sinh yêu cầu 30/11/2026): Phần I tô xanh lá phương án
+// đúng kèm dấu ✓, Phần II gắn nhãn "Đáp án: Đúng/Sai" cạnh từng ý,
+// Phần III hiện dòng đáp án số dưới câu. Nguồn đáp án là editData (chỉ
+// lấy được bằng phiên quản lý của chủ đề/quản trị qua endpoint riêng);
+// hàm này chỉ chạy khi previewMode bật nên học sinh không bao giờ thấy.
+// Xem trước không đảo đề nên vị trí hiển thị trùng vị trí gốc. Hàm tự
+// xoá dấu cũ trước khi gắn lại nên gọi nhiều lần không bị trùng.
+function decorateAnswers() {
+  if (!previewMode || !editData) return;
+  document.querySelectorAll('.ans-badge, .ans-line, .ans-check').forEach((el) => el.remove());
+  document.querySelectorAll('.opt.correct-answer').forEach((el) => el.classList.remove('correct-answer'));
+  const p1 = document.querySelectorAll('#part1 .q');
+  editData.part1.forEach((q, i) => {
+    const box = p1[i];
+    if (!box) return;
+    box.querySelectorAll('label.opt').forEach((lab) => {
+      const inp = lab.querySelector('input');
+      if (inp && inp.value === q.answer) {
+        lab.classList.add('correct-answer');
+        const s = document.createElement('span');
+        s.className = 'ans-check';
+        s.textContent = ' ✓ Đáp án đúng';
+        lab.appendChild(s);
+      }
+    });
+  });
+  const p2 = document.querySelectorAll('#part2 .q');
+  editData.part2.forEach((q, i) => {
+    const box = p2[i];
+    if (!box) return;
+    const rows = box.querySelectorAll('.item-row');
+    q.items.forEach((it, j) => {
+      const row = rows[j];
+      if (!row) return;
+      const txt = row.querySelector('.txt');
+      if (!txt) return;
+      const b = document.createElement('span');
+      const isD = it.answer === 'Đ';
+      b.className = 'ans-badge ' + (isD ? 'ok' : 'no');
+      b.textContent = isD ? 'Đáp án: Đúng' : 'Đáp án: Sai';
+      txt.appendChild(b);
+    });
+  });
+  const p3 = document.querySelectorAll('#part3 .q');
+  editData.part3.forEach((q, i) => {
+    const box = p3[i];
+    if (!box) return;
+    const d = document.createElement('div');
+    d.className = 'ans-line';
+    d.innerHTML = 'Đáp án đúng: <b>' + esc(String(q.answer).replace('.', ',')) + '</b>';
+    box.appendChild(d);
+  });
+}
+
 // Trang trí chế độ xem trước sau mỗi lần vẽ câu hỏi: ẩn nút Nộp bài, gắn
 // thanh hành động (Lưu thay đổi / Quay lại) và nút Sửa cho từng câu.
 function decoratePreview() {
@@ -721,6 +783,10 @@ function decoratePreview() {
       block.appendChild(b);
     });
   });
+  // Đáp án đúng hiện kèm trên đề (nếu đã nạp được dữ liệu gốc): sau khi
+  // giáo viên sửa đáp án trong trình sửa và áp dụng, phần vẽ lại cũng đi
+  // qua hàm này nên dấu đáp án tự cập nhật theo đáp án mới.
+  if (editData) decorateAnswers();
 }
 
 const pvImgNote = (q) => (q.image || (Array.isArray(q.images) && q.images.length))
