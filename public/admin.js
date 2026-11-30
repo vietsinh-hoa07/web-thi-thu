@@ -23,11 +23,15 @@ $('logoutBtn').addEventListener('click', async () => {
 });
 
 let meCache = null;
+// Trạng thái tính năng duyệt đề bằng AI (chỉ hiện giao diện khi máy chủ đã
+// cấu hình khoá Gemini; chưa cấu hình thì trang quản lý giữ nguyên như cũ)
+let aiStatus = { configured: false, model: null };
 
 async function showPanel() {
   try {
     meCache = await api('/api/admin/me');
     examsCache = await api('/api/admin/exams');
+    aiStatus = await api('/api/admin/ai-status').catch(() => ({ configured: false, model: null }));
   } catch { return; } // chưa đăng nhập thì giữ nguyên form
   $('loginBox').style.display = 'none';
   $('panel').style.display = 'block';
@@ -186,11 +190,108 @@ window.saveAnswerSettings = async (id) => {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ showAnswers: mode, answersReleaseAt: at }),
     });
-    examsCache = examsCache.map((x) => (x.id === id ? res.exam : x));
+    examsCache = examsCache.map((x) => (x.id === id ? { ...x, ...res.exam } : x));
     renderExams();
     $('ansMsg_' + id).textContent = 'Đã lưu cài đặt đáp án ✔';
   } catch (e) { msg.textContent = 'Lỗi: ' + e.message; }
 };
+
+// ----- Duyệt đề bằng AI (Gemini): AI tự giải lại đề và báo nghi vấn -----
+// Báo cáo đầy đủ được cache trong bộ nhớ phiên làm việc; khi mở báo cáo của
+// một đề đã duyệt từ trước thì lấy bản đã lưu trên máy chủ.
+const aiReportsCache = {};
+const AI_PART_NAMES = { 1: 'Phần I', 2: 'Phần II', 3: 'Phần III' };
+
+function aiSummaryLine(e) {
+  const r = e.aiReview;
+  if (!r) return '';
+  let s;
+  if (r.errors + r.warnings === 0) s = 'Đã duyệt AI: ✓ không phát hiện nghi vấn';
+  else s = `Đã duyệt AI: ⛔ ${r.errors} lỗi nghi · ⚠️ ${r.warnings} lưu ý`;
+  if (r.partial) s += ' (duyệt dở — thiếu 1 phần)';
+  return `<br><span class="muted">${s}</span>`;
+}
+
+function renderAiReportHtml(report, examId) {
+  const findings = (report && report.findings) || [];
+  const partErrors = (report && report.partErrors) || {};
+  let html = '';
+  if (report && report.at) html += `<p class="muted" style="margin:4px 0">Duyệt lúc ${new Date(report.at).toLocaleString('vi-VN')}${report.model ? ' • Model: ' + esc(report.model) : ''}</p>`;
+  if (!findings.length && !Object.keys(partErrors).length)
+    html += '<p style="margin:4px 0">✓ AI không phát hiện nghi vấn nào trong đề này.</p>';
+  for (const part of [1, 2, 3]) {
+    const items = findings.filter((f) => f.part === part);
+    if (partErrors[part]) html += `<p style="margin:4px 0">⚠️ <b>${AI_PART_NAMES[part]}</b>: duyệt thất bại — ${esc(partErrors[part])}</p>`;
+    if (!items.length) continue;
+    html += `<p style="margin:6px 0 2px"><b>${AI_PART_NAMES[part]}</b></p>` + items.map((f) =>
+      `<p style="margin:2px 0 2px 14px">${f.level === 'error' ? '⛔' : '⚠️'} Câu ${f.num} — ${esc(f.issue)}${f.detail ? ': ' + esc(f.detail) : ''}</p>`).join('');
+  }
+  html += '<p class="muted" style="margin:6px 0 2px">Báo cáo của AI chỉ là gợi ý tham khảo — thầy/cô là người quyết định cuối cùng.</p>';
+  if (examId) html += `<p style="margin:4px 0 2px"><button class="btn secondary small" onclick="runAiReview('${examId}')">Duyệt lại</button></p>`;
+  return html;
+}
+
+window.toggleAiReport = async (id) => {
+  const box = $('aiReport_' + id);
+  if (!box) return;
+  if (box.style.display !== 'none') { box.style.display = 'none'; return; }
+  if (!aiReportsCache[id]) {
+    box.innerHTML = '<p class="muted">Đang tải báo cáo…</p>';
+    box.style.display = 'block';
+    try {
+      const r = await api('/api/admin/exams/' + id + '/ai-review');
+      aiReportsCache[id] = r.aiReview || { findings: [] };
+    } catch (e) { box.innerHTML = '<p class="err">Không tải được báo cáo: ' + esc(e.message) + '</p>'; return; }
+  }
+  box.innerHTML = renderAiReportHtml(aiReportsCache[id], id);
+  box.style.display = 'block';
+};
+
+window.runAiReview = async (id) => {
+  const btn = $('aiBtn_' + id);
+  const prog = $('aiProg_' + id);
+  if (btn) btn.disabled = true;
+  const all = [];
+  const partErrors = {};
+  let partial = false;
+  for (const part of [1, 2, 3]) {
+    if (prog) prog.textContent = `Đang duyệt ${AI_PART_NAMES[part]}…`;
+    try {
+      const r = await api('/api/admin/ai-review', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ examId: id, part }),
+      });
+      all.push(...(r.findings || []));
+    } catch (e) { partial = true; partErrors[part] = e.message; }
+  }
+  try {
+    await api('/api/admin/ai-review-save', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ examId: id, findings: all, partial }),
+    });
+  } catch (e) {
+    if (prog) prog.textContent = 'Không lưu được báo cáo: ' + e.message;
+    if (btn) btn.disabled = false;
+    return;
+  }
+  aiReportsCache[id] = { at: new Date().toISOString(), model: aiStatus.model, findings: all, partial, partErrors };
+  try { examsCache = await api('/api/admin/exams'); } catch { /* giữ cache cũ nếu tải lại lỗi */ }
+  renderExams();
+  // Tự mở báo cáo vừa duyệt để giáo viên xem ngay
+  const box = $('aiReport_' + id);
+  if (box) { box.innerHTML = renderAiReportHtml(aiReportsCache[id], id); box.style.display = 'block'; }
+};
+
+function aiBlock(e) {
+  if (!aiStatus.configured) return '';
+  return `
+      <div class="flex" style="margin-top:6px;align-items:center">
+        <button class="btn secondary small" id="aiBtn_${e.id}" onclick="runAiReview('${e.id}')">🤖 Duyệt bằng AI</button>
+        ${e.aiReview ? `<button class="btn secondary small" onclick="toggleAiReport('${e.id}')">Xem báo cáo</button>` : ''}
+        <span class="muted" id="aiProg_${e.id}"></span>
+      </div>
+      <div id="aiReport_${e.id}" style="display:none;border:1px solid #bbf7d0;background:#f0fdf4;border-radius:8px;padding:8px 12px;margin-top:6px"></div>`;
+}
 
 function renderExams() {
   const link = (e) => `${location.origin}/thi/${e.id}`;
@@ -200,7 +301,7 @@ function renderExams() {
       <span class="muted">${esc(e.subject || '')} • ${esc(e.grade || '')} • Mã: ${esc(e.code || '')} • ${e.durationMinutes} phút • ${e.submissionCount} bài nộp</span><br>
       <span class="muted">Link thi: <a href="/thi/${e.id}" target="_blank">${link(e)}</a></span><br>
       <span class="muted">Xem đáp án của học sinh: <b>${esc(ansModeLabel(e))}</b></span><br>
-      <span class="muted">Đảo đề: <b>${e.shuffle ? 'Đang bật' : 'Đang tắt'}</b></span>
+      <span class="muted">Đảo đề: <b>${e.shuffle ? 'Đang bật' : 'Đang tắt'}</b></span>${aiStatus.configured ? aiSummaryLine(e) : ''}
       <div class="flex" style="margin-top:6px">
         <button class="btn secondary small" onclick="copyLink('${e.id}')">Copy link</button>
         <button class="btn secondary small" onclick="toggleExam('${e.id}', ${!e.active})">${e.active ? 'Tắt đề' : 'Bật đề'}</button>
@@ -223,7 +324,7 @@ function renderExams() {
         </select>
         <button class="btn secondary small" onclick="saveShuffleSettings('${e.id}')">Lưu cài đặt đảo đề</button>
         <span class="muted" id="shuffleMsg_${e.id}"></span>
-      </div>
+      </div>${aiBlock(e)}
     </div>`).join('') : '<p>Chưa có đề nào.</p>';
   renderShareList();
 }
@@ -287,7 +388,8 @@ $('uploadBtn').addEventListener('click', async () => {
       res = await api('/api/admin/exams', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(exam) });
     }
     msg.className = 'ok';
-    msg.innerHTML = `Đã thêm đề thành công! Link thi để gửi học sinh: <b>${location.origin}${res.link}</b> (bấm “Copy link” ở tab “Cài đặt đề”).`;
+    msg.innerHTML = `Đã thêm đề thành công! Link thi để gửi học sinh: <b>${location.origin}${res.link}</b> (bấm “Copy link” ở tab “Cài đặt đề”).` +
+      (res.aiHint ? ' Đề đang ở trạng thái tắt — hãy bấm “Duyệt bằng AI” ở tab Cài đặt đề, xem báo cáo rồi Bật đề khi sẵn sàng.' : '');
     $('upTitle').value = '';
     $('upSubject').value = '';
     $('upDuration').value = '';
