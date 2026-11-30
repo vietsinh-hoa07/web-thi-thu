@@ -251,10 +251,22 @@ $('uploadBtn').addEventListener('click', async () => {
   const f = $('examFile').files[0];
   const msg = $('uploadMsg');
   if (!f) { msg.className = 'err'; msg.textContent = 'Thầy/cô hãy chọn file .json hoặc .docx trước.'; return; }
+  // Tên đề, môn và thời gian do giáo viên nhập ở form phía trên (không lấy
+  // từ file đề): bắt buộc nhập đủ trước khi tải lên, và ghi đè các thông tin
+  // tương ứng đọc được từ file.
+  const title = $('upTitle').value.trim();
+  const subject = $('upSubject').value.trim();
+  const durationMinutes = Number($('upDuration').value);
+  if (!title || !subject || !Number.isFinite(durationMinutes) || durationMinutes <= 0) {
+    msg.className = 'err';
+    msg.textContent = 'Thầy/cô hãy nhập đủ Tên đề, Môn và Thời gian (phút) trước khi tải lên.';
+    return;
+  }
   try {
     let res;
     if (/\.docx$/i.test(f.name)) {
-      // File Word theo mẫu: gửi nội dung file dạng base64, server tự phân tích
+      // File Word theo mẫu: gửi nội dung file dạng base64 kèm thông tin đã
+      // nhập ở form, server tự phân tích và áp thông tin form cho đề
       const dataUrl = await new Promise((resolve, reject) => {
         const rd = new FileReader();
         rd.onload = () => resolve(rd.result);
@@ -265,14 +277,20 @@ $('uploadBtn').addEventListener('click', async () => {
       if (!base64) throw new Error('Không đọc được nội dung file Word');
       res = await api('/api/admin/exams', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ docxBase64: base64, filename: f.name }),
+        body: JSON.stringify({ docxBase64: base64, filename: f.name, meta: { title, subject, durationMinutes } }),
       });
     } else {
       const exam = JSON.parse(await f.text());
+      exam.title = title;
+      exam.subject = subject;
+      exam.durationMinutes = durationMinutes;
       res = await api('/api/admin/exams', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(exam) });
     }
     msg.className = 'ok';
     msg.innerHTML = `Đã thêm đề thành công! Link thi để gửi học sinh: <b>${location.origin}${res.link}</b> (bấm “Copy link” ở tab “Cài đặt đề”).`;
+    $('upTitle').value = '';
+    $('upSubject').value = '';
+    $('upDuration').value = '';
     showPanel();
   } catch (e) { msg.className = 'err'; msg.textContent = 'Tải đề thất bại: ' + e.message; }
 });
