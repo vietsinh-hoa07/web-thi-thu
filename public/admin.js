@@ -33,6 +33,10 @@ async function showPanel() {
     examsCache = await api('/api/admin/exams');
     aiStatus = await api('/api/admin/ai-status').catch(() => ({ configured: false, model: null }));
   } catch { return; } // chưa đăng nhập thì giữ nguyên form
+  // Mục quản lý đang xem trước khi rời trang (vd sang xem trước một đề) —
+  // đọc TRƯỚC mọi lần switchTab trong hàm này để không bị ghi đè.
+  let savedTab = null;
+  try { savedTab = sessionStorage.getItem('adminTab'); } catch { savedTab = null; }
   $('loginBox').style.display = 'none';
   $('panel').style.display = 'block';
   $('meInfo').textContent = `Đăng nhập: ${meCache.displayName} (${meCache.username}) — ${meCache.role === 'admin' ? 'Quản trị' : 'Giáo viên'}${meCache.school ? ' — ' + meCache.school : ''}`;
@@ -44,11 +48,14 @@ async function showPanel() {
   } else {
     $('usersCard').style.display = 'none';
     $('tabBtnUsers').style.display = 'none';
-    switchTab('upload');
+    if (!savedTab) switchTab('upload');
   }
   renderExams();
   renderFilter();
   loadSubs();
+  // Khôi phục đúng mục đang xem trước khi rời trang (mục Tài khoản giáo
+  // viên chỉ dành cho quản trị).
+  if (savedTab && (savedTab !== 'users' || meCache.role === 'admin')) switchTab(savedTab);
 }
 
 // ----- Tab: chuyển qua lại giữa Tải đề lên / Cài đặt đề / Các đề đang mở / Kết quả thi HS / Tài khoản giáo viên -----
@@ -60,6 +67,9 @@ window.switchTab = (name) => {
     panels[k].style.display = k === name ? 'block' : 'none';
     btns[k].classList.toggle('active', k === name);
   }
+  // Ghi nhớ mục đang xem để khi quay lại từ trang xem trước (cùng tab)
+  // trang quản lý mở lại đúng mục đó, không nhảy về mục mặc định.
+  try { sessionStorage.setItem('adminTab', name); } catch { /* bỏ qua nếu trình duyệt chặn */ }
   if (name === 'open') renderShareList();
 };
 
@@ -439,10 +449,14 @@ window.copyLink = (id) => {
   navigator.clipboard.writeText(url).then(() => alert('Đã copy link: ' + url)).catch(() => prompt('Copy link này:', url));
 };
 window.previewExam = (id) => {
-  // Mở giao diện đề đúng như học sinh thấy (kể cả khi đề đang tắt) ở tab
-  // mới; trang thi nhận diện phiên đăng nhập quản lý qua cookie và chạy
-  // chế độ xem trước — nộp thử không lưu bài nộp nào.
-  window.open('/thi/' + id + '?preview=1', '_blank');
+  // Mở giao diện đề đúng như học sinh thấy (kể cả khi đề đang tắt) NGAY
+  // TRONG CÙNG TAB — trước đây mở tab mới khiến nút Back của điện thoại
+  // không quay lại được trang quản lý (anh Sinh phản ánh 30/11/2026).
+  // Trang thi nhận diện phiên đăng nhập quản lý qua cookie và chạy chế
+  // độ xem trước; nút "⬅ Quay lại trang quản lý" ở trang thi (và nút
+  // Back của trình duyệt) đưa về /admin, nơi mục đang xem (Cài đặt đề)
+  // được khôi phục nhờ switchTab có ghi nhớ.
+  location.href = '/thi/' + id + '?preview=1';
 };
 window.toggleExam = async (id, active) => {
   await api('/api/admin/exams/' + id, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ active }) });
