@@ -698,6 +698,28 @@ function stripJsonFences(text) {
   const m = t.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
   return m ? m[1] : t;
 }
+// Đọc JSON findings từ văn bản AI trả về, chịu được các kiểu bọc ngoài mà
+// model hay thêm vào: khối ```json, chữ giải thích thừa quanh JSON (cắt từ
+// dấu { đầu tiên tới dấu } cuối cùng), hoặc trả thẳng một mảng findings.
+// Gemini được ép JSON bằng responseMimeType nên ít gặp; GPT qua GitHub
+// Models không bị ép cứng nên bản đầu chạy thật 30/11/2026 trả về dạng
+// không đọc được ở cả 3 phần — hàm này là lớp cứu hộ cho trường hợp đó.
+function parseFindingsText(text) {
+  const raw = String(text || '').trim();
+  if (!raw) return null;
+  const tries = [stripJsonFences(raw)];
+  const a = raw.indexOf('{');
+  const b = raw.lastIndexOf('}');
+  if (a >= 0 && b > a) tries.push(raw.slice(a, b + 1));
+  for (const t of tries) {
+    try {
+      const p = JSON.parse(t);
+      if (p && Array.isArray(p.findings)) return p;
+      if (Array.isArray(p)) return { findings: p };
+    } catch { /* thử cách kế tiếp */ }
+  }
+  return null;
+}
 // Gọi Gemini duyệt MỘT phần của đề; trả về danh sách nghi vấn đã chuẩn hoá.
 // Lỗi được ném kèm aiStatus để endpoint dịch thành đúng mã HTTP theo đặc tả.
 const aiDelay = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -741,8 +763,7 @@ async function callGeminiReview(exam, part) {
       // Bỏ qua phần "suy nghĩ" (thought) của model, chỉ lấy văn bản trả lời.
       const text = cand && cand.content && Array.isArray(cand.content.parts)
         ? cand.content.parts.filter((x) => !x.thought).map((x) => x.text || '').join('') : '';
-      let parsed = null;
-      try { parsed = JSON.parse(stripJsonFences(text)); } catch { parsed = null; }
+      const parsed = parseFindingsText(text);
       if (!parsed || !Array.isArray(parsed.findings)) {
         // AI trả về định dạng không đọc được (thường do văn bản bị cắt cụt):
         // thử lại 1 lần rồi chuyển model kế tiếp, như các lỗi tạm thời khác.
@@ -767,26 +788,32 @@ async function callOpenAIReview(exam, part) {
   const candidates = [...new Set([AI_MODEL, ...AI_FALLBACK_MODELS])];
   let lastStatus = 0;
   let lastWasFormat = false;
+  // Ép model trả JSON thuần bằng response_format khi nhà cung cấp hỗ trợ;
+  // nếu bị từ chối (400) thì tự tắt cờ này và gọi lại không ép ở các lượt sau.
+  let jsonMode = true;
   for (const model of candidates) {
     for (let attempt = 1; attempt <= 2; attempt++) {
       let res = null;
       try {
+        const payload = {
+          model,
+          messages: [
+            { role: 'system', content: AI_REVIEW_SYSTEM_PROMPT },
+            { role: 'user', content: buildAiReviewPrompt(exam, part) },
+          ],
+          max_tokens: 4000,
+        };
+        if (jsonMode) payload.response_format = { type: 'json_object' };
         res = await fetch(`${AI_API_BASE}/chat/completions`, {
           method: 'POST',
           headers: { 'Authorization': `Bearer ${AI_API_KEY}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            model,
-            messages: [
-              { role: 'system', content: AI_REVIEW_SYSTEM_PROMPT },
-              { role: 'user', content: buildAiReviewPrompt(exam, part) },
-            ],
-            max_tokens: 4000,
-          }),
+          body: JSON.stringify(payload),
           signal: AbortSignal.timeout(90000),
         });
       } catch { res = null; }
       if (!res) break;
       if (res.status === 404) { lastStatus = 404; break; }
+      if (res.status === 400 && jsonMode) { jsonMode = false; lastStatus = 400; continue; }
       if ([429, 500, 503].includes(res.status)) {
         lastStatus = res.status;
         if (attempt < 2) { await aiDelay(3000); continue; }
@@ -794,10 +821,13 @@ async function callOpenAIReview(exam, part) {
       }
       if (!res.ok) throw aiHttpError(502, `AI đang bận hoặc lỗi (mã ${res.status}) — thử lại sau.`);
       const data = await res.json().catch(() => null);
-      const text = data && Array.isArray(data.choices) && data.choices[0] && data.choices[0].message
-        ? String(data.choices[0].message.content || '') : '';
-      let parsed = null;
-      try { parsed = JSON.parse(stripJsonFences(text)); } catch { parsed = null; }
+      const msg = data && Array.isArray(data.choices) && data.choices[0] ? data.choices[0].message : null;
+      let text = '';
+      if (msg) {
+        if (typeof msg.content === 'string') text = msg.content;
+        else if (Array.isArray(msg.content)) text = msg.content.map((x) => (x && x.text) || '').join('');
+      }
+      const parsed = parseFindingsText(text);
       if (!parsed || !Array.isArray(parsed.findings)) {
         lastWasFormat = true;
         if (attempt < 2) { await aiDelay(2000); continue; }
