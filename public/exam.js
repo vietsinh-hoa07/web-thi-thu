@@ -302,7 +302,10 @@ fetch('/api/exams/' + encodeURIComponent(examId) + (wantPreview ? '?preview=1' :
       const wrap = document.querySelector('.wrap');
       if (wrap) wrap.insertBefore(bar, wrap.firstChild);
       document.getElementById('name').value = 'Giáo viên xem trước';
-      document.getElementById('className').value = '—';
+      // Ô Lớp điền sẵn theo lớp của chính đề (vd "Lớp 12") để giáo viên
+      // bấm "Bắt đầu làm bài" ngay mà không phải gõ gì; đề không ghi lớp
+      // cụ thể thì để dấu "—" như trước.
+      document.getElementById('className').value = (data.grade && String(data.grade).trim()) ? data.grade : '—';
       const rs = document.getElementById('reviewSection');
       if (rs) rs.style.display = 'none';
     }
