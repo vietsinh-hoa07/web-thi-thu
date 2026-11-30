@@ -712,11 +712,15 @@ function parseFindingsText(text) {
   const b = raw.lastIndexOf('}');
   if (a >= 0 && b > a) tries.push(raw.slice(a, b + 1));
   for (const t of tries) {
-    try {
-      const p = JSON.parse(t);
-      if (p && Array.isArray(p.findings)) return p;
-      if (Array.isArray(p)) return { findings: p };
-    } catch { /* thử cách kế tiếp */ }
+    // Lần thử cuối: nới lỏng dấu phẩy thừa ở cuối mảng/object (model thỉnh
+    // thoảng sinh JSON kiểu này, JSON.parse thuần sẽ từ chối).
+    for (const cand of [t, t.replace(/,\s*([}\]])/g, '$1')]) {
+      try {
+        const p = JSON.parse(cand);
+        if (p && Array.isArray(p.findings)) return p;
+        if (Array.isArray(p)) return { findings: p };
+      } catch { /* thử cách kế tiếp */ }
+    }
   }
   return null;
 }
@@ -788,6 +792,7 @@ async function callOpenAIReview(exam, part) {
   const candidates = [...new Set([AI_MODEL, ...AI_FALLBACK_MODELS])];
   let lastStatus = 0;
   let lastWasFormat = false;
+  let lastDiag = '';
   // Ép model trả JSON thuần bằng response_format khi nhà cung cấp hỗ trợ;
   // nếu bị từ chối (400) thì tự tắt cờ này và gọi lại không ép ở các lượt sau.
   let jsonMode = true;
@@ -813,14 +818,19 @@ async function callOpenAIReview(exam, part) {
       } catch { res = null; }
       if (!res) break;
       if (res.status === 404) { lastStatus = 404; break; }
-      if (res.status === 400 && jsonMode) { jsonMode = false; lastStatus = 400; continue; }
+      if (res.status === 400 && jsonMode) { jsonMode = false; continue; }
       if ([429, 500, 503].includes(res.status)) {
         lastStatus = res.status;
         if (attempt < 2) { await aiDelay(3000); continue; }
         break;
       }
       if (!res.ok) throw aiHttpError(502, `AI đang bận hoặc lỗi (mã ${res.status}) — thử lại sau.`);
-      const data = await res.json().catch(() => null);
+      // Đọc thân phản hồi dạng chữ trước rồi mới bóc JSON: nếu nhà cung cấp
+      // trả thân không phải JSON thuần, res.json() nuốt mất dấu vết khiến
+      // lỗi "không đọc được định dạng" không có manh mối nào để sửa.
+      const rawBody = await res.text().catch(() => '');
+      let data = null;
+      try { data = JSON.parse(rawBody); } catch { data = null; }
       const msg = data && Array.isArray(data.choices) && data.choices[0] ? data.choices[0].message : null;
       let text = '';
       if (msg) {
@@ -828,6 +838,13 @@ async function callOpenAIReview(exam, part) {
         else if (Array.isArray(msg.content)) text = msg.content.map((x) => (x && x.text) || '').join('');
       }
       const parsed = parseFindingsText(text);
+      if (!parsed) {
+        // Ghi lại manh mối của phản hồi lạ để lần duyệt sau báo cáo lỗi có
+        // kèm bằng chứng (loại phản hồi, độ dài, ít chữ đầu) thay vì chỉ
+        // nói "không đọc được" — phục vụ chẩn đoán từ xa qua trang quản lý.
+        const fr = data && Array.isArray(data.choices) && data.choices[0] ? (data.choices[0].finish_reason || '?') : 'no-data';
+        lastDiag = `finish=${fr}, len=${text.length}, head=${(text || rawBody).slice(0, 120).replace(/\s+/g, ' ')}`;
+      }
       if (!parsed || !Array.isArray(parsed.findings)) {
         lastWasFormat = true;
         if (attempt < 2) { await aiDelay(2000); continue; }
@@ -837,7 +854,7 @@ async function callOpenAIReview(exam, part) {
     }
   }
   if (lastWasFormat && !lastStatus)
-    throw aiHttpError(502, 'AI trả về định dạng không đọc được — hãy bấm duyệt lại.');
+    throw aiHttpError(502, `AI trả về định dạng không đọc được [${lastDiag}] — hãy bấm duyệt lại.`);
   throw aiHttpError(502, `AI đang bận hoặc lỗi (mã ${lastStatus || 'kết nối'}) — thử lại sau.`);
 }
 
