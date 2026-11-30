@@ -390,6 +390,80 @@ function publicExam(exam, teacher) {
     part3: exam.part3.map((q) => ({ question: q.question, ...(q.image ? { image: q.image } : {}), ...(Array.isArray(q.images) && q.images.length ? { images: q.images } : {}) })),
   };
 }
+// Gộp nội dung đề giáo viên sửa trực tiếp trong xem trước vào bản đang
+// lưu. Chỉ nhận: nội dung câu hỏi, nội dung phương án/ý, đáp án đúng, lời
+// giải. Số câu/phương án/ý phải khớp bản đang lưu; hình minh họa và mọi
+// trường khác giữ nguyên từ bản đang lưu. Trả { errs, part1, part2, part3 }
+// — errs khác rỗng là dữ liệu không hợp lệ, không lưu gì cả.
+function mergeEditedContent(exam, body) {
+  const errs = [];
+  const applyExpl = (merged, e) => {
+    if (typeof e.explanation === 'string') {
+      const t = e.explanation.trim();
+      if (t) merged.explanation = t; else delete merged.explanation;
+    }
+  };
+  let part1 = null, part2 = null, part3 = null;
+  if (!Array.isArray(body.part1) || body.part1.length !== exam.part1.length) {
+    errs.push('Phần I: số câu gửi lên không khớp với đề hiện tại');
+  } else {
+    part1 = exam.part1.map((q, i) => {
+      const e = body.part1[i] || {};
+      const question = String(e.question ?? '').trim();
+      if (!question) errs.push(`Phần I câu ${i + 1}: nội dung câu hỏi bị trống`);
+      const keys = Object.keys(q.options || {});
+      const options = {};
+      for (const k of keys) {
+        const t = String((e.options || {})[k] ?? '').trim();
+        if (!t) errs.push(`Phần I câu ${i + 1}: phương án ${k} bị trống`);
+        options[k] = t;
+      }
+      const answer = String(e.answer ?? '').trim().toUpperCase();
+      if (!keys.includes(answer)) errs.push(`Phần I câu ${i + 1}: chưa chọn đáp án đúng hợp lệ`);
+      const merged = { ...q, question, options, answer };
+      applyExpl(merged, e);
+      return merged;
+    });
+  }
+  if (!Array.isArray(body.part2) || body.part2.length !== exam.part2.length) {
+    errs.push('Phần II: số câu gửi lên không khớp với đề hiện tại');
+  } else {
+    part2 = exam.part2.map((q, i) => {
+      const e = body.part2[i] || {};
+      const question = String(e.question ?? '').trim();
+      if (!question) errs.push(`Phần II câu ${i + 1}: nội dung câu hỏi bị trống`);
+      const eItems = Array.isArray(e.items) ? e.items : [];
+      if (eItems.length !== q.items.length) errs.push(`Phần II câu ${i + 1}: số ý gửi lên không khớp`);
+      const items = q.items.map((it, j) => {
+        const ei = eItems[j] || {};
+        const text = String(ei.text ?? '').trim();
+        if (!text) errs.push(`Phần II câu ${i + 1} ý ${it.label}: nội dung bị trống`);
+        const a = String(ei.answer ?? '').trim();
+        if (a !== 'Đ' && a !== 'S') errs.push(`Phần II câu ${i + 1} ý ${it.label}: đáp án phải là Đúng hoặc Sai`);
+        return { ...it, text, answer: a };
+      });
+      const merged = { ...q, question, items };
+      applyExpl(merged, e);
+      return merged;
+    });
+  }
+  if (!Array.isArray(body.part3) || body.part3.length !== exam.part3.length) {
+    errs.push('Phần III: số câu gửi lên không khớp với đề hiện tại');
+  } else {
+    part3 = exam.part3.map((q, i) => {
+      const e = body.part3[i] || {};
+      const question = String(e.question ?? '').trim();
+      if (!question) errs.push(`Phần III câu ${i + 1}: nội dung câu hỏi bị trống`);
+      const n = typeof e.answer === 'number' ? e.answer : parseFloat(String(e.answer ?? '').replace(',', '.'));
+      if (!Number.isFinite(n)) errs.push(`Phần III câu ${i + 1}: đáp án phải là một số`);
+      const merged = { ...q, question, answer: n };
+      applyExpl(merged, e);
+      return merged;
+    });
+  }
+  return { errs, part1, part2, part3 };
+}
+
 // Đáp án đúng — chỉ trả về sau khi đã nộp bài, hoặc trong trang admin
 function answerKey(exam) {
   return {
@@ -1871,6 +1945,32 @@ const handler = async (req, res) => {
         exam.shuffle = body.shuffle;
         await saveExams(exams);
         return send(res, 200, { ok: true, exam: examSummary(exam, subs) });
+      }
+      // Giáo viên sửa TRỰC TIẾP nội dung đề ngay trong chế độ xem trước
+      // (kiểu Azota — anh Sinh chốt bản A ngày 30/11/2026): GET lấy toàn bộ
+      // nội dung kèm đáp án để hiển thị form sửa; POST lưu bản đã sửa.
+      // Phạm vi: chỉ sửa nội dung/đáp án/lời giải của các câu ĐÃ CÓ — số
+      // câu, số phương án, số ý và hình minh họa giữ nguyên (hình lấy từ
+      // bản đang lưu, không nhận từ dữ liệu gửi lên). Bài đã nộp chấm theo
+      // đáp án tại thời điểm nộp và điểm đã lưu trong bài nộp, nên sửa đề
+      // không đổi điểm cũ — chỉ áp cho các lượt thi từ lúc lưu.
+      const contentMatch = p.match(/^\/api\/admin\/exams\/([a-z0-9-]+)\/content$/i);
+      if (contentMatch && req.method === 'GET') {
+        const exam = (await loadExams()).find((e) => e.id === contentMatch[1]);
+        if (!exam || !canManage(exam)) return send(res, 404, { error: 'Không tìm thấy đề' });
+        return send(res, 200, { part1: exam.part1, part2: exam.part2, part3: exam.part3 });
+      }
+      if (contentMatch && req.method === 'POST') {
+        const body = await readBody(req);
+        const exams = await loadExams(); const exam = exams.find((e) => e.id === contentMatch[1]);
+        if (!exam || !canManage(exam)) return send(res, 404, { error: 'Không tìm thấy đề' });
+        const merged = mergeEditedContent(exam, body || {});
+        if (merged.errs.length) return send(res, 400, { error: merged.errs.join('; ') });
+        exam.part1 = merged.part1; exam.part2 = merged.part2; exam.part3 = merged.part3;
+        // Nội dung đã đổi thì báo cáo duyệt AI cũ không còn khớp với đề nữa
+        delete exam.aiReview;
+        await saveExams(exams);
+        return send(res, 200, { ok: true });
       }
       // Báo cáo duyệt AI đầy đủ của một đề (danh sách đề chỉ kèm bản tóm tắt
       // đếm số lỗi/lưu ý; trang quản lý gọi endpoint này khi mở báo cáo)
