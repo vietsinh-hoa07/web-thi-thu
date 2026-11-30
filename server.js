@@ -622,6 +622,7 @@ async function callGeminiReview(exam, part) {
   // sau vài giây rồi chuyển sang model kế tiếp.
   const candidates = [...new Set([GEMINI_MODEL, ...GEMINI_FALLBACK_MODELS])];
   let lastStatus = 0;
+  let lastWasFormat = false;
   for (const model of candidates) {
     for (let attempt = 1; attempt <= 2; attempt++) {
       let res = null;
@@ -633,16 +634,16 @@ async function callGeminiReview(exam, part) {
             systemInstruction: { parts: [{ text: AI_REVIEW_SYSTEM_PROMPT }] },
             contents: [{ role: 'user', parts: [{ text: buildAiReviewPrompt(exam, part) }] }],
             // Không gửi temperature: các model Gemini 3.x đã bỏ tham số này.
-            generationConfig: { maxOutputTokens: 8192, responseMimeType: 'application/json' },
+            generationConfig: { maxOutputTokens: 16384, responseMimeType: 'application/json' },
           }),
-          signal: AbortSignal.timeout(90000),
+          signal: AbortSignal.timeout(60000),
         });
       } catch { res = null; }
-      if (!res) { // lỗi kết nối hoặc timeout
-        if (attempt < 2) { await aiDelay(3000); continue; }
-        break;
-      }
-      if ([404, 429, 500, 503].includes(res.status)) {
+      // Lỗi kết nối/timeout: model đang treo, chuyển ngay model kế tiếp
+      // (thử lại cùng model chỉ tốn thêm một chu kỳ chờ vô ích).
+      if (!res) break;
+      if (res.status === 404) { lastStatus = 404; break; }
+      if ([429, 500, 503].includes(res.status)) {
         lastStatus = res.status;
         if (attempt < 2) { await aiDelay(3000); continue; }
         break;
@@ -655,11 +656,18 @@ async function callGeminiReview(exam, part) {
         ? cand.content.parts.filter((x) => !x.thought).map((x) => x.text || '').join('') : '';
       let parsed = null;
       try { parsed = JSON.parse(stripJsonFences(text)); } catch { parsed = null; }
-      if (!parsed || !Array.isArray(parsed.findings))
-        throw aiHttpError(502, 'AI trả về định dạng không đọc được — hãy bấm duyệt lại.');
+      if (!parsed || !Array.isArray(parsed.findings)) {
+        // AI trả về định dạng không đọc được (thường do văn bản bị cắt cụt):
+        // thử lại 1 lần rồi chuyển model kế tiếp, như các lỗi tạm thời khác.
+        lastWasFormat = true;
+        if (attempt < 2) { await aiDelay(2000); continue; }
+        break;
+      }
       return { findings: sanitizeFindings(parsed.findings, part), model };
     }
   }
+  if (lastWasFormat && !lastStatus)
+    throw aiHttpError(502, 'AI trả về định dạng không đọc được — hãy bấm duyệt lại.');
   throw aiHttpError(502, `AI đang bận hoặc lỗi (mã ${lastStatus || 'kết nối'}) — thử lại sau.`);
 }
 
@@ -1593,16 +1601,30 @@ const handler = async (req, res) => {
     }
 
     // ===== API học sinh =====
+    // Từ 30/11/2026 theo yêu cầu của quản trị: học sinh CHỈ vào đề bằng link
+    // riêng /thi/<id> do giáo viên gửi — trang chủ không hiển thị danh sách
+    // đề nữa và endpoint này không trả dữ liệu đề nào (giữ route, trả mảng
+    // rỗng, để bản sao trang chủ cũ còn lưu trên máy người dùng không lỗi).
     if (req.method === 'GET' && p === '/api/exams') {
-      const subs = await loadSubs();
-      return send(res, 200, (await loadExams()).filter((e) => e.active !== false).map((e) => examSummary(e, subs)));
+      return send(res, 200, []);
     }
     const getExamMatch = p.match(/^\/api\/exams\/([a-z0-9-]+)$/i);
     if (req.method === 'GET' && getExamMatch) {
       const exam = (await loadExams()).find((e) => e.id === getExamMatch[1]);
       if (!exam) return send(res, 404, { error: 'Không tìm thấy đề' });
-      if (exam.active === false) return send(res, 403, { error: 'Đề đang tắt, chưa mở cho học sinh' });
-      return send(res, 200, publicExam(exam, await teacherInfoFor(exam)));
+      // Xem trước của giáo viên: chủ đề hoặc quản trị (đang đăng nhập trang
+      // quản lý) mở /thi/<id>?preview=1 thì xem được cả khi đề đang tắt.
+      // Bản đề trả về gắn cờ preview để trang thi chạy ở chế độ xem trước:
+      // nộp thử KHÔNG gọi nộp bài thật, không phát sinh bài nộp nào.
+      let preview = false;
+      if (exam.active === false || url.searchParams.get('preview') === '1') {
+        const s = sessionUser(req);
+        if (s && (s.role === 'admin' || ownerOf(exam) === s.uid)) preview = true;
+      }
+      if (exam.active === false && !preview) return send(res, 403, { error: 'Đề đang tắt, chưa mở cho học sinh' });
+      const pub = publicExam(exam, await teacherInfoFor(exam));
+      if (preview) pub.preview = true;
+      return send(res, 200, pub);
     }
     if (req.method === 'POST' && p === '/api/submit') {
       const body = await readBody(req);
