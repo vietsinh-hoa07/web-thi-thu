@@ -288,20 +288,18 @@ fetch('/api/exams/' + encodeURIComponent(examId))
   .then((data) => {
     exam = data;
     document.getElementById('exam-title').textContent = exam.title;
-    // Banner hiện tên giáo viên chủ đề (đề của ai hiện tên người đó); tên được
-    // gán qua textContent để không chèn HTML thô từ dữ liệu.
+    // Banner gọn theo yêu cầu: chỉ tên đề (đề số mấy + môn), tên giáo viên
+    // chủ đề (chỉ họ tên, không kèm trường/môn), môn và thời gian. Không hiện
+    // dòng Sở/Trường/Năm học và ghi chú nguồn gốc trên banner nữa.
     if (exam.teacherName) {
       const tl = document.getElementById('teacherLine');
       tl.textContent = 'Giáo viên: ';
       const strong = document.createElement('strong');
       strong.textContent = exam.teacherName;
       tl.appendChild(strong);
-      if (exam.teacherInfo) tl.appendChild(document.createTextNode(' — ' + exam.teacherInfo));
     }
-    const h = exam.header || {};
-    document.getElementById('exam-header').textContent = [h.so, h.school, h.schoolYear].filter(Boolean).join(' — ');
     document.getElementById('exam-meta').textContent =
-      `${exam.subject || ''} • ${exam.grade || ''} • Mã đề: ${exam.code || ''} • Thời gian: ${exam.durationMinutes} phút` + (h.note ? ` • ${h.note}` : '');
+      [exam.subject || '', exam.code ? `Mã đề: ${exam.code}` : '', `Thời gian: ${exam.durationMinutes} phút`].filter(Boolean).join(' • ');
     document.getElementById('timer').textContent = fmt(exam.durationMinutes * 60);
     // Bản hiển thị (có đảo hay không) chỉ dựng khi học sinh bắt đầu làm bài,
     // để mỗi lượt thi nhận một thứ tự ngẫu nhiên riêng.
