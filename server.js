@@ -520,6 +520,26 @@ function validateExam(e) {
   return errs;
 }
 
+// Thông tin đề do giáo viên nhập ở form tải đề trên trang quản lý (trường
+// "meta" gửi kèm khi tải file Word): tên đề, môn và thời gian KHÔNG lấy từ
+// file mà lấy từ form, và ghi đè các dòng thông tin tương ứng trong file.
+// Không có meta (tải lên trực tiếp qua API như trước) -> { meta: null }.
+// Có meta nhưng không hợp lệ -> { error } để handler trả HTTP 400.
+function validateFormMeta(meta) {
+  if (meta === undefined || meta === null) return { meta: null };
+  if (typeof meta !== 'object' || Array.isArray(meta)) return { error: 'Thông tin đề nhập ở form (meta) không hợp lệ' };
+  const title = typeof meta.title === 'string' ? meta.title.trim() : '';
+  const subject = typeof meta.subject === 'string' ? meta.subject.trim() : '';
+  const durationMinutes = Number(meta.durationMinutes);
+  if (!title) return { error: 'Thiếu Tên đề — hãy nhập Tên đề ở form tải đề' };
+  if (title.length > 200) return { error: 'Tên đề quá dài (tối đa 200 ký tự)' };
+  if (!subject) return { error: 'Thiếu Môn — hãy nhập Môn ở form tải đề' };
+  if (subject.length > 60) return { error: 'Tên môn quá dài (tối đa 60 ký tự)' };
+  if (!Number.isInteger(durationMinutes) || durationMinutes < 5 || durationMinutes > 600)
+    return { error: 'Thời gian làm bài phải là số nguyên từ 5 đến 600 phút' };
+  return { meta: { title, subject, durationMinutes } };
+}
+
 // ---------- Đọc file Word (.docx) theo file mẫu ----------
 // Giáo viên soạn đề trong file Word mẫu (mau-de-thi.docx): đáp án đúng được
 // TÔ ĐỎ hoặc GẠCH CHÂN. Riêng Phần II: ý ĐÚNG thì tô đỏ/gạch chân ngay trên
@@ -662,7 +682,7 @@ function spanMarked(para, from, to) {
 }
 // Phân tích file .docx theo mẫu thành object đề (cùng dạng file JSON đề).
 // Ném Error với thông báo tiếng Việt rõ ràng, nêu đúng câu/ý bị lỗi.
-function parseDocxExam(buf) {
+function parseDocxExam(buf, formMeta) {
   const entries = docxEntries(buf);
   const paras = docxParagraphs(entries.get('word/document.xml').toString('utf8'));
   const imgTargets = docxImageTargets(entries);
@@ -855,6 +875,15 @@ function parseDocxExam(buf) {
   }
   finishQuestion();
 
+  // Thông tin giáo viên nhập ở form tải đề (đã kiểm tra hợp lệ ở handler)
+  // ghi đè các dòng thông tin tương ứng đọc từ file: nhờ vậy file Word thiếu
+  // các dòng "Tiêu đề:/Môn:/Thời gian (phút):" vẫn tải lên được khi form đã
+  // cung cấp đủ, và thông tin hiển thị của đề luôn là thông tin ở form.
+  if (formMeta) {
+    meta.title = formMeta.title;
+    meta.subject = formMeta.subject;
+    meta.durationMinutes = formMeta.durationMinutes;
+  }
   if (totalImageBytes > MAX_IMAGES_TOTAL)
     fail(`Tổng dung lượng hình trong file đề quá lớn (${(totalImageBytes / 1048576).toFixed(1)} MB — tối đa 15 MB cho cả đề)`);
   if (!meta.id) fail('thiếu dòng "ID đề: ..." trong phần thông tin đề thi');
@@ -1261,8 +1290,14 @@ const handler = async (req, res) => {
         let examData = body;
         let pendingImages = [];
         if (body && typeof body.docxBase64 === 'string') {
+          // Tên đề / môn / thời gian nhập ở form tải đề (nếu có gửi kèm):
+          // kiểm tra hợp lệ trước, rồi truyền vào bộ đọc file Word để áp
+          // cho đề trước khi validateExam chạy. Không có meta thì giữ
+          // nguyên cách cũ (lấy thông tin từ chính file Word).
+          const fm = validateFormMeta(body.meta);
+          if (fm.error) return send(res, 400, { error: fm.error });
           try {
-            examData = parseDocxExam(Buffer.from(body.docxBase64, 'base64'));
+            examData = parseDocxExam(Buffer.from(body.docxBase64, 'base64'), fm.meta);
           } catch (e) {
             return send(res, 400, { error: 'Không đọc được file Word: ' + e.message });
           }
