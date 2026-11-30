@@ -1015,7 +1015,7 @@ function renderPrintExam(exam) {
 <style>
   body { font-family: "Times New Roman", Times, serif; font-size: 14pt; line-height: 1.45; color: #000; margin: 24px auto; max-width: 820px; padding: 0 16px; }
   .toolbar { text-align: center; margin-bottom: 20px; }
-  .toolbar button { font-family: inherit; font-size: 13pt; padding: 8px 22px; border: 1px solid #16a34a; background: #16a34a; color: #fff; border-radius: 8px; cursor: pointer; }
+  .toolbar button { font-family: inherit; font-size: 13pt; padding: 8px 22px; border: 1.5px solid #16a34a; background: #fff; color: #15803d; border-radius: 8px; cursor: pointer; }
   .school-head { text-align: center; }
   .school-head .org { text-transform: uppercase; }
   .school-head .school { font-weight: bold; text-transform: uppercase; }
