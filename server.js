@@ -631,10 +631,127 @@ function isRedColor(val) {
   const b = parseInt(val.slice(4, 6), 16);
   return r >= 0xC0 && g <= 0x60 && b <= 0x60;
 }
+// ----- Chuyển công thức Word thành chữ thường -----
+// Ánh xạ ký tự thường -> chỉ số dưới / chỉ số trên Unicode, dùng cho cả hai
+// trường hợp: chỉ số trong công thức Equation Editor (OMML) và run chữ thường
+// được định dạng hạ/thăng chỉ số bằng <w:vertAlign>. Ký tự nào không có dạng
+// chỉ số trong Unicode thì giữ nguyên.
+const SUB_CHARS = {
+  '0': '₀', '1': '₁', '2': '₂', '3': '₃', '4': '₄', '5': '₅', '6': '₆', '7': '₇', '8': '₈', '9': '₉',
+  '+': '₊', '-': '₋', '−': '₋', '=': '₌', '(': '₍', ')': '₎',
+  'a': 'ₐ', 'e': 'ₑ', 'h': 'ₕ', 'i': 'ᵢ', 'j': 'ⱼ', 'k': 'ₖ', 'l': 'ₗ', 'm': 'ₘ',
+  'n': 'ₙ', 'o': 'ₒ', 'p': 'ₚ', 'r': 'ᵣ', 's': 'ₛ', 't': 'ₜ', 'u': 'ᵤ', 'v': 'ᵥ', 'x': 'ₓ',
+};
+const SUP_CHARS = {
+  '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴', '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹',
+  '+': '⁺', '-': '⁻', '−': '⁻', '=': '⁼', '(': '⁽', ')': '⁾',
+  'a': 'ᵃ', 'b': 'ᵇ', 'c': 'ᶜ', 'd': 'ᵈ', 'e': 'ᵉ', 'g': 'ᵍ', 'h': 'ʰ', 'i': 'ⁱ', 'j': 'ʲ',
+  'k': 'ᵏ', 'l': 'ˡ', 'm': 'ᵐ', 'n': 'ⁿ', 'o': 'ᵒ', 'p': 'ᵖ', 'r': 'ʳ', 's': 'ˢ', 't': 'ᵗ',
+  'u': 'ᵘ', 'v': 'ᵛ', 'w': 'ʷ', 'x': 'ˣ', 'y': 'ʸ', 'z': 'ᶻ',
+};
+function mapScriptChars(text, table) {
+  let out = '';
+  for (const ch of text) out += table[ch] || ch;
+  return out;
+}
+// Bộ phân tích XML tối giản cho riêng mảnh công thức OMML (cấu trúc đều đặn
+// nên không cần bộ phân tích XML đầy đủ): dựng cây {tag, attrs, children},
+// nút chữ là {text}.
+function ommlParse(xml) {
+  const root = { tag: '#root', attrs: {}, children: [] };
+  const stack = [root];
+  const re = /<[^>]+>|[^<]+/g;
+  let m;
+  while ((m = re.exec(xml))) {
+    const tok = m[0];
+    const top = stack[stack.length - 1];
+    if (tok[0] !== '<') { top.children.push({ text: xmlUnescape(tok) }); continue; }
+    if (tok.startsWith('</')) { if (stack.length > 1) stack.pop(); continue; }
+    if (tok.startsWith('<?') || tok.startsWith('<!')) continue;
+    const nameM = tok.match(/^<([^\s/>]+)/);
+    if (!nameM) continue;
+    const attrs = {};
+    const aRe = /([\w:.-]+)="([^"]*)"/g;
+    let am;
+    while ((am = aRe.exec(tok))) attrs[am[1]] = xmlUnescape(am[2]);
+    const node = { tag: nameM[1], attrs, children: [] };
+    top.children.push(node);
+    if (!tok.endsWith('/>')) stack.push(node);
+  }
+  return root;
+}
+function ommlChild(node, name) {
+  return (node.children || []).find((c) => c.tag === 'm:' + name) || null;
+}
+// Đổi một nút OMML thành chữ thường. Mọi phần tử lạ đều được duyệt đệ quy vào
+// trong để không chữ nào bị mất lặng lẽ; các phần tử thuộc tính (...Pr) không
+// đóng góp chữ.
+function ommlText(node) {
+  if (!node) return '';
+  if (node.text !== undefined) return node.text;
+  const tag = (node.tag || '').replace(/^m:/, '');
+  if (tag.endsWith('Pr')) return ''; // m:rPr, m:sSubPr, m:dPr... là thuộc tính
+  const kids = () => (node.children || []).map(ommlText).join('');
+  const part = (name) => { const c = ommlChild(node, name); return c ? ommlText(c) : ''; };
+  switch (tag) {
+    case 'sSub': return part('e') + mapScriptChars(part('sub'), SUB_CHARS);
+    case 'sSup': return part('e') + mapScriptChars(part('sup'), SUP_CHARS);
+    case 'sSubSup': return part('e') + mapScriptChars(part('sub'), SUB_CHARS) + mapScriptChars(part('sup'), SUP_CHARS);
+    case 'sPre': return mapScriptChars(part('sub'), SUB_CHARS) + mapScriptChars(part('sup'), SUP_CHARS) + part('e');
+    case 'f': { // phân số: tử/mẫu; phía nào dài hoặc có toán tử thì bọc ngoặc
+      const num = part('num'); const den = part('den');
+      const wrap = num.length > 2 || den.length > 2 || /[+\-−= ]/.test(num) || /[+\-−= ]/.test(den);
+      return wrap ? `(${num})/(${den})` : `${num}/${den}`;
+    }
+    case 'rad': { // căn: độ 3 -> ∛, còn lại √; biểu thức dài/có toán tử thì bọc ngoặc
+      const deg = part('deg'); const base = part('e');
+      const sym = deg === '3' ? '∛' : '√';
+      return sym + (base.length > 1 || /[+\-−= ]/.test(base) ? `(${base})` : base);
+    }
+    case 'd': { // cặp ngoặc phân cách: ký tự mở/đóng lấy từ dPr, mặc định ( )
+      const pr = ommlChild(node, 'dPr');
+      const chrVal = (name, dflt) => {
+        const el = pr ? ommlChild(pr, name) : null;
+        const v = el ? (el.attrs['m:val'] !== undefined ? el.attrs['m:val'] : el.attrs.val) : undefined;
+        return v ? v : dflt;
+      };
+      const inner = (node.children || []).filter((c) => c.tag !== 'm:dPr' && c.tag !== 'm:ctrlPr').map(ommlText).join('');
+      return chrVal('begChr', '(') + inner + chrVal('endChr', ')');
+    }
+    case 'nary': { // toán tử lớn (∑ ∫ ∏...): ký hiệu + chỉ số dưới/trên + thân
+      const pr = ommlChild(node, 'naryPr');
+      const chrEl = pr ? ommlChild(pr, 'chr') : null;
+      const chr = (chrEl && (chrEl.attrs['m:val'] || chrEl.attrs.val)) || '∑';
+      const sub = part('sub'); const sup = part('sup');
+      return chr + (sub ? mapScriptChars(sub, SUB_CHARS) : '') + (sup ? mapScriptChars(sup, SUP_CHARS) : '') + part('e');
+    }
+    case 'limUpp': // chữ nằm TRÊN thân — trường hợp mũi tên phản ứng có xúc tác/t°
+    case 'limLow': { // chữ nằm DƯỚI thân — cũng hay gặp ở mũi tên phản ứng
+      const base = part('e'); const lim = part('lim');
+      if (/[→⟶⇌↔←]/.test(base)) {
+        if (base === '→' || base === '⟶') return `—${lim}→`;
+        return `${base}(${lim})`;
+      }
+      return `${base} (${lim})`;
+    }
+    case 'acc': return part('e'); // dấu phụ trên ký tự: chỉ giữ thân
+    case 'eqArr': // nhiều dòng công thức: nối bằng "; "
+      return (node.children || []).filter((c) => c.tag === 'm:e').map(ommlText).join('; ');
+    case 'm': // ma trận: hàng nối bằng "; ", ô trong hàng nối bằng khoảng trắng
+      return (node.children || []).filter((c) => c.tag === 'm:mr')
+        .map((row) => (row.children || []).filter((c) => c.tag === 'm:e').map(ommlText).join(' ')).join('; ');
+    default: return kids();
+  }
+}
+function ommlToText(xml) {
+  return ommlText(ommlParse(xml));
+}
 // Tách XML thành các đoạn (paragraph); mỗi đoạn gồm các run {text, red,
 // underline} và imageIds: danh sách Id quan hệ của các hình chèn trong đoạn
 // (theo đúng thứ tự xuất hiện — hình vẽ DrawingML qua <a:blip r:embed>,
-// hình dạng VML cũ qua <v:imagedata r:id>)
+// hình dạng VML cũ qua <v:imagedata r:id>). Khối công thức Equation Editor
+// (<m:oMath>) nằm xen giữa các run chữ được đổi thành run chữ thường theo
+// đúng thứ tự xuất hiện trong đoạn.
 function docxParagraphs(xml) {
   const paras = [];
   const pRe = /<w:p(?:\s[^>]*)?>([\s\S]*?)<\/w:p>|<w:p(?:\s[^>]*)?\/>/g;
@@ -646,22 +763,49 @@ function docxParagraphs(xml) {
     let im;
     while ((im = iRe.exec(inner))) imageIds.push(im[1] || im[2]);
     const runs = [];
-    const rRe = /<w:r(?:\s[^>]*)?>([\s\S]*?)<\/w:r>/g;
+    // Quét tuần tự theo đúng thứ tự trong đoạn: run chữ <w:r> và khối công
+    // thức <m:oMath>/<m:oMathPara> xen kẽ nhau.
+    const tokRe = /<w:r(?:\s[^>]*)?>([\s\S]*?)<\/w:r>|<w:r(?:\s[^>]*)?\/>|<m:oMathPara(?:\s[^>]*)?>([\s\S]*?)<\/m:oMathPara>|<m:oMath(?:\s[^>]*)?>([\s\S]*?)<\/m:oMath>/g;
     let rm;
-    while ((rm = rRe.exec(inner))) {
-      const rxml = rm[1];
-      const rPr = (rxml.match(/<w:rPr>([\s\S]*?)<\/w:rPr>/) || [, ''])[1];
-      const cm = rPr.match(/<w:color[^>]*w:val="([0-9a-fA-F]{6})"/);
-      const red = cm ? isRedColor(cm[1]) : false;
-      const um = rPr.match(/<w:u(?:\s[^>]*)?\/?>/);
-      const underline = Boolean(um) && !/w:val="none"/.test(um[0]);
-      let text = '';
-      const tRe = /<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>/g;
-      let tm;
-      while ((tm = tRe.exec(rxml))) text += xmlUnescape(tm[1]);
-      if (text) runs.push({ text, red, underline });
+    while ((rm = tokRe.exec(inner))) {
+      if (rm[1] !== undefined) {
+        const rxml = rm[1];
+        const rPr = (rxml.match(/<w:rPr>([\s\S]*?)<\/w:rPr>/) || [, ''])[1];
+        const cm = rPr.match(/<w:color[^>]*w:val="([0-9a-fA-F]{6})"/);
+        const red = cm ? isRedColor(cm[1]) : false;
+        const um = rPr.match(/<w:u(?:\s[^>]*)?\/?>/);
+        const underline = Boolean(um) && !/w:val="none"/.test(um[0]);
+        let text = '';
+        const tRe = /<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>/g;
+        let tm;
+        while ((tm = tRe.exec(rxml))) text += xmlUnescape(tm[1]);
+        // Run được định dạng chỉ số dưới/trên (vertAlign): đổi chữ trong run
+        // sang ký tự chỉ số Unicode để lên web không bị "phẳng" (H2SO4).
+        const va = rPr.match(/<w:vertAlign[^>]*w:val="(subscript|superscript)"/);
+        if (va && text) text = mapScriptChars(text, va[1] === 'subscript' ? SUB_CHARS : SUP_CHARS);
+        if (text) runs.push({ text, red, underline });
+      } else if (rm[2] !== undefined || rm[3] !== undefined) {
+        // Khối công thức Equation Editor: đổi thành run chữ thường (không
+        // mang đánh dấu đáp án).
+        const txt = ommlToText(rm[0]);
+        if (txt) runs.push({ text: txt, red: false, underline: false });
+      }
+      // <w:r/> tự đóng không có chữ — bỏ qua
     }
-    paras.push({ runs, text: runs.map((r) => r.text).join(''), imageIds });
+    // Công thức MathType dạng OLE (<w:object> + Equation...): ghi lại Id của
+    // hình xem trước (fallback) của từng đối tượng để attachImages quyết
+    // định: fallback là hình hỗ trợ thì gắn như hình thường, là .wmf/.emf
+    // hoặc không có thì báo lỗi riêng rõ ràng cho MathType.
+    const mathTypeFallbackRids = [];
+    const objRe = /<w:object(?:\s[^>]*)?>([\s\S]*?)<\/w:object>/g;
+    let obm;
+    while ((obm = objRe.exec(inner))) {
+      const block = obm[1];
+      if (!/<o:OLEObject\b[^>]*\bProgID="Equation/.test(block)) continue;
+      const idm = block.match(/<v:imagedata[^>]*?r:id="([^"]+)"/);
+      mathTypeFallbackRids.push(idm ? idm[1] : null);
+    }
+    paras.push({ runs, text: runs.map((r) => r.text).join(''), imageIds, mathTypeFallbackRids });
   }
   return paras;
 }
@@ -709,8 +853,24 @@ function parseDocxExam(buf, formMeta) {
   let totalImageBytes = 0;
   const pendingImages = []; // [{fileName, contentType, data}]
   function attachImages(para) {
-    if (!cur || !para.imageIds || !para.imageIds.length) return;
+    if (!cur) return;
     const partName = part === 1 ? 'Phần I' : part === 2 ? 'Phần II' : 'Phần III';
+    // Công thức MathType dạng OLE: hình xem trước (fallback) của nó thường
+    // là .wmf/.emf — định dạng trình duyệt không hiển thị được. Nếu fallback
+    // không giải quyết được thành hình hỗ trợ (png/jpg/jpeg/gif/webp) thì
+    // báo lỗi riêng, rõ ràng cho MathType thay vì lỗi định dạng hình chung
+    // chung hoặc để công thức mất lặng lẽ. Fallback là hình hỗ trợ thì đối
+    // tượng được gắn như hình thường ở vòng lặp dưới, không báo lỗi này.
+    if (para.mathTypeFallbackRids && para.mathTypeFallbackRids.length) {
+      for (const rid of para.mathTypeFallbackRids) {
+        const entryName = rid ? imgTargets.get(rid) : null;
+        const data = entryName ? entries.get(entryName) : null;
+        const ext = entryName ? (entryName.split('.').pop() || '').toLowerCase() : '';
+        if (!data || !IMG_TYPES[ext])
+          fail(`${partName} Câu ${cur.num}: có công thức soạn bằng MathType (dạng hình WMF) — web chưa đọc được dạng này. Thầy/cô hãy gõ lại phương trình dạng chữ thường (dùng ký tự ⇌, chỉ số Unicode) hoặc chuyển công thức sang Equation Editor của Word rồi tải lại.`);
+      }
+    }
+    if (!para.imageIds || !para.imageIds.length) return;
     for (const rid of para.imageIds) {
       const entryName = imgTargets.get(rid);
       const data = entryName ? entries.get(entryName) : null;
