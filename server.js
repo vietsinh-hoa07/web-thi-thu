@@ -974,7 +974,7 @@ function parseDocxExam(buf, formMeta) {
       continue;
     }
     // Bắt đầu câu mới
-    if (t && (m = t.match(/^câu\s+(\d+)[.)]\s*(.*)$/i))) {
+    if (t && (m = t.match(/^câu\s+(\d+)[.):]\s*(.*)$/i))) {
       finishQuestion();
       const num = parseInt(m[1], 10);
       if (part === 1) cur = { num, question: m[2], options: {}, marks: {}, explanation: '' };
@@ -1078,10 +1078,10 @@ function parseDocxExam(buf, formMeta) {
     const nums = partNums[p];
     const rn = PART_ROMAN[p];
     if (!nums.length)
-      fail(`Phần ${rn}: không đọc được câu hỏi nào. Thầy/cô kiểm tra: tiêu đề 'PHẦN ${rn}' còn trong file không, và các câu phải được đánh số bằng chữ gõ tay dạng 'Câu 1.' (không dùng nút đánh số tự động của Word, không dùng 'Câu 1:').`);
+      fail(`Phần ${rn}: không đọc được câu hỏi nào. Thầy/cô kiểm tra: tiêu đề 'PHẦN ${rn}' còn trong file không, và các câu phải được đánh số bằng chữ gõ tay dạng 'Câu 1.' hoặc 'Câu 1:' (không dùng nút đánh số tự động của Word).`);
     for (let i = 0; i < nums.length; i++) {
       if (nums[i] !== i + 1)
-        fail(`Phần ${rn}: đang chờ Câu ${i + 1} nhưng lại thấy Câu ${nums[i]} — có thể Câu ${i + 1} bị gõ sai định dạng (ví dụ 'Câu ${i + 1}:' thay vì 'Câu ${i + 1}.') hoặc bị thiếu. Thầy/cô kiểm tra lại đánh số câu trong Phần ${rn}.`);
+        fail(`Phần ${rn}: đang chờ Câu ${i + 1} nhưng lại thấy Câu ${nums[i]} — có thể Câu ${i + 1} bị thiếu hoặc bị gõ sai định dạng (ví dụ thiếu dấu '.' hoặc ':' sau số câu). Thầy/cô kiểm tra lại đánh số câu trong Phần ${rn}.`);
     }
   }
 
