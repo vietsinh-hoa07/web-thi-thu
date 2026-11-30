@@ -4,6 +4,8 @@
  * Chỉ dùng module có sẵn của Node.js (http, fs, path, crypto), không cần npm install.
  * - Trang chủ /            : danh sách đề đang mở
  * - Trang thi /thi/<examId>: học sinh làm bài, nộp -> chấm ở server, lưu bài nộp
+ * - Bản in   /print/<examId>: trang in đề giấy (chỉ câu hỏi, không đáp án)
+ *                            để học sinh tải về in ra làm lại
  * - Quản lý  /admin        : đăng nhập mật khẩu, thêm đề (tải file JSON hoặc file
  *                            Word .docx theo mẫu), bật/tắt, xoá đề, xem bài nộp
  *                            theo từng đề, xuất CSV. File Word mẫu: /mau-de-thi.docx
@@ -929,6 +931,127 @@ function serveFile(res, file) {
 }
 function csvCell(v) { return '"' + String(v ?? '').replace(/"/g, '""') + '"'; }
 
+// ---------- Trang in đề giấy (/print/<examId>) ----------
+// Trang HTML độc lập, thân thiện với in ấn, dựng từ JSON đề đã lưu: CHỈ có
+// câu hỏi (Phần I kèm 4 phương án, Phần II kèm ô Đúng/Sai để học sinh tick
+// tay trên giấy, Phần III kèm dòng trống ghi đáp án) — TUYỆT ĐỐI không có
+// đáp án đúng, không có hướng dẫn giải, không có dữ liệu của bất kỳ học
+// sinh nào, bất kể chế độ mở đáp án của đề. Học sinh mở trang này từ nút
+// "Tải đề về để in / làm lại" ở màn hình kết quả và màn hình xem lại bài
+// để in ra giấy làm lại.
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+// Chữ có xuống dòng (vd bảng số liệu chép ngay trong thân câu): escape
+// trước rồi mới đổi ký tự xuống dòng thành <br> để giữ bố cục khi in.
+const escBr = (s) => esc(s).replace(/\r\n|\r|\n/g, '<br>');
+function printImgHtml(q) {
+  if (!q) return '';
+  const list = (Array.isArray(q.images) && q.images.length) ? q.images : (q.image ? [q.image] : []);
+  return list.map((src) => `<img class="qimg" src="${esc(src)}" alt="Hình minh họa">`).join('');
+}
+// Phương án Phần I trong đề lưu trữ là object {A, B, C, D}; chấp nhận cả
+// dạng mảng để trang in không vỡ nếu gặp đề ở dạng khác.
+function printOptionRows(q) {
+  const letters = ['A', 'B', 'C', 'D'];
+  if (Array.isArray(q.options)) return q.options.map((t, i) => ({ key: letters[i], text: t }));
+  return letters.filter((k) => q.options && q.options[k] !== undefined).map((k) => ({ key: k, text: q.options[k] }));
+}
+function renderPrintExam(exam) {
+  const h = exam.header || {};
+  const orgLine = h.so || h.org || '';
+  const schoolLine = h.school || h.title || '';
+  const meta = [
+    exam.subject ? `Môn: ${esc(exam.subject)}` : '',
+    exam.grade ? esc(exam.grade) : '',
+    exam.code ? `Mã đề: ${esc(exam.code)}` : '',
+    exam.durationMinutes ? `Thời gian làm bài: ${esc(exam.durationMinutes)} phút` : '',
+  ].filter(Boolean).join(' &nbsp;•&nbsp; ');
+  const part1 = (exam.part1 || []).map((q, i) => `
+    <div class="q"><p class="qtext"><b>Câu ${i + 1}.</b> ${escBr(q.question)}</p>${printImgHtml(q)}
+    ${printOptionRows(q).map((op) => `<p class="opt"><b>${esc(op.key)}.</b> ${escBr(op.text)}</p>`).join('')}
+    </div>`).join('');
+  const part2 = (exam.part2 || []).map((q, i) => `
+    <div class="q"><p class="qtext"><b>Câu ${i + 1}.</b> ${escBr(q.question)}</p>${printImgHtml(q)}
+    ${(q.items || []).map((it, j) => `<p class="item"><b>${esc(it.label || 'abcd'[j] || String(j + 1))})</b> ${escBr(it.text)} <span class="tf">Đúng ☐ &nbsp; Sai ☐</span></p>`).join('')}
+    </div>`).join('');
+  const part3 = (exam.part3 || []).map((q, i) => `
+    <div class="q"><p class="qtext"><b>Câu ${i + 1}.</b> ${escBr(q.question)}</p>${printImgHtml(q)}
+    <p class="blank">Đáp án: ………………………………</p>
+    </div>`).join('');
+  return `<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${esc(exam.title)} — Bản in</title>
+<style>
+  body { font-family: "Times New Roman", Times, serif; font-size: 14pt; line-height: 1.45; color: #000; margin: 24px auto; max-width: 820px; padding: 0 16px; }
+  .toolbar { text-align: center; margin-bottom: 20px; }
+  .toolbar button { font-family: inherit; font-size: 13pt; padding: 8px 22px; border: 1px solid #16a34a; background: #16a34a; color: #fff; border-radius: 8px; cursor: pointer; }
+  .school-head { text-align: center; }
+  .school-head .org { text-transform: uppercase; }
+  .school-head .school { font-weight: bold; text-transform: uppercase; }
+  h1.title { text-align: center; font-size: 16pt; margin: 14px 0 4px; text-transform: uppercase; }
+  .meta { text-align: center; margin: 2px 0; }
+  .note { text-align: center; font-style: italic; margin: 2px 0 10px; }
+  .student-line { margin: 10px 0 4px; }
+  h2.part { font-size: 14pt; margin: 18px 0 8px; text-transform: uppercase; }
+  .part-note { font-style: italic; margin: 0 0 8px; }
+  .q { margin: 0 0 12px; break-inside: avoid; page-break-inside: avoid; }
+  .qtext { margin: 0 0 4px; }
+  .opt { margin: 2px 0 2px 24px; }
+  .item { margin: 2px 0 2px 24px; }
+  .tf { white-space: nowrap; font-weight: bold; }
+  .blank { margin: 4px 0 0 24px; }
+  img.qimg { display: block; max-width: 100%; height: auto; margin: 6px auto; }
+  @page { margin: 18mm 16mm; }
+  @media print {
+    body { margin: 0; max-width: none; padding: 0; }
+    .toolbar { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="toolbar"><button type="button" onclick="window.print()">🖨 In đề / Lưu PDF</button></div>
+<div class="school-head">
+${orgLine ? `<div class="org">${esc(orgLine)}</div>` : ''}
+${schoolLine ? `<div class="school">${esc(schoolLine)}</div>` : ''}
+${h.schoolYear ? `<div>${esc(h.schoolYear)}</div>` : ''}
+</div>
+<h1 class="title">${esc(exam.title)}</h1>
+${meta ? `<p class="meta">${meta}</p>` : ''}
+${h.note ? `<p class="note">${escBr(h.note)}</p>` : ''}
+<p class="student-line">Họ và tên: ………………………………………… &nbsp;&nbsp; Lớp: ……………</p>
+<h2 class="part">Phần I</h2>
+<p class="part-note">Học sinh chọn một phương án đúng nhất cho mỗi câu hỏi.</p>
+${part1}
+<h2 class="part">Phần II</h2>
+<p class="part-note">Với mỗi ý a), b), c), d), học sinh chọn Đúng hoặc Sai.</p>
+${part2}
+<h2 class="part">Phần III</h2>
+<p class="part-note">Học sinh ghi đáp án của mỗi câu vào dòng trống dưới câu hỏi.</p>
+${part3}
+</body>
+</html>`;
+}
+// Trang thông báo đơn giản cho trang in (đề không tồn tại / đề đang đóng)
+function renderPrintNotice(title, msg) {
+  return `<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${esc(title)}</title>
+<style>
+  body { font-family: "Times New Roman", Times, serif; font-size: 14pt; color: #000; margin: 48px auto; max-width: 640px; padding: 0 16px; text-align: center; }
+</style>
+</head>
+<body>
+<h1>${esc(title)}</h1>
+<p>${esc(msg)}</p>
+</body>
+</html>`;
+}
+
 // ---------- Handler (dùng chung cho server thường và serverless) ----------
 const handler = async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
@@ -940,6 +1063,17 @@ const handler = async (req, res) => {
     if (req.method === 'GET' && p === '/admin') return serveFile(res, path.join(PUBLIC_DIR, 'admin.html'));
     const thiMatch = p.match(/^\/thi\/([a-z0-9-]+)$/i);
     if (req.method === 'GET' && thiMatch) return serveFile(res, path.join(PUBLIC_DIR, 'exam.html'));
+    // Trang in đề giấy cho học sinh tải về in / làm lại (chỉ câu hỏi, không
+    // đáp án — xem renderPrintExam). Đề không tồn tại -> 404; đề đang tắt
+    // (active === false) -> HTTP 200 kèm trang thông báo "Đề đang đóng" để
+    // học sinh theo đường dẫn vẫn đọc được lý do, không thấy nội dung đề.
+    const printMatch = p.match(/^\/print\/([a-z0-9-]+)$/i);
+    if (req.method === 'GET' && printMatch) {
+      const exam = (await loadExams()).find((e) => e.id === printMatch[1]);
+      if (!exam) return send(res, 404, renderPrintNotice('Không tìm thấy đề', 'Đề này không tồn tại hoặc đã bị xoá.'), 'text/html; charset=utf-8');
+      if (exam.active === false) return send(res, 200, renderPrintNotice('Đề đang đóng', 'Đề này hiện đang đóng nên chưa tải về được. Em quay lại sau khi giáo viên mở đề nhé.'), 'text/html; charset=utf-8');
+      return send(res, 200, renderPrintExam(exam), 'text/html; charset=utf-8');
+    }
     if (req.method === 'GET' && ['/style.css', '/home.js', '/exam.js', '/admin.js'].includes(p))
       return serveFile(res, path.join(PUBLIC_DIR, p.slice(1)));
     // Hình minh họa của câu hỏi (public/img/...): chỉ phục vụ file nằm trong
