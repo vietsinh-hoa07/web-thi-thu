@@ -205,10 +205,16 @@ const AI_PART_NAMES = { 1: 'Phần I', 2: 'Phần II', 3: 'Phần III' };
 function aiSummaryLine(e) {
   const r = e.aiReview;
   if (!r) return '';
+  const failed = r.failedParts || 0;
   let s;
-  if (r.errors + r.warnings === 0) s = 'Đã duyệt AI: ✓ không phát hiện nghi vấn';
-  else s = `Đã duyệt AI: ⛔ ${r.errors} lỗi nghi · ⚠️ ${r.warnings} lưu ý`;
-  if (r.partial) s += ' (duyệt dở — thiếu 1 phần)';
+  if (failed >= 3) s = 'Đã duyệt AI: ⛔ duyệt thất bại cả 3 phần — hãy bấm Duyệt lại';
+  else if (r.errors + r.warnings === 0 && !failed && !r.partial) s = 'Đã duyệt AI: ✓ không phát hiện nghi vấn';
+  else if (r.errors + r.warnings === 0 && !failed) s = 'Đã duyệt AI: ⚠️ duyệt dở — có phần chưa duyệt được, hãy bấm Duyệt lại';
+  else {
+    s = `Đã duyệt AI: ⛔ ${r.errors} lỗi nghi · ⚠️ ${r.warnings} lưu ý`;
+    if (failed) s += ` (duyệt dở — ${failed} phần lỗi)`;
+    else if (r.partial) s += ' (duyệt dở)';
+  }
   return `<br><span class="muted">${s}</span>`;
 }
 
@@ -257,6 +263,7 @@ window.runAiReview = async (id, where) => {
   const all = [];
   const partErrors = {};
   let partial = false;
+  let usedModel = null;
   for (const part of [1, 2, 3]) {
     if (prog) prog.textContent = `Đang duyệt ${AI_PART_NAMES[part]}…`;
     try {
@@ -264,20 +271,21 @@ window.runAiReview = async (id, where) => {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ examId: id, part }),
       });
+      if (r.model) usedModel = r.model;
       all.push(...(r.findings || []));
     } catch (e) { partial = true; partErrors[part] = e.message; }
   }
   try {
     await api('/api/admin/ai-review-save', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ examId: id, findings: all, partial }),
+      body: JSON.stringify({ examId: id, findings: all, partial, partErrors, model: usedModel || undefined }),
     });
   } catch (e) {
     if (prog) prog.textContent = 'Không lưu được báo cáo: ' + e.message;
     if (btn) btn.disabled = false;
     return;
   }
-  aiReportsCache[id] = { at: new Date().toISOString(), model: aiStatus.model, findings: all, partial, partErrors };
+  aiReportsCache[id] = { at: new Date().toISOString(), model: usedModel || aiStatus.model, findings: all, partial, partErrors };
   try { examsCache = await api('/api/admin/exams'); } catch { /* giữ cache cũ nếu tải lại lỗi */ }
   renderExams();
   // Tự mở báo cáo vừa duyệt để giáo viên xem ngay, tại đúng nơi vừa bấm nút
