@@ -212,7 +212,7 @@ function aiSummaryLine(e) {
   return `<br><span class="muted">${s}</span>`;
 }
 
-function renderAiReportHtml(report, examId) {
+function renderAiReportHtml(report, examId, where) {
   const findings = (report && report.findings) || [];
   const partErrors = (report && report.partErrors) || {};
   let html = '';
@@ -227,7 +227,7 @@ function renderAiReportHtml(report, examId) {
       `<p style="margin:2px 0 2px 14px">${f.level === 'error' ? '⛔' : '⚠️'} Câu ${f.num} — ${esc(f.issue)}${f.detail ? ': ' + esc(f.detail) : ''}</p>`).join('');
   }
   html += '<p class="muted" style="margin:6px 0 2px">Báo cáo của AI chỉ là gợi ý tham khảo — thầy/cô là người quyết định cuối cùng.</p>';
-  if (examId) html += `<p style="margin:4px 0 2px"><button class="btn secondary small" onclick="runAiReview('${examId}')">Duyệt lại</button></p>`;
+  if (examId) html += `<p style="margin:4px 0 2px"><button class="btn secondary small" onclick="runAiReview('${examId}'${where ? `, '${where}'` : ''})">Duyệt lại</button></p>`;
   return html;
 }
 
@@ -247,9 +247,12 @@ window.toggleAiReport = async (id) => {
   box.style.display = 'block';
 };
 
-window.runAiReview = async (id) => {
-  const btn = $('aiBtn_' + id);
-  const prog = $('aiProg_' + id);
+window.runAiReview = async (id, where) => {
+  // 'upload': nút và báo cáo nằm ngay trong tab Tải đề lên (hậu tố U_);
+  // mặc định: ở tab Cài đặt đề (hậu tố _).
+  const suf = where === 'upload' ? 'U_' : '_';
+  const btn = $('aiBtn' + suf + id);
+  const prog = $('aiProg' + suf + id);
   if (btn) btn.disabled = true;
   const all = [];
   const partErrors = {};
@@ -277,10 +280,28 @@ window.runAiReview = async (id) => {
   aiReportsCache[id] = { at: new Date().toISOString(), model: aiStatus.model, findings: all, partial, partErrors };
   try { examsCache = await api('/api/admin/exams'); } catch { /* giữ cache cũ nếu tải lại lỗi */ }
   renderExams();
-  // Tự mở báo cáo vừa duyệt để giáo viên xem ngay
-  const box = $('aiReport_' + id);
-  if (box) { box.innerHTML = renderAiReportHtml(aiReportsCache[id], id); box.style.display = 'block'; }
+  // Tự mở báo cáo vừa duyệt để giáo viên xem ngay, tại đúng nơi vừa bấm nút
+  const box = $('aiReport' + suf + id);
+  if (box) { box.innerHTML = renderAiReportHtml(aiReportsCache[id], id, where); box.style.display = 'block'; }
 };
+
+// Sau khi tải đề lên thành công (và AI đã cấu hình): hiện luôn nút duyệt
+// cho chính đề vừa tải ngay trong tab Tải đề lên, khỏi phải chuyển tab.
+function showUploadAi(res) {
+  const box = $('uploadAi');
+  if (!box) return;
+  const e = res && res.exam;
+  if (!res || !res.aiHint || !e || !e.id) { box.style.display = 'none'; box.innerHTML = ''; return; }
+  box.innerHTML = `
+      <p style="margin:2px 0"><b>Đề vừa tải:</b> ${esc(e.title)} <span class="muted">(đang tắt — học sinh chưa thấy đề này)</span></p>
+      <div class="flex" style="margin-top:6px;align-items:center">
+        <button class="btn secondary small" id="aiBtnU_${e.id}" onclick="runAiReview('${e.id}', 'upload')">🤖 Duyệt bằng AI</button>
+        <span class="muted" id="aiProgU_${e.id}"></span>
+      </div>
+      <div id="aiReportU_${e.id}" style="display:none;margin-top:6px"></div>
+      <p class="muted" style="margin:6px 0 2px">Xem xong báo cáo, qua tab “Cài đặt đề” để Bật đề khi sẵn sàng.</p>`;
+  box.style.display = 'block';
+}
 
 function aiBlock(e) {
   if (!aiStatus.configured) return '';
@@ -389,7 +410,8 @@ $('uploadBtn').addEventListener('click', async () => {
     }
     msg.className = 'ok';
     msg.innerHTML = `Đã thêm đề thành công! Link thi để gửi học sinh: <b>${location.origin}${res.link}</b> (bấm “Copy link” ở tab “Cài đặt đề”).` +
-      (res.aiHint ? ' Đề đang ở trạng thái tắt — hãy bấm “Duyệt bằng AI” ở tab Cài đặt đề, xem báo cáo rồi Bật đề khi sẵn sàng.' : '');
+      (res.aiHint ? ' Đề đang ở trạng thái tắt — bấm nút “Duyệt bằng AI” ngay bên dưới để AI soi trước, xem báo cáo rồi qua tab Cài đặt đề Bật đề khi sẵn sàng.' : '');
+    showUploadAi(res);
     $('upTitle').value = '';
     $('upSubject').value = '';
     $('upDuration').value = '';
