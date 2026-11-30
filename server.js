@@ -746,6 +746,28 @@ function ommlText(node) {
 function ommlToText(xml) {
   return ommlText(ommlParse(xml));
 }
+// Đánh dấu đáp án nằm TRONG khối công thức Equation Editor: giáo viên có
+// thể tô đỏ/gạch chân ngay trong công thức — Word ghi màu/gạch chân vào
+// <w:rPr> lồng trong từng <m:r> của công thức. Quét các <m:r> của khối:
+// chỉ cần một run công thức được đánh dấu thì cả khối mang cờ đó (khối được
+// gộp thành một run chữ duy nhất nên độ chi tiết là tới mức cả khối). Quy
+// tắc nhận diện màu đỏ/gạch chân giống hệt run chữ thường.
+function ommlMarkFlags(blockXml) {
+  let red = false;
+  let underline = false;
+  const rRe = /<m:r(?:\s[^>]*)?>([\s\S]*?)<\/m:r>/g;
+  let m;
+  while ((m = rRe.exec(blockXml))) {
+    const rPr = (m[1].match(/<w:rPr>([\s\S]*?)<\/w:rPr>/) || [, ''])[1];
+    if (!rPr) continue;
+    const cm = rPr.match(/<w:color[^>]*w:val="([0-9a-fA-F]{6})"/);
+    if (cm && isRedColor(cm[1])) red = true;
+    const um = rPr.match(/<w:u(?:\s[^>]*)?\/?>/);
+    if (um && !/w:val="none"/.test(um[0])) underline = true;
+    if (red && underline) break;
+  }
+  return { red, underline };
+}
 // Tách XML thành các đoạn (paragraph); mỗi đoạn gồm các run {text, red,
 // underline} và imageIds: danh sách Id quan hệ của các hình chèn trong đoạn
 // (theo đúng thứ tự xuất hiện — hình vẽ DrawingML qua <a:blip r:embed>,
@@ -785,10 +807,14 @@ function docxParagraphs(xml) {
         if (va && text) text = mapScriptChars(text, va[1] === 'subscript' ? SUB_CHARS : SUP_CHARS);
         if (text) runs.push({ text, red, underline });
       } else if (rm[2] !== undefined || rm[3] !== undefined) {
-        // Khối công thức Equation Editor: đổi thành run chữ thường (không
-        // mang đánh dấu đáp án).
+        // Khối công thức Equation Editor: đổi thành run chữ thường. Đánh
+        // dấu đáp án (tô đỏ/gạch chân) nằm ngay trong công thức — nếu có —
+        // được ghi nhận cho cả run qua ommlMarkFlags.
         const txt = ommlToText(rm[0]);
-        if (txt) runs.push({ text: txt, red: false, underline: false });
+        if (txt) {
+          const mf = ommlMarkFlags(rm[0]);
+          runs.push({ text: txt, red: mf.red, underline: mf.underline });
+        }
       }
       // <w:r/> tự đóng không có chữ — bỏ qua
     }
@@ -835,6 +861,9 @@ function parseDocxExam(buf, formMeta) {
   const part1 = [];
   const part2 = [];
   const part3 = [];
+  // Số thứ tự câu đã chốt theo từng phần — dùng cho bước kiểm tra cấu trúc
+  // sau khi đọc xong (mỗi phần phải có câu và số câu phải liên tục từ 1).
+  const partNums = { 1: [], 2: [], 3: [] };
   let part = 0;
   let cur = null;      // câu đang đọc
   let curItem = null;  // ý đang đọc (Phần II)
@@ -897,6 +926,7 @@ function parseDocxExam(buf, formMeta) {
 
   function finishQuestion() {
     if (!cur) return;
+    if (partNums[part]) partNums[part].push(cur.num);
     if (part === 1) {
       const marked = ['A', 'B', 'C', 'D'].filter((k) => cur.marks[k]);
       if (marked.length === 0) fail(`Phần I Câu ${cur.num}: chưa thấy đáp án được tô đỏ/gạch chân`);
@@ -1034,6 +1064,26 @@ function parseDocxExam(buf, formMeta) {
     else cur.question += '\n' + t;
   }
   finishQuestion();
+
+  // ----- Kiểm tra cấu trúc sau khi đọc xong -----
+  // Chặn mất câu lặng lẽ: mỗi phần phải đọc được ít nhất một câu và số câu
+  // trong phần phải liên tục từ 1. Hai nguyên nhân hay gặp nhất: (1) giáo
+  // viên dùng nút đánh số tự động (Numbering) của Word — số câu nằm trong
+  // thuộc tính đánh số chứ không nằm trong chữ nên web không thấy "Câu N."
+  // nào; (2) gõ sai dấu sau số câu ("Câu 1:" thay vì "Câu 1.") khiến câu
+  // đó không được nhận diện, bị gộp vào câu trước rồi biến mất — kiểm tra
+  // tính liên tục sẽ bắt được cả hai.
+  const PART_ROMAN = { 1: 'I', 2: 'II', 3: 'III' };
+  for (const p of [1, 2, 3]) {
+    const nums = partNums[p];
+    const rn = PART_ROMAN[p];
+    if (!nums.length)
+      fail(`Phần ${rn}: không đọc được câu hỏi nào. Thầy/cô kiểm tra: tiêu đề 'PHẦN ${rn}' còn trong file không, và các câu phải được đánh số bằng chữ gõ tay dạng 'Câu 1.' (không dùng nút đánh số tự động của Word, không dùng 'Câu 1:').`);
+    for (let i = 0; i < nums.length; i++) {
+      if (nums[i] !== i + 1)
+        fail(`Phần ${rn}: đang chờ Câu ${i + 1} nhưng lại thấy Câu ${nums[i]} — có thể Câu ${i + 1} bị gõ sai định dạng (ví dụ 'Câu ${i + 1}:' thay vì 'Câu ${i + 1}.') hoặc bị thiếu. Thầy/cô kiểm tra lại đánh số câu trong Phần ${rn}.`);
+    }
+  }
 
   // Thông tin giáo viên nhập ở form tải đề (đã kiểm tra hợp lệ ở handler)
   // ghi đè các dòng thông tin tương ứng đọc từ file: nhờ vậy file Word thiếu
