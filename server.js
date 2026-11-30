@@ -1273,7 +1273,7 @@ const handler = async (req, res) => {
       const subs = await loadSubs();
 
       if (req.method === 'GET' && p === '/api/admin/me')
-        return send(res, 200, { id: me.id, username: me.username, displayName: me.displayName, role: me.role });
+        return send(res, 200, { id: me.id, username: me.username, displayName: me.displayName, role: me.role, school: me.id === SUPER_ADMIN.id ? "Trường THPT Cư M'gar, Đắk Lắk" : (me.school || '') });
 
       if (req.method === 'GET' && p === '/api/admin/exams')
         return send(res, 200, (await loadExams())
