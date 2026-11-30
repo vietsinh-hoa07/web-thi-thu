@@ -1,5 +1,12 @@
 // Trang thi /thi/<examId>: tải đề (không có đáp án), bấm giờ, nộp bài -> server chấm
 const examId = location.pathname.split('/').pop();
+// Chế độ xem trước của giáo viên: link /thi/<id>?preview=1 mở từ trang
+// quản lý. Server chỉ gắn cờ preview vào dữ liệu đề khi người mở đã đăng
+// nhập quản lý và có quyền với đề này (chủ đề hoặc quản trị). Ở chế độ này
+// trang thi hiển thị y như học sinh thấy nhưng nộp thử KHÔNG gửi bài lên
+// hệ thống và không tự lưu bản làm dở.
+const wantPreview = new URLSearchParams(location.search).get('preview') === '1';
+let previewMode = false;
 let exam = null;
 let timerInt = null;
 let submitted = false;
@@ -237,7 +244,7 @@ function applyDisplayAnswers(da) {
 }
 
 function saveAttempt() {
-  if (!attemptActive || submitted || !disp || !attemptDeadline) return;
+  if (previewMode || !attemptActive || submitted || !disp || !attemptDeadline) return;
   try {
     localStorage.setItem(ATTEMPT_KEY, JSON.stringify({
       v: 1,
@@ -283,10 +290,22 @@ function showRestoreNotice() {
 }
 // ==== HẾT PHẦN TỰ LƯU BÀI ĐANG LÀM DỞ ====
 
-fetch('/api/exams/' + encodeURIComponent(examId))
+fetch('/api/exams/' + encodeURIComponent(examId) + (wantPreview ? '?preview=1' : ''))
   .then(async (r) => { if (!r.ok) throw new Error((await r.json()).error || 'Lỗi tải đề'); return r.json(); })
   .then((data) => {
     exam = data;
+    if (data.preview) {
+      previewMode = true;
+      const bar = document.createElement('div');
+      bar.style.cssText = 'background:#fff3cd;color:#664d03;border:1px solid #ffecb5;padding:10px 14px;border-radius:8px;font-weight:600;text-align:center;margin:0 0 12px';
+      bar.textContent = '🔎 ĐANG XEM TRƯỚC — Giao diện như học sinh thấy. Đây không phải bài thi: đáp án thử và lần nộp thử ở chế độ này KHÔNG được lưu vào kết quả.';
+      const wrap = document.querySelector('.wrap');
+      if (wrap) wrap.insertBefore(bar, wrap.firstChild);
+      document.getElementById('name').value = 'Giáo viên xem trước';
+      document.getElementById('className').value = '—';
+      const rs = document.getElementById('reviewSection');
+      if (rs) rs.style.display = 'none';
+    }
     document.getElementById('exam-title').textContent = exam.title;
     // Banner gọn theo yêu cầu: chỉ tên đề (đề số mấy + môn), tên giáo viên
     // chủ đề (chỉ họ tên, không kèm trường/môn), môn và thời gian. Không hiện
@@ -398,8 +417,9 @@ function startAttempt(saved) {
 document.getElementById('startBtn').addEventListener('click', () => {
   if (!exam) return;
   // Ưu tiên khôi phục lượt làm dở đã lưu trên chính máy này (nếu còn): họ
-  // tên/lớp lấy theo bản đã lưu, học sinh không phải nhập lại.
-  const saved = loadAttemptRecord();
+  // tên/lớp lấy theo bản đã lưu, học sinh không phải nhập lại. Chế độ xem
+  // trước luôn bắt đầu mới, không đọc bản lưu dở của học sinh trên máy này.
+  const saved = previewMode ? null : loadAttemptRecord();
   if (saved) {
     document.getElementById('name').value = saved.name || '';
     document.getElementById('className').value = saved.className || '';
@@ -436,6 +456,17 @@ async function submitExam(auto = false, reason = '') {
   attemptActive = false;
   if (timerInt) clearInterval(timerInt);
   document.getElementById('warnModal').style.display = 'none';
+  if (previewMode) {
+    // Xem trước: KHÔNG gửi bài lên hệ thống — chỉ hiện thông báo tại chỗ.
+    document.getElementById('examForm').style.display = 'none';
+    document.getElementById('timer').style.display = 'none';
+    const box = document.getElementById('result');
+    box.style.display = 'block';
+    box.innerHTML = '<h3>🔎 Xem trước — bài làm thử không được lưu</h3>'
+      + '<p>Đây là chế độ xem trước dành cho giáo viên. Bài làm thử vừa rồi <b>không được nộp lên hệ thống</b> và không xuất hiện trong kết quả thi của học sinh.</p>'
+      + '<p><button class="btn secondary" type="button" onclick="location.reload()">Xem trước lại từ đầu</button></p>';
+    return;
+  }
   const payload = {
     examId,
     name: document.getElementById('name').value.trim(),

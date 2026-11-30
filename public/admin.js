@@ -333,6 +333,7 @@ function renderExams() {
       <span class="muted">Đảo đề: <b>${e.shuffle ? 'Đang bật' : 'Đang tắt'}</b></span>${aiStatus.configured ? aiSummaryLine(e) : ''}
       <div class="flex" style="margin-top:6px">
         <button class="btn secondary small" onclick="copyLink('${e.id}')">Copy link</button>
+        <button class="btn secondary small" onclick="previewExam('${e.id}')">👁 Xem trước</button>
         <button class="btn secondary small" onclick="toggleExam('${e.id}', ${!e.active})">${e.active ? 'Tắt đề' : 'Bật đề'}</button>
         <button class="btn danger small" onclick="deleteExam('${e.id}')">Xoá đề</button>
       </div>
@@ -360,6 +361,12 @@ function renderExams() {
 window.copyLink = (id) => {
   const url = `${location.origin}/thi/${id}`;
   navigator.clipboard.writeText(url).then(() => alert('Đã copy link: ' + url)).catch(() => prompt('Copy link này:', url));
+};
+window.previewExam = (id) => {
+  // Mở giao diện đề đúng như học sinh thấy (kể cả khi đề đang tắt) ở tab
+  // mới; trang thi nhận diện phiên đăng nhập quản lý qua cookie và chạy
+  // chế độ xem trước — nộp thử không lưu bài nộp nào.
+  window.open('/thi/' + id + '?preview=1', '_blank');
 };
 window.toggleExam = async (id, active) => {
   await api('/api/admin/exams/' + id, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ active }) });
