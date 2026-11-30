@@ -1486,7 +1486,18 @@ function sessionUser(req) {
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
 function serveFile(res, file) {
   if (!fs.existsSync(file)) return send(res, 404, 'Không tìm thấy trang', 'text/plain; charset=utf-8');
-  send(res, 200, fs.readFileSync(file), MIME[path.extname(file)] || 'application/octet-stream');
+  const ext = path.extname(file);
+  const buf = fs.readFileSync(file);
+  // Trang và mã trang (html/css/js): dặn trình duyệt không dùng bản đã lưu
+  // trong máy mà luôn kiểm tra/lấy bản mới nhất từ máy chủ. Trước đây
+  // thiếu chỉ thị này nên điện thoại của giáo viên còn chạy mã trang cũ
+  // sau khi web đã cập nhật (vd trang xem trước không hiện nút Quay lại
+  // và nút Sửa mới). Hình ảnh giữ nguyên cách phục vụ cũ.
+  if (['.html', '.css', '.js'].includes(ext)) {
+    res.writeHead(200, { 'Content-Type': MIME[ext], 'Content-Length': buf.length, 'Cache-Control': 'no-cache' });
+    return res.end(buf);
+  }
+  send(res, 200, buf, MIME[ext] || 'application/octet-stream');
 }
 function csvCell(v) { return '"' + String(v ?? '').replace(/"/g, '""') + '"'; }
 
