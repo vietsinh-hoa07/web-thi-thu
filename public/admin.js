@@ -360,9 +360,11 @@ window.toggleAiReportU = async (id) => {
 
 function aiBlock(e) {
   if (!aiStatus.configured) return '';
+  // Nút "Duyệt bằng AI" đã chuyển lên làm nút ĐẦU TIÊN trong hàng nút
+  // chính của đề ở renderExams (theo yêu cầu của anh Sinh 30/11/2026);
+  // khối này chỉ còn nút xem báo cáo + dòng tiến trình + khung báo cáo.
   return `
       <div class="flex" style="margin-top:6px;align-items:center">
-        <button class="btn secondary small" id="aiBtn_${e.id}" onclick="runAiReview('${e.id}')">🤖 Duyệt bằng AI</button>
         ${e.aiReview ? `<button class="btn secondary small" onclick="toggleAiReport('${e.id}')">Xem báo cáo</button>` : ''}
         <span class="muted" id="aiProg_${e.id}"></span>
       </div>
@@ -379,6 +381,7 @@ function renderExams() {
       <span class="muted">Xem đáp án của học sinh: <b>${esc(ansModeLabel(e))}</b></span><br>
       <span class="muted">Đảo đề: <b>${e.shuffle ? 'Đang bật' : 'Đang tắt'}</b></span>${aiStatus.configured ? aiSummaryLine(e) : ''}
       <div class="flex" style="margin-top:6px">
+        ${aiStatus.configured ? `<button class="btn secondary small" id="aiBtn_${e.id}" onclick="runAiReview('${e.id}')">🤖 Duyệt bằng AI</button>` : ''}
         <button class="btn secondary small" onclick="copyLink('${e.id}')">Copy link</button>
         <button class="btn secondary small" onclick="previewExam('${e.id}')">👁 Xem trước</button>
         <button class="btn secondary small" onclick="toggleExam('${e.id}', ${!e.active})">${e.active ? 'Tắt đề' : 'Bật đề'}</button>
