@@ -37,6 +37,15 @@ const zlib = require('zlib');
 
 const PORT = process.env.PORT || 3000;
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin101';
+// ---------- AI duyệt đề (Google Gemini) ----------
+// Tính năng "Duyệt bằng AI" CHỈ bật khi có khoá GEMINI_API_KEY trong biến môi
+// trường; không có khoá thì toàn bộ API/UI của tính năng ẩn đi và hành vi của
+// hệ thống giữ nguyên như trước. GEMINI_MODEL / GEMINI_API_BASE có giá trị mặc
+// định, chỉ đổi khi cần (API_BASE để kiểm thử bằng máy chủ giả lập).
+const GEMINI_API_KEY = process.env.GEMINI_API_KEY || '';
+const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+const GEMINI_API_BASE = (process.env.GEMINI_API_BASE || 'https://generativelanguage.googleapis.com').replace(/\/+$/, '');
+const AI_CONFIGURED = Boolean(GEMINI_API_KEY);
 const ROOT = __dirname;
 const PUBLIC_DIR = path.join(ROOT, 'public');
 // Thư mục dữ liệu: mặc định là data/ trong thư mục dự án (Render/VPS/máy nhà — dữ liệu bền).
@@ -474,6 +483,148 @@ function examSummary(exam, subs) {
     shuffle: exam.shuffle === true,
     submissionCount: subs ? subs.filter((s) => s.examId === exam.id).length : undefined,
   };
+}
+
+// ---------- AI duyệt đề trước khi mở cho học sinh (Google Gemini) ----------
+// Luồng: giáo viên bấm "Duyệt bằng AI" -> trang quản lý gọi lần lượt 3 lượt
+// POST /api/admin/ai-review (mỗi lượt MỘT phần I/II/III, tránh một request quá
+// dài) -> gom các nghi vấn rồi POST /api/admin/ai-review-save để lưu báo cáo
+// vào chính object đề (trường aiReview). AI CHỈ báo cáo nghi vấn, tuyệt đối
+// không sửa đề; giáo viên là người quyết định cuối cùng.
+const AI_REVIEW_SYSTEM_PROMPT = `Bạn là một giáo viên giàu kinh nghiệm, đang duyệt (phản biện) một đề thi trước khi cho học sinh làm. Người dùng sẽ gửi cho bạn MỘT phần của đề thi (Phần I, Phần II hoặc Phần III) kèm đáp án mà giáo viên đã đánh dấu. Nhiệm vụ của bạn là tự giải độc lập từng câu rồi đối chiếu với đáp án đã đánh dấu, và chỉ ra những chỗ nghi ngờ có sai sót.
+
+Cách duyệt theo từng phần:
+- Phần I (trắc nghiệm 4 phương án A–D): tự giải từng câu, so với đáp án chữ cái đã đánh dấu.
+- Phần II (Đúng/Sai): xét TỪNG ý a, b, c, d của từng câu một cách độc lập, so với dấu Đúng/Sai đã đánh dấu; khi báo lỗi phải ghi rõ là ý nào (a/b/c/d).
+- Phần III (trả lời ngắn, đáp án là một số): tự tính lại từ đầu, so với đáp án số đã đánh dấu (nếu đề có kèm lời giải, kiểm tra luôn lời giải đó).
+
+Mức độ (level) của mỗi nghi vấn:
+- "error" — nhiều khả năng là lỗi thật, cần sửa trước khi cho học sinh làm. Gồm:
+  + Đáp án đã đánh dấu không khớp với kết quả bạn tự giải/tự tính. Trong "detail" ghi rõ đáp án đúng theo bạn và lý do ngắn gọn.
+  + Câu tính toán thiếu dữ kiện thiết yếu nên không giải ra được đáp án. Đặc biệt lưu ý: học sinh KHÔNG được dùng bảng tuần hoàn, nên nếu câu hỏi cần nguyên tử khối của nguyên tố mà đề không cho sẵn thì đó là thiếu dữ kiện.
+  + Có hai câu trùng lặp nội dung trong cùng phần, hoặc trong một câu có hai phương án giống hệt nhau.
+- "warning" — điểm cần lưu ý, giáo viên nên xem lại. Gồm:
+  + Đáp án Phần III có hơn 1 chữ số thập phân (phiếu trả lời ngắn của học sinh chỉ ghi được tối đa 1 chữ số thập phân).
+  + Bài tập dạng đốt cháy chất hữu cơ rồi suy ra công thức từ sản phẩm cháy (chương trình giáo dục phổ thông mới hạn chế dạng bài này).
+  + Câu hỏi chỉ thiếu dữ kiện phụ, vẫn giải được nhưng phải giả định thêm.
+  + Diễn đạt khó hiểu hoặc dễ gây hiểu nhầm, lỗi chính tả, ký hiệu hoá học/toán học viết sai, đáp án số thiếu đơn vị.
+
+Nguyên tắc:
+- Chỉ báo khi THẬT SỰ nghi vấn sau khi đã giải kỹ. Nếu một phần không có vấn đề gì, trả về mảng findings rỗng — đó là kết quả đúng và đáng quý, đừng cố tìm lỗi cho có.
+- Một số câu có hình minh hoạ đính kèm mà bạn không nhìn thấy được (đề sẽ ghi chú "[Câu này có hình minh hoạ đính kèm]"): bỏ qua mọi khía cạnh phụ thuộc vào hình, không báo lỗi vì "thiếu hình" hay "không đủ dữ kiện" đối với phần nội dung nằm trong hình.
+- Không nhận xét về độ khó, cấu trúc đề hay những việc ngoài danh sách trên.
+- Trả về DUY NHẤT một object JSON đúng định dạng sau, không thêm bất kỳ chữ nào ngoài JSON:
+{"findings":[{"num":1,"level":"error","issue":"mô tả ngắn gọn vấn đề","detail":"giải thích ngắn gọn, nêu đáp án đúng nếu là lệch đáp án"}]}
+Trong đó "num" là số thứ tự của câu trong phần được gửi, "level" chỉ là "error" hoặc "warning".`;
+
+// Chuẩn hoá danh sách nghi vấn (dù đến từ AI hay từ client gửi lưu): số câu
+// nguyên 1–200, level chỉ nhận "error"/"warning" (khác -> "warning"), chuỗi
+// cắt tối đa 500 ký tự, tối đa 100 nghi vấn. fixedPart có giá trị khi danh
+// sách chắc chắn thuộc về một phần (kết quả của một lượt gọi AI); khi lưu báo
+// cáo tổng hợp thì mỗi nghi vấn tự mang trường part của nó.
+function sanitizeFindings(list, fixedPart) {
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  for (const f of list) {
+    if (!f || typeof f !== 'object') continue;
+    const num = parseInt(f.num, 10);
+    if (!Number.isFinite(num) || num < 1 || num > 200) continue;
+    const part = fixedPart || parseInt(f.part, 10);
+    if (![1, 2, 3].includes(part)) continue;
+    out.push({
+      part,
+      num,
+      level: f.level === 'error' ? 'error' : 'warning',
+      issue: String(f.issue ?? '').trim().slice(0, 500),
+      detail: String(f.detail ?? '').trim().slice(0, 500),
+    });
+    if (out.length >= 100) break;
+  }
+  return out;
+}
+
+// Tóm tắt báo cáo AI để gửi kèm danh sách đề cho trang quản lý (bản đầy đủ
+// chỉ lấy qua endpoint riêng khi giáo viên bấm "Xem báo cáo").
+function aiReviewSummary(exam) {
+  const r = exam.aiReview;
+  if (!r || !Array.isArray(r.findings)) return null;
+  return {
+    at: r.at || null, model: r.model || null, partial: !!r.partial,
+    errors: r.findings.filter((f) => f.level === 'error').length,
+    warnings: r.findings.filter((f) => f.level !== 'error').length,
+  };
+}
+
+// Dựng nội dung gửi cho AI: một phần của đề, kèm đáp án đã đánh dấu để AI đối
+// chiếu. Câu có hình minh hoạ được ghi chú rõ để AI bỏ qua phần nội dung hình.
+function buildAiReviewPrompt(exam, part) {
+  const lines = [];
+  lines.push(`Tên đề: ${exam.title || ''}`);
+  lines.push(`Môn: ${exam.subject || ''}${exam.grade ? ' — Lớp ' + exam.grade : ''}`);
+  const imgNote = (q) => (q.image || (Array.isArray(q.images) && q.images.length)) ? ' [Câu này có hình minh hoạ đính kèm]' : '';
+  if (part === 1) {
+    lines.push('Phần I — Trắc nghiệm: mỗi câu có 4 phương án A–D, kèm đáp án đúng do giáo viên đánh dấu.');
+    (exam.part1 || []).forEach((q, i) => {
+      lines.push('', `Câu ${i + 1}. ${q.question}${imgNote(q)}`);
+      for (const k of ['A', 'B', 'C', 'D']) lines.push(`${k}. ${q.options ? q.options[k] ?? '' : ''}`);
+      lines.push(`Đáp án đã đánh dấu: ${q.answer}`);
+    });
+  } else if (part === 2) {
+    lines.push('Phần II — Đúng/Sai: mỗi câu có 4 ý, kèm dấu Đúng/Sai do giáo viên đánh dấu cho từng ý.');
+    (exam.part2 || []).forEach((q, i) => {
+      lines.push('', `Câu ${i + 1}. ${q.question}${imgNote(q)}`);
+      (q.items || []).forEach((it, j) => {
+        const label = it.label || 'abcd'[j] || String(j + 1);
+        lines.push(`${label}) ${it.text} — Đáp án đã đánh dấu: ${isTrueVal(it.answer) ? 'Đúng' : 'Sai'}`);
+      });
+    });
+  } else {
+    lines.push('Phần III — Trả lời ngắn: đáp án là một số, kèm đáp án do giáo viên cung cấp và lời giải (nếu có).');
+    (exam.part3 || []).forEach((q, i) => {
+      lines.push('', `Câu ${i + 1}. ${q.question}${imgNote(q)}`);
+      lines.push(`Đáp án đã đánh dấu: ${q.answer}`);
+      if (q.explanation) lines.push(`Lời giải kèm theo: ${q.explanation}`);
+    });
+  }
+  lines.push('', 'Hãy duyệt phần này theo đúng hướng dẫn và trả về JSON.');
+  return lines.join('\n');
+}
+
+function aiHttpError(status, message) { const e = new Error(message); e.aiStatus = status; return e; }
+// Bỏ lớp vỏ ```json ... ``` nếu mô hình bọc JSON trong khối mã markdown
+function stripJsonFences(text) {
+  const t = String(text || '').trim();
+  const m = t.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+  return m ? m[1] : t;
+}
+// Gọi Gemini duyệt MỘT phần của đề; trả về danh sách nghi vấn đã chuẩn hoá.
+// Lỗi được ném kèm aiStatus để endpoint dịch thành đúng mã HTTP theo đặc tả.
+async function callGeminiReview(exam, part) {
+  let res;
+  try {
+    res = await fetch(`${GEMINI_API_BASE}/v1beta/models/${GEMINI_MODEL}:generateContent`, {
+      method: 'POST',
+      headers: { 'x-goog-api-key': GEMINI_API_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: AI_REVIEW_SYSTEM_PROMPT }] },
+        contents: [{ role: 'user', parts: [{ text: buildAiReviewPrompt(exam, part) }] }],
+        generationConfig: { temperature: 0.2, maxOutputTokens: 8192, responseMimeType: 'application/json' },
+      }),
+      signal: AbortSignal.timeout(120000),
+    });
+  } catch {
+    throw aiHttpError(502, 'AI đang bận hoặc lỗi (mã kết nối) — thử lại sau.');
+  }
+  if (!res.ok) throw aiHttpError(502, `AI đang bận hoặc lỗi (mã ${res.status}) — thử lại sau.`);
+  const data = await res.json().catch(() => null);
+  const cand = data && Array.isArray(data.candidates) ? data.candidates[0] : null;
+  const text = cand && cand.content && Array.isArray(cand.content.parts)
+    ? cand.content.parts.map((x) => x.text || '').join('') : '';
+  let parsed = null;
+  try { parsed = JSON.parse(stripJsonFences(text)); } catch { parsed = null; }
+  if (!parsed || !Array.isArray(parsed.findings))
+    throw aiHttpError(502, 'AI trả về định dạng không đọc được — hãy bấm duyệt lại.');
+  return sanitizeFindings(parsed.findings, part);
 }
 
 // ---------- Kiểm tra đề tải lên ----------
@@ -1536,10 +1687,47 @@ const handler = async (req, res) => {
       if (req.method === 'GET' && p === '/api/admin/me')
         return send(res, 200, { id: me.id, username: me.username, displayName: me.displayName, role: me.role, school: me.id === SUPER_ADMIN.id ? "Trường THPT Cư M'gar, Đắk Lắk" : (me.school || '') });
 
+      // ===== AI duyệt đề (Gemini) — chỉ hoạt động khi đã cấu hình khoá =====
+      if (req.method === 'GET' && p === '/api/admin/ai-status')
+        return send(res, 200, { configured: AI_CONFIGURED, model: AI_CONFIGURED ? GEMINI_MODEL : null });
+
+      // Duyệt MỘT phần của đề bằng AI (trang quản lý gọi 3 lượt cho 3 phần).
+      // Quyền như các thao tác quản lý đề khác: chủ đề hoặc quản trị chính,
+      // ngoài phạm vi thì trả 404 như không tồn tại.
+      if (req.method === 'POST' && p === '/api/admin/ai-review') {
+        const body = await readBody(req);
+        if (!AI_CONFIGURED) return send(res, 503, { error: 'Chưa cấu hình khóa AI (GEMINI_API_KEY) trên máy chủ.' });
+        const part = Number(body.part);
+        if (![1, 2, 3].includes(part)) return send(res, 400, { error: 'part phải là 1, 2 hoặc 3' });
+        const exam = (await loadExams()).find((e) => e.id === body.examId);
+        if (!exam || !canManage(exam)) return send(res, 404, { error: 'Không tìm thấy đề' });
+        try {
+          const findings = await callGeminiReview(exam, part);
+          return send(res, 200, { findings });
+        } catch (e) {
+          return send(res, e.aiStatus || 502, { error: e.message });
+        }
+      }
+
+      // Lưu báo cáo duyệt AI (trang quản lý gom đủ 3 phần rồi gửi một lần;
+      // partial = true khi có phần duyệt thất bại giữa chừng).
+      if (req.method === 'POST' && p === '/api/admin/ai-review-save') {
+        const body = await readBody(req);
+        const exams = await loadExams();
+        const exam = exams.find((e) => e.id === body.examId);
+        if (!exam || !canManage(exam)) return send(res, 404, { error: 'Không tìm thấy đề' });
+        exam.aiReview = {
+          at: new Date().toISOString(), model: GEMINI_MODEL,
+          findings: sanitizeFindings(body.findings), partial: !!body.partial,
+        };
+        await saveExams(exams);
+        return send(res, 200, { ok: true });
+      }
+
       if (req.method === 'GET' && p === '/api/admin/exams')
         return send(res, 200, (await loadExams())
           .filter((e) => canManage(e))
-          .map((e) => ({ ...examSummary(e, subs), ownerId: ownerOf(e) })));
+          .map((e) => ({ ...examSummary(e, subs), ownerId: ownerOf(e), aiReview: aiReviewSummary(e) })));
 
       if (req.method === 'POST' && p === '/api/admin/exams') {
         // Giới hạn body nâng lên 32 MB cho riêng endpoint này vì file Word
@@ -1574,7 +1762,11 @@ const handler = async (req, res) => {
         // Cài đặt mở đáp án trong file đề (không bắt buộc): chuẩn hoá về
         // "off"/null nếu không khai, giữ nguyên explanation từng câu nếu có
         const settings = normalizeAnswerSettings(examData);
-        const exam = { ...examData, active: true, ownerId: me.id, showAnswers: settings.showAnswers, answersReleaseAt: settings.answersReleaseAt, shuffle: examData.shuffle === true };
+        // Khi tính năng AI đã cấu hình: đề mới tải lên ở trạng thái TẮT để
+        // giáo viên duyệt bằng AI và xem báo cáo trước khi mở cho học sinh
+        // (trang quản lý nhận biết qua cờ aiHint trong phản hồi). Chưa cấu
+        // hình AI thì giữ hành vi cũ: đề mở ngay sau khi tải lên.
+        const exam = { ...examData, active: !AI_CONFIGURED, ownerId: me.id, showAnswers: settings.showAnswers, answersReleaseAt: settings.answersReleaseAt, shuffle: examData.shuffle === true };
         exams.push(exam); await saveExams(exams);
         // Lưu hình trích từ file Word (nếu có) sau khi đề đã được tạo — tạo
         // đề thất bại ở các bước trên thì không có hình nào bị lưu mồ côi.
@@ -1593,7 +1785,7 @@ const handler = async (req, res) => {
             throw e;
           }
         }
-        return send(res, 201, { ok: true, exam: { ...examSummary(exam, subs), ownerId: exam.ownerId }, link: `/thi/${exam.id}` });
+        return send(res, 201, { ok: true, exam: { ...examSummary(exam, subs), ownerId: exam.ownerId, aiReview: aiReviewSummary(exam) }, link: `/thi/${exam.id}`, ...(AI_CONFIGURED ? { aiHint: true } : {}) });
       }
       // Giáo viên chỉnh cài đặt mở đáp án của một đề
       const settingsMatch = p.match(/^\/api\/admin\/exams\/([a-z0-9-]+)\/answer-settings$/i);
@@ -1619,6 +1811,14 @@ const handler = async (req, res) => {
         exam.shuffle = body.shuffle;
         await saveExams(exams);
         return send(res, 200, { ok: true, exam: examSummary(exam, subs) });
+      }
+      // Báo cáo duyệt AI đầy đủ của một đề (danh sách đề chỉ kèm bản tóm tắt
+      // đếm số lỗi/lưu ý; trang quản lý gọi endpoint này khi mở báo cáo)
+      const aiReportMatch = p.match(/^\/api\/admin\/exams\/([a-z0-9-]+)\/ai-review$/i);
+      if (aiReportMatch && req.method === 'GET') {
+        const exam = (await loadExams()).find((e) => e.id === aiReportMatch[1]);
+        if (!exam || !canManage(exam)) return send(res, 404, { error: 'Không tìm thấy đề' });
+        return send(res, 200, { aiReview: exam.aiReview || null });
       }
       const examAdminMatch = p.match(/^\/api\/admin\/exams\/([a-z0-9-]+)$/i);
       if (examAdminMatch && req.method === 'PATCH') {
