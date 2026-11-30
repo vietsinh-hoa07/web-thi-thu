@@ -31,7 +31,7 @@ async function showPanel() {
   } catch { return; } // chưa đăng nhập thì giữ nguyên form
   $('loginBox').style.display = 'none';
   $('panel').style.display = 'block';
-  $('meInfo').textContent = `Đăng nhập: ${meCache.displayName} (${meCache.username}) — ${meCache.role === 'admin' ? 'Quản trị' : 'Giáo viên'}`;
+  $('meInfo').textContent = `Đăng nhập: ${meCache.displayName} (${meCache.username}) — ${meCache.role === 'admin' ? 'Quản trị' : 'Giáo viên'}${meCache.school ? ' — ' + meCache.school : ''}`;
   // Mục tài khoản giáo viên chỉ hiện với quản trị chính
   if (meCache.role === 'admin') {
     $('usersCard').style.display = 'block';
