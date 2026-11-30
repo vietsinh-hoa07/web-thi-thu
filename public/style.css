@@ -20,6 +20,13 @@ header.brand p { margin: 2px 0; opacity: .9; font-size: .95rem; }
 .btn.danger:hover { background: #b91c1c; }
 .btn:disabled { opacity: .55; cursor: not-allowed; }
 .btn.small { padding: 6px 12px; font-size: .88rem; }
+/* Nút "Duyệt bằng AI": nền chuyển sắc tím -> xanh dương, chữ trắng, nổi
+   bật hẳn so với các nút trắng viền xanh xung quanh (chất công nghệ/AI) */
+.btn.ai-btn { background: linear-gradient(135deg, #7c3aed 0%, #2563eb 100%); color: #fff; border-color: transparent; }
+.btn.ai-btn:hover { background: linear-gradient(135deg, #8b5cf6 0%, #3b82f6 100%); }
+/* Canh giữa các hàng nút/cài đặt của mỗi đề ở tab Cài đặt đề và hàng nút
+   trong khung duyệt AI ở tab Tải đề lên, cho gọn mắt */
+#examList .flex, #uploadAi .flex { justify-content: center; }
 input[type=text], input[type=password], select { width: 100%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 1rem; margin: 4px 0 12px; }
 label { font-weight: 600; }
 #timer { position: sticky; top: 0; z-index: 5; background: #14532d; color: #fff; text-align: center; font-size: 1.4rem; font-weight: 700; padding: 10px; border-radius: 0 0 12px 12px; display: none; }

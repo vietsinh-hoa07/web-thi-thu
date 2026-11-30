@@ -158,9 +158,32 @@ function toLocalInput(iso) {
   const pad = (n) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
+// Báo "Đã lưu ✓" thoáng hiện rồi mờ dần cạnh một cài đặt vừa tự lưu,
+// để giáo viên biết chắc đã lưu mà không vướng mắt lâu.
+function flashSavedMsg(spanId) {
+  const el = $(spanId);
+  if (!el) return;
+  el.textContent = 'Đã lưu ✓';
+  el.className = 'ok';
+  el.style.transition = 'none';
+  el.style.opacity = '1';
+  if (el._fadeTimer) clearTimeout(el._fadeTimer);
+  el._fadeTimer = setTimeout(() => {
+    el.style.transition = 'opacity .8s';
+    el.style.opacity = '0';
+  }, 2200);
+}
+
 window.ansModeChanged = (id) => {
   const mode = $('ansMode_' + id).value;
   $('ansAt_' + id).style.display = mode === 'scheduled' ? 'block' : 'none';
+  // Tự lưu ngay khi đổi chế độ (bỏ nút Lưu — anh Sinh yêu cầu 30/11/2026).
+  // Riêng chế độ "từ thời điểm": nếu chưa có ngày giờ thì chờ giáo viên
+  // chọn xong ở ô ngày giờ (ô đó cũng tự lưu khi đổi), chưa lưu vội.
+  if (mode !== 'scheduled') { saveAnswerSettings(id); return; }
+  if ($('ansAt_' + id).value) { saveAnswerSettings(id); return; }
+  const msg = $('ansMsg_' + id);
+  if (msg) { msg.textContent = 'Hãy chọn ngày giờ mở đáp án — chọn xong sẽ tự lưu.'; msg.className = 'muted'; msg.style.opacity = '1'; }
 };
 // ----- Cài đặt đảo đề (trộn thứ tự câu và đáp án) -----
 window.saveShuffleSettings = async (id) => {
@@ -173,8 +196,8 @@ window.saveShuffleSettings = async (id) => {
     });
     examsCache = examsCache.map((x) => (x.id === id ? { ...x, ...res.exam } : x));
     renderExams();
-    $('shuffleMsg_' + id).textContent = 'Đã lưu cài đặt đảo đề ✔';
-  } catch (e) { msg.textContent = 'Lỗi: ' + e.message; }
+    flashSavedMsg('shuffleMsg_' + id);
+  } catch (e) { msg.textContent = 'Lỗi: ' + e.message; msg.className = 'err'; msg.style.opacity = '1'; }
 };
 
 window.saveAnswerSettings = async (id) => {
@@ -183,7 +206,7 @@ window.saveAnswerSettings = async (id) => {
   let at = null;
   if (mode === 'scheduled') {
     const v = $('ansAt_' + id).value;
-    if (!v) { msg.textContent = 'Hãy chọn thời điểm mở đáp án trước khi lưu.'; return; }
+    if (!v) { msg.textContent = 'Hãy chọn thời điểm mở đáp án.'; msg.className = 'muted'; msg.style.opacity = '1'; return; }
     at = new Date(v).toISOString();
   }
   try {
@@ -193,8 +216,8 @@ window.saveAnswerSettings = async (id) => {
     });
     examsCache = examsCache.map((x) => (x.id === id ? { ...x, ...res.exam } : x));
     renderExams();
-    $('ansMsg_' + id).textContent = 'Đã lưu cài đặt đáp án ✔';
-  } catch (e) { msg.textContent = 'Lỗi: ' + e.message; }
+    flashSavedMsg('ansMsg_' + id);
+  } catch (e) { msg.textContent = 'Lỗi: ' + e.message; msg.className = 'err'; msg.style.opacity = '1'; }
 };
 
 // ----- Duyệt đề bằng AI (Gemini): AI tự giải lại đề và báo nghi vấn -----
@@ -306,6 +329,13 @@ window.runAiReview = async (id, where) => {
       anchor.after(b);
     }
   }
+  // Dọn trạng thái "đang duyệt": xoá dòng tiến trình, mở lại nút và khôi
+  // phục nhãn nút. Ở tab Cài đặt đề thì renderExams() ở trên đã vẽ lại nút
+  // mới nên các dòng này là vô hại; ở khung tab Tải đề lên (nút không được
+  // vẽ lại) chúng là phần dọn dẹp duy nhất — thiếu chúng thì nút cứ mờ và
+  // dòng "Đang duyệt Phần III…" cứ treo dù báo cáo đã hiện xong.
+  if (prog) prog.textContent = '';
+  if (btn) { btn.disabled = false; btn.textContent = '🤖 Duyệt bằng AI'; }
 };
 
 // Sau khi tải đề lên thành công (và AI đã cấu hình): hiện luôn nút duyệt
@@ -320,7 +350,7 @@ function renderUploadAiBox(e, heading) {
   box.innerHTML = `
       <p style="margin:2px 0"><b>${heading}:</b> ${esc(e.title)} <span class="muted">(${e.active ? 'đang mở' : 'đang tắt — học sinh chưa thấy đề này'})</span></p>
       <div class="flex" style="margin-top:6px;align-items:center">
-        <button class="btn secondary small" id="aiBtnU_${e.id}" onclick="runAiReview('${e.id}', 'upload')">🤖 Duyệt bằng AI</button>
+        <button class="btn ai-btn small" id="aiBtnU_${e.id}" onclick="runAiReview('${e.id}', 'upload')">🤖 Duyệt bằng AI</button>
         ${e.aiReview ? `<button class="btn secondary small" id="aiViewU_${e.id}" onclick="toggleAiReportU('${e.id}')">📄 Xem báo cáo</button>` : ''}
         <span class="muted" id="aiProgU_${e.id}"></span>
       </div>
@@ -395,7 +425,7 @@ function renderExams() {
       <span class="muted">Xem đáp án của học sinh: <b>${esc(ansModeLabel(e))}</b></span><br>
       <span class="muted">Đảo đề: <b>${e.shuffle ? 'Đang bật' : 'Đang tắt'}</b></span>${aiStatus.configured ? aiSummaryLine(e) : ''}
       <div class="flex" style="margin-top:6px">
-        ${aiStatus.configured ? `<button class="btn secondary small" id="aiBtn_${e.id}" onclick="runAiReview('${e.id}')">🤖 Duyệt bằng AI</button>` : ''}
+        ${aiStatus.configured ? `<button class="btn ai-btn small" id="aiBtn_${e.id}" onclick="runAiReview('${e.id}')">🤖 Duyệt bằng AI</button>` : ''}
         ${aiStatus.configured && e.aiReview ? `<button class="btn secondary small" onclick="toggleAiReport('${e.id}')">Xem báo cáo</button>` : ''}
         <button class="btn secondary small" onclick="copyLink('${e.id}')">Copy link</button>
         <button class="btn secondary small" onclick="previewExam('${e.id}')">👁 Xem trước</button>
@@ -408,16 +438,14 @@ function renderExams() {
           <option value="immediate" ${e.showAnswers === 'immediate' ? 'selected' : ''}>Cho xem ngay sau khi nộp</option>
           <option value="scheduled" ${e.showAnswers === 'scheduled' ? 'selected' : ''}>Cho xem từ thời điểm…</option>
         </select>
-        <input type="datetime-local" id="ansAt_${e.id}" value="${toLocalInput(e.answersReleaseAt)}" style="max-width:230px;margin:0;${e.showAnswers === 'scheduled' ? '' : 'display:none'}">
-        <button class="btn secondary small" onclick="saveAnswerSettings('${e.id}')">Lưu cài đặt đáp án</button>
+        <input type="datetime-local" id="ansAt_${e.id}" value="${toLocalInput(e.answersReleaseAt)}" onchange="saveAnswerSettings('${e.id}')" style="max-width:230px;margin:0;${e.showAnswers === 'scheduled' ? '' : 'display:none'}">
         <span class="muted" id="ansMsg_${e.id}"></span>
       </div>
       <div class="flex" style="margin-top:6px;align-items:center">
-        <select id="shuffleSel_${e.id}" style="max-width:250px;margin:0">
+        <select id="shuffleSel_${e.id}" onchange="saveShuffleSettings('${e.id}')" style="max-width:250px;margin:0">
           <option value="off" ${!e.shuffle ? 'selected' : ''}>Không đảo</option>
           <option value="on" ${e.shuffle ? 'selected' : ''}>Đảo thứ tự câu và đáp án</option>
         </select>
-        <button class="btn secondary small" onclick="saveShuffleSettings('${e.id}')">Lưu cài đặt đảo đề</button>
         <span class="muted" id="shuffleMsg_${e.id}"></span>
       </div>${aiBlock(e)}
     </div>`).join('') : '<p>Chưa có đề nào.</p>';
