@@ -292,6 +292,20 @@ window.runAiReview = async (id, where) => {
   // Tự mở báo cáo vừa duyệt để giáo viên xem ngay, tại đúng nơi vừa bấm nút
   const box = $('aiReport' + suf + id);
   if (box) { box.innerHTML = renderAiReportHtml(aiReportsCache[id], id, where); box.style.display = 'block'; }
+  if (where === 'upload' && !$('aiViewU_' + id)) {
+    // Duyệt xong từ tab Tải đề lên: bổ sung nút "📄 Xem báo cáo" vào khung
+    // (nếu chưa có) để giáo viên đóng/mở lại báo cáo tại chỗ, giống bên
+    // tab Cài đặt đề (anh Sinh yêu cầu 30/11/2026).
+    const anchor = $('aiBtnU_' + id);
+    if (anchor) {
+      const b = document.createElement('button');
+      b.className = 'btn secondary small';
+      b.id = 'aiViewU_' + id;
+      b.textContent = '📄 Xem báo cáo';
+      b.onclick = () => window.toggleAiReportU(id);
+      anchor.after(b);
+    }
+  }
 };
 
 // Sau khi tải đề lên thành công (và AI đã cấu hình): hiện luôn nút duyệt
@@ -307,7 +321,7 @@ function renderUploadAiBox(e, heading) {
       <p style="margin:2px 0"><b>${heading}:</b> ${esc(e.title)} <span class="muted">(${e.active ? 'đang mở' : 'đang tắt — học sinh chưa thấy đề này'})</span></p>
       <div class="flex" style="margin-top:6px;align-items:center">
         <button class="btn secondary small" id="aiBtnU_${e.id}" onclick="runAiReview('${e.id}', 'upload')">🤖 Duyệt bằng AI</button>
-        ${e.aiReview ? `<button class="btn secondary small" onclick="toggleAiReportU('${e.id}')">Xem báo cáo</button>` : ''}
+        ${e.aiReview ? `<button class="btn secondary small" id="aiViewU_${e.id}" onclick="toggleAiReportU('${e.id}')">📄 Xem báo cáo</button>` : ''}
         <span class="muted" id="aiProgU_${e.id}"></span>
       </div>
       <div id="aiReportU_${e.id}" style="display:none;margin-top:6px"></div>
@@ -360,12 +374,12 @@ window.toggleAiReportU = async (id) => {
 
 function aiBlock(e) {
   if (!aiStatus.configured) return '';
-  // Nút "Duyệt bằng AI" đã chuyển lên làm nút ĐẦU TIÊN trong hàng nút
-  // chính của đề ở renderExams (theo yêu cầu của anh Sinh 30/11/2026);
-  // khối này chỉ còn nút xem báo cáo + dòng tiến trình + khung báo cáo.
+  // Nút "Duyệt bằng AI" và nút "Xem báo cáo" nằm ở hàng nút chính của đề
+  // trong renderExams (Duyệt AI đầu tiên, Xem báo cáo ngay sau — theo yêu
+  // cầu của anh Sinh 30/11/2026); khối này chỉ còn dòng tiến trình duyệt
+  // và khung chứa báo cáo.
   return `
       <div class="flex" style="margin-top:6px;align-items:center">
-        ${e.aiReview ? `<button class="btn secondary small" onclick="toggleAiReport('${e.id}')">Xem báo cáo</button>` : ''}
         <span class="muted" id="aiProg_${e.id}"></span>
       </div>
       <div id="aiReport_${e.id}" style="display:none;border:1px solid #bbf7d0;background:#f0fdf4;border-radius:8px;padding:8px 12px;margin-top:6px"></div>`;
@@ -382,6 +396,7 @@ function renderExams() {
       <span class="muted">Đảo đề: <b>${e.shuffle ? 'Đang bật' : 'Đang tắt'}</b></span>${aiStatus.configured ? aiSummaryLine(e) : ''}
       <div class="flex" style="margin-top:6px">
         ${aiStatus.configured ? `<button class="btn secondary small" id="aiBtn_${e.id}" onclick="runAiReview('${e.id}')">🤖 Duyệt bằng AI</button>` : ''}
+        ${aiStatus.configured && e.aiReview ? `<button class="btn secondary small" onclick="toggleAiReport('${e.id}')">Xem báo cáo</button>` : ''}
         <button class="btn secondary small" onclick="copyLink('${e.id}')">Copy link</button>
         <button class="btn secondary small" onclick="previewExam('${e.id}')">👁 Xem trước</button>
         <button class="btn secondary small" onclick="toggleExam('${e.id}', ${!e.active})">${e.active ? 'Tắt đề' : 'Bật đề'}</button>
