@@ -43,7 +43,10 @@ const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin101';
 // hệ thống giữ nguyên như trước. GEMINI_MODEL / GEMINI_API_BASE có giá trị mặc
 // định, chỉ đổi khi cần (API_BASE để kiểm thử bằng máy chủ giả lập).
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY || '';
-const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
+// Model dự phòng khi model chính trả 404: từ 18/9/2026 Google chỉ phục vụ
+// dòng 2.5 cho dự án đã từng dùng, khoá/dự án mới gọi sẽ bị 404 NOT_FOUND.
+const GEMINI_FALLBACK_MODELS = ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-3.6-flash'];
 const GEMINI_API_BASE = (process.env.GEMINI_API_BASE || 'https://generativelanguage.googleapis.com').replace(/\/+$/, '');
 const AI_CONFIGURED = Boolean(GEMINI_API_KEY);
 const ROOT = __dirname;
@@ -543,6 +546,16 @@ function sanitizeFindings(list, fixedPart) {
   return out;
 }
 
+// Chuẩn hoá map lỗi theo phần do trang quản lý gửi lên khi lưu báo cáo:
+// chỉ giữ khoá '1'..'3' với chuỗi ngắn, phần nào duyệt thất bại thì có lỗi.
+function sanitizePartErrors(pe) {
+  const out = {};
+  if (pe && typeof pe === 'object') for (const k of ['1', '2', '3']) {
+    if (typeof pe[k] === 'string' && pe[k]) out[k] = pe[k].slice(0, 300);
+  }
+  return out;
+}
+
 // Tóm tắt báo cáo AI để gửi kèm danh sách đề cho trang quản lý (bản đầy đủ
 // chỉ lấy qua endpoint riêng khi giáo viên bấm "Xem báo cáo").
 function aiReviewSummary(exam) {
@@ -552,6 +565,7 @@ function aiReviewSummary(exam) {
     at: r.at || null, model: r.model || null, partial: !!r.partial,
     errors: r.findings.filter((f) => f.level === 'error').length,
     warnings: r.findings.filter((f) => f.level !== 'error').length,
+    failedParts: r.partErrors ? Object.keys(r.partErrors).length : 0,
   };
 }
 
@@ -600,31 +614,40 @@ function stripJsonFences(text) {
 // Gọi Gemini duyệt MỘT phần của đề; trả về danh sách nghi vấn đã chuẩn hoá.
 // Lỗi được ném kèm aiStatus để endpoint dịch thành đúng mã HTTP theo đặc tả.
 async function callGeminiReview(exam, part) {
-  let res;
-  try {
-    res = await fetch(`${GEMINI_API_BASE}/v1beta/models/${GEMINI_MODEL}:generateContent`, {
-      method: 'POST',
-      headers: { 'x-goog-api-key': GEMINI_API_KEY, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: AI_REVIEW_SYSTEM_PROMPT }] },
-        contents: [{ role: 'user', parts: [{ text: buildAiReviewPrompt(exam, part) }] }],
-        generationConfig: { temperature: 0.2, maxOutputTokens: 8192, responseMimeType: 'application/json' },
-      }),
-      signal: AbortSignal.timeout(120000),
-    });
-  } catch {
-    throw aiHttpError(502, 'AI đang bận hoặc lỗi (mã kết nối) — thử lại sau.');
+  // Thử lần lượt: model đã cấu hình trước, rồi các model Flash hiện hành —
+  // model nào trả 404 (không phục vụ cho dự án này) thì chuyển model kế tiếp.
+  const candidates = [...new Set([GEMINI_MODEL, ...GEMINI_FALLBACK_MODELS])];
+  for (const model of candidates) {
+    let res;
+    try {
+      res = await fetch(`${GEMINI_API_BASE}/v1beta/models/${model}:generateContent`, {
+        method: 'POST',
+        headers: { 'x-goog-api-key': GEMINI_API_KEY, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: AI_REVIEW_SYSTEM_PROMPT }] },
+          contents: [{ role: 'user', parts: [{ text: buildAiReviewPrompt(exam, part) }] }],
+          // Không gửi temperature: các model Gemini 3.x đã bỏ tham số này.
+          generationConfig: { maxOutputTokens: 8192, responseMimeType: 'application/json' },
+        }),
+        signal: AbortSignal.timeout(120000),
+      });
+    } catch {
+      throw aiHttpError(502, 'AI đang bận hoặc lỗi (mã kết nối) — thử lại sau.');
+    }
+    if (res.status === 404) continue;
+    if (!res.ok) throw aiHttpError(502, `AI đang bận hoặc lỗi (mã ${res.status}) — thử lại sau.`);
+    const data = await res.json().catch(() => null);
+    const cand = data && Array.isArray(data.candidates) ? data.candidates[0] : null;
+    // Bỏ qua phần "suy nghĩ" (thought) của model, chỉ lấy văn bản trả lời.
+    const text = cand && cand.content && Array.isArray(cand.content.parts)
+      ? cand.content.parts.filter((x) => !x.thought).map((x) => x.text || '').join('') : '';
+    let parsed = null;
+    try { parsed = JSON.parse(stripJsonFences(text)); } catch { parsed = null; }
+    if (!parsed || !Array.isArray(parsed.findings))
+      throw aiHttpError(502, 'AI trả về định dạng không đọc được — hãy bấm duyệt lại.');
+    return { findings: sanitizeFindings(parsed.findings, part), model };
   }
-  if (!res.ok) throw aiHttpError(502, `AI đang bận hoặc lỗi (mã ${res.status}) — thử lại sau.`);
-  const data = await res.json().catch(() => null);
-  const cand = data && Array.isArray(data.candidates) ? data.candidates[0] : null;
-  const text = cand && cand.content && Array.isArray(cand.content.parts)
-    ? cand.content.parts.map((x) => x.text || '').join('') : '';
-  let parsed = null;
-  try { parsed = JSON.parse(stripJsonFences(text)); } catch { parsed = null; }
-  if (!parsed || !Array.isArray(parsed.findings))
-    throw aiHttpError(502, 'AI trả về định dạng không đọc được — hãy bấm duyệt lại.');
-  return sanitizeFindings(parsed.findings, part);
+  throw aiHttpError(502, 'AI đang bận hoặc lỗi (mã 404) — thử lại sau.');
 }
 
 // ---------- Kiểm tra đề tải lên ----------
@@ -1702,8 +1725,8 @@ const handler = async (req, res) => {
         const exam = (await loadExams()).find((e) => e.id === body.examId);
         if (!exam || !canManage(exam)) return send(res, 404, { error: 'Không tìm thấy đề' });
         try {
-          const findings = await callGeminiReview(exam, part);
-          return send(res, 200, { findings });
+          const r = await callGeminiReview(exam, part);
+          return send(res, 200, { findings: r.findings, model: r.model });
         } catch (e) {
           return send(res, e.aiStatus || 502, { error: e.message });
         }
@@ -1717,8 +1740,10 @@ const handler = async (req, res) => {
         const exam = exams.find((e) => e.id === body.examId);
         if (!exam || !canManage(exam)) return send(res, 404, { error: 'Không tìm thấy đề' });
         exam.aiReview = {
-          at: new Date().toISOString(), model: GEMINI_MODEL,
+          at: new Date().toISOString(),
+          model: typeof body.model === 'string' && body.model ? body.model.slice(0, 60) : GEMINI_MODEL,
           findings: sanitizeFindings(body.findings), partial: !!body.partial,
+          partErrors: sanitizePartErrors(body.partErrors),
         };
         await saveExams(exams);
         return send(res, 200, { ok: true });
