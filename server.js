@@ -613,41 +613,54 @@ function stripJsonFences(text) {
 }
 // Gọi Gemini duyệt MỘT phần của đề; trả về danh sách nghi vấn đã chuẩn hoá.
 // Lỗi được ném kèm aiStatus để endpoint dịch thành đúng mã HTTP theo đặc tả.
+const aiDelay = (ms) => new Promise((r) => setTimeout(r, ms));
+
 async function callGeminiReview(exam, part) {
-  // Thử lần lượt: model đã cấu hình trước, rồi các model Flash hiện hành —
-  // model nào trả 404 (không phục vụ cho dự án này) thì chuyển model kế tiếp.
+  // Thử lần lượt: model đã cấu hình trước, rồi các model Flash hiện hành.
+  // Lỗi tạm thời (404 = model không phục vụ dự án này, 429 = quá tần suất,
+  // 500/503 = máy chủ AI bận, hoặc lỗi kết nối/timeout) thì thử lại 1 lần
+  // sau vài giây rồi chuyển sang model kế tiếp.
   const candidates = [...new Set([GEMINI_MODEL, ...GEMINI_FALLBACK_MODELS])];
+  let lastStatus = 0;
   for (const model of candidates) {
-    let res;
-    try {
-      res = await fetch(`${GEMINI_API_BASE}/v1beta/models/${model}:generateContent`, {
-        method: 'POST',
-        headers: { 'x-goog-api-key': GEMINI_API_KEY, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: AI_REVIEW_SYSTEM_PROMPT }] },
-          contents: [{ role: 'user', parts: [{ text: buildAiReviewPrompt(exam, part) }] }],
-          // Không gửi temperature: các model Gemini 3.x đã bỏ tham số này.
-          generationConfig: { maxOutputTokens: 8192, responseMimeType: 'application/json' },
-        }),
-        signal: AbortSignal.timeout(120000),
-      });
-    } catch {
-      throw aiHttpError(502, 'AI đang bận hoặc lỗi (mã kết nối) — thử lại sau.');
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      let res = null;
+      try {
+        res = await fetch(`${GEMINI_API_BASE}/v1beta/models/${model}:generateContent`, {
+          method: 'POST',
+          headers: { 'x-goog-api-key': GEMINI_API_KEY, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: AI_REVIEW_SYSTEM_PROMPT }] },
+            contents: [{ role: 'user', parts: [{ text: buildAiReviewPrompt(exam, part) }] }],
+            // Không gửi temperature: các model Gemini 3.x đã bỏ tham số này.
+            generationConfig: { maxOutputTokens: 8192, responseMimeType: 'application/json' },
+          }),
+          signal: AbortSignal.timeout(90000),
+        });
+      } catch { res = null; }
+      if (!res) { // lỗi kết nối hoặc timeout
+        if (attempt < 2) { await aiDelay(3000); continue; }
+        break;
+      }
+      if ([404, 429, 500, 503].includes(res.status)) {
+        lastStatus = res.status;
+        if (attempt < 2) { await aiDelay(3000); continue; }
+        break;
+      }
+      if (!res.ok) throw aiHttpError(502, `AI đang bận hoặc lỗi (mã ${res.status}) — thử lại sau.`);
+      const data = await res.json().catch(() => null);
+      const cand = data && Array.isArray(data.candidates) ? data.candidates[0] : null;
+      // Bỏ qua phần "suy nghĩ" (thought) của model, chỉ lấy văn bản trả lời.
+      const text = cand && cand.content && Array.isArray(cand.content.parts)
+        ? cand.content.parts.filter((x) => !x.thought).map((x) => x.text || '').join('') : '';
+      let parsed = null;
+      try { parsed = JSON.parse(stripJsonFences(text)); } catch { parsed = null; }
+      if (!parsed || !Array.isArray(parsed.findings))
+        throw aiHttpError(502, 'AI trả về định dạng không đọc được — hãy bấm duyệt lại.');
+      return { findings: sanitizeFindings(parsed.findings, part), model };
     }
-    if (res.status === 404) continue;
-    if (!res.ok) throw aiHttpError(502, `AI đang bận hoặc lỗi (mã ${res.status}) — thử lại sau.`);
-    const data = await res.json().catch(() => null);
-    const cand = data && Array.isArray(data.candidates) ? data.candidates[0] : null;
-    // Bỏ qua phần "suy nghĩ" (thought) của model, chỉ lấy văn bản trả lời.
-    const text = cand && cand.content && Array.isArray(cand.content.parts)
-      ? cand.content.parts.filter((x) => !x.thought).map((x) => x.text || '').join('') : '';
-    let parsed = null;
-    try { parsed = JSON.parse(stripJsonFences(text)); } catch { parsed = null; }
-    if (!parsed || !Array.isArray(parsed.findings))
-      throw aiHttpError(502, 'AI trả về định dạng không đọc được — hãy bấm duyệt lại.');
-    return { findings: sanitizeFindings(parsed.findings, part), model };
   }
-  throw aiHttpError(502, 'AI đang bận hoặc lỗi (mã 404) — thử lại sau.');
+  throw aiHttpError(502, `AI đang bận hoặc lỗi (mã ${lastStatus || 'kết nối'}) — thử lại sau.`);
 }
 
 // ---------- Kiểm tra đề tải lên ----------
