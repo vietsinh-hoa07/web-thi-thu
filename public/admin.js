@@ -47,6 +47,7 @@ async function showPanel() {
     switchTab('upload');
   }
   renderExams();
+  showLatestUploadAi();
   renderFilter();
   loadSubs();
 }
@@ -295,21 +296,67 @@ window.runAiReview = async (id, where) => {
 
 // Sau khi tải đề lên thành công (và AI đã cấu hình): hiện luôn nút duyệt
 // cho chính đề vừa tải ngay trong tab Tải đề lên, khỏi phải chuyển tab.
+// Khung AI ở tab Tải đề lên: nút duyệt cho một đề cụ thể. Hai ngữ cảnh:
+// "Đề vừa tải" (ngay sau khi tải lên trong phiên này) và "Đề tải gần nhất"
+// (khi mở lại trang quản lý — xem showLatestUploadAi).
+let uploadAiMode = null; // 'fresh' | 'latest'
+function renderUploadAiBox(e, heading) {
+  const box = $('uploadAi');
+  if (!box || !e || !e.id) return;
+  box.innerHTML = `
+      <p style="margin:2px 0"><b>${heading}:</b> ${esc(e.title)} <span class="muted">(${e.active ? 'đang mở' : 'đang tắt — học sinh chưa thấy đề này'})</span></p>
+      <div class="flex" style="margin-top:6px;align-items:center">
+        <button class="btn secondary small" id="aiBtnU_${e.id}" onclick="runAiReview('${e.id}', 'upload')">🤖 Duyệt bằng AI</button>
+        ${e.aiReview ? `<button class="btn secondary small" onclick="toggleAiReportU('${e.id}')">Xem báo cáo</button>` : ''}
+        <span class="muted" id="aiProgU_${e.id}"></span>
+      </div>
+      <div id="aiReportU_${e.id}" style="display:none;margin-top:6px"></div>
+      <p class="muted" style="margin:6px 0 2px">${e.active ? 'Đề đang mở — học sinh vào được bằng link riêng của đề.' : 'Xem xong báo cáo, qua tab “Cài đặt đề” để Bật đề khi sẵn sàng.'}</p>`;
+  box.style.display = 'block';
+}
+
 function showUploadAi(res) {
   const box = $('uploadAi');
   if (!box) return;
   const e = res && res.exam;
-  if (!res || !res.aiHint || !e || !e.id) { box.style.display = 'none'; box.innerHTML = ''; return; }
-  box.innerHTML = `
-      <p style="margin:2px 0"><b>Đề vừa tải:</b> ${esc(e.title)} <span class="muted">(đang tắt — học sinh chưa thấy đề này)</span></p>
-      <div class="flex" style="margin-top:6px;align-items:center">
-        <button class="btn secondary small" id="aiBtnU_${e.id}" onclick="runAiReview('${e.id}', 'upload')">🤖 Duyệt bằng AI</button>
-        <span class="muted" id="aiProgU_${e.id}"></span>
-      </div>
-      <div id="aiReportU_${e.id}" style="display:none;margin-top:6px"></div>
-      <p class="muted" style="margin:6px 0 2px">Xem xong báo cáo, qua tab “Cài đặt đề” để Bật đề khi sẵn sàng.</p>`;
-  box.style.display = 'block';
+  if (!res || !res.aiHint || !e || !e.id) { box.style.display = 'none'; box.innerHTML = ''; uploadAiMode = null; return; }
+  uploadAiMode = 'fresh';
+  renderUploadAiBox(e, 'Đề vừa tải');
 }
+
+// Khi mở lại trang quản lý (chưa tải đề mới trong phiên này), khung AI ở
+// tab Tải đề lên vẫn hiện với ĐỀ TẢI GẦN NHẤT của chính giáo viên đang
+// đăng nhập, để bấm duyệt tiếp mà không phải qua tab Cài đặt đề. Trước
+// đây khung chỉ hiện ngay sau khi tải đề xong trong cùng phiên, quay lại
+// sau là không thấy nữa (anh Sinh phản ánh trưa 30/11/2026).
+function showLatestUploadAi() {
+  if (!aiStatus.configured || uploadAiMode === 'fresh') return;
+  const box = $('uploadAi');
+  if (!box) return;
+  const mine = examsCache.filter((e) => meCache && e.ownerId === meCache.id);
+  const latest = mine[mine.length - 1];
+  if (!latest) { box.style.display = 'none'; box.innerHTML = ''; uploadAiMode = null; return; }
+  uploadAiMode = 'latest';
+  renderUploadAiBox(latest, 'Đề tải gần nhất');
+}
+
+// Xem báo cáo AI đã lưu, mở ngay trong khung ở tab Tải đề lên (bản ở tab
+// Cài đặt đề là toggleAiReport).
+window.toggleAiReportU = async (id) => {
+  const box = $('aiReportU_' + id);
+  if (!box) return;
+  if (box.style.display !== 'none') { box.style.display = 'none'; return; }
+  if (!aiReportsCache[id]) {
+    box.innerHTML = '<p class="muted">Đang tải báo cáo…</p>';
+    box.style.display = 'block';
+    try {
+      const r = await api('/api/admin/exams/' + id + '/ai-review');
+      aiReportsCache[id] = r.aiReview || { findings: [] };
+    } catch (e) { box.innerHTML = '<p class="err">Không tải được báo cáo: ' + esc(e.message) + '</p>'; return; }
+  }
+  box.innerHTML = renderAiReportHtml(aiReportsCache[id], id, 'upload');
+  box.style.display = 'block';
+};
 
 function aiBlock(e) {
   if (!aiStatus.configured) return '';
