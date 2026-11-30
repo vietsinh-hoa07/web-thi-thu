@@ -326,6 +326,14 @@ fetch('/api/exams/' + encodeURIComponent(examId) + (wantPreview ? '?preview=1' :
     // Bản hiển thị (có đảo hay không) chỉ dựng khi học sinh bắt đầu làm bài,
     // để mỗi lượt thi nhận một thứ tự ngẫu nhiên riêng.
     disp = buildDisplay(exam, false);
+    if (previewMode) {
+      // Xem trước: vào THẲNG phần câu hỏi ngay khi mở — bỏ qua màn nhập họ
+      // tên/lớp và nút "Bắt đầu làm bài" (họ tên/lớp đã điền sẵn ở trên),
+      // giáo viên bấm "Xem trước" một lần là thấy toàn bộ đề để rà soát
+      // (anh Sinh yêu cầu 30/11/2026). Nộp thử vẫn không lưu bài nộp và
+      // tự lưu nháp vẫn tắt ở chế độ này như trước.
+      startAttempt(null);
+    }
   })
   .catch((e) => {
     document.getElementById('exam-title').textContent = 'Không mở được đề';
