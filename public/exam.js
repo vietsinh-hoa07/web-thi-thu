@@ -50,6 +50,12 @@ document.addEventListener('contextmenu', (e) => { if (attemptActive) e.preventDe
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
+// Nút tải bản in của đề (trang /print/<examId> chỉ có câu hỏi, không có đáp
+// án) để học sinh in ra giấy làm lại. Hiện ở màn hình kết quả ngay sau khi
+// nộp và ở màn hình xem lại bài đã nộp — bất kể giáo viên có mở xem đáp án
+// cho đề hay không, vì bản in không chứa đáp án.
+const printExamBtn = () => `<p><a class="btn secondary" href="/print/${encodeURIComponent(examId)}" target="_blank" rel="noopener">⬇ Tải đề về để in / làm lại</a></p>`;
+
 // ==== LOGIC ĐẢO ĐỀ (hàm thuần — kiểm thử được bằng Node, không cần DOM) ====
 // Khi đề bật "shuffle", mỗi lượt làm bài hiển thị thứ tự câu/ý/phương án đã
 // trộn ngẫu nhiên. Các hàm dưới đây dựng bản hiển thị kèm thông tin ánh xạ
@@ -525,6 +531,7 @@ function showResult(data, my, auto, reason = '') {
     <p class="score">Phần I: <b>${data.scorePart1}</b>/${exam.part1.length * 0.25} &nbsp;•&nbsp; Phần II: <b>${data.scorePart2}</b>/${exam.part2.length} &nbsp;•&nbsp; Phần III: <b>${data.scorePart3}</b>/${exam.part3.length * 0.25}</p>
     <p class="score">Tổng điểm: <b>${data.total}/${exam.part1.length * 0.25 + exam.part2.length + exam.part3.length * 0.25}</b></p>
     <p class="muted">Số lần rời khỏi tab thi: <b>${violations}</b>. Kết quả đã được lưu về cho giáo viên, em không cần gửi lại gì thêm.</p>
+    ${printExamBtn()}
     ${review}`;
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
@@ -552,7 +559,8 @@ function renderReview(data) {
   const head = `
     <h2>Bài đã nộp của ${esc(data.name)} — Lớp ${esc(data.className)}</h2>
     <p class="muted">Nộp lúc: ${fmtDateTime(data.submittedAt)}</p>
-    <p class="score">Phần I: <b>${data.scorePart1}</b> &nbsp;•&nbsp; Phần II: <b>${data.scorePart2}</b> &nbsp;•&nbsp; Phần III: <b>${data.scorePart3}</b> &nbsp;•&nbsp; Tổng điểm: <b>${data.total}</b></p>`;
+    <p class="score">Phần I: <b>${data.scorePart1}</b> &nbsp;•&nbsp; Phần II: <b>${data.scorePart2}</b> &nbsp;•&nbsp; Phần III: <b>${data.scorePart3}</b> &nbsp;•&nbsp; Tổng điểm: <b>${data.total}</b></p>
+    ${printExamBtn()}`;
   if (!data.released) {
     box.innerHTML = head + (data.answersMode === 'scheduled' && data.answersReleaseAt
       ? `<p>Đáp án và hướng dẫn giải sẽ mở lúc <b>${fmtDateTime(data.answersReleaseAt)}</b>. Em quay lại xem sau thời điểm đó nhé.</p>`
