@@ -557,7 +557,7 @@ async function loadSubs() {
   $('subList').innerHTML = list.length ? `
     <table><tr><th>Thời gian nộp</th><th>Đề</th><th>Họ tên</th><th>Lớp</th><th>Điểm</th><th>Rời tab thi</th><th></th></tr>
     ${list.map((s) => `<tr>
-      <td>${new Date(s.submittedAt).toLocaleString('vi-VN')}</td><td>${esc(s.examId)}</td>
+      <td>${new Date(s.submittedAt).toLocaleString('vi-VN')}${typeof s.durationSec === 'number' ? ` <span style="color:#64748b">(${Math.round(s.durationSec / 60)}')</span>` : ''}</td><td>${esc(s.examId)}</td>
       <td>${esc(s.name)}</td><td>${esc(s.className)}</td><td><b>${s.total}</b></td>
       <td>${(s.violations ?? 0) > 0 ? `<b style="color:#b91c1c">${s.violations} lần</b>` : '0'}</td>
       <td class="flex"><button class="btn secondary small" onclick="viewSub('${s.id}')">Xem</button>
@@ -570,6 +570,7 @@ window.viewSub = async (id) => {
   const txt = [
     `${s.name} — Lớp ${s.className} — Đề ${s.examId}`,
     `Nộp lúc: ${new Date(s.submittedAt).toLocaleString('vi-VN')}`,
+    `Thời gian làm bài: ${typeof s.durationSec === 'number' ? Math.round(s.durationSec / 60) + ' phút' : '— (bài nộp trước khi có tính năng này)'}`,
     `Điểm: Phần I ${s.scorePart1} • Phần II ${s.scorePart2} • Phần III ${s.scorePart3} • Tổng ${s.total}`,
     `Số lần rời khỏi tab thi: ${s.violations ?? 0}`,
     '',
