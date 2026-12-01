@@ -622,6 +622,20 @@ Trong đó "num" là số thứ tự của câu trong phần được gửi, "le
 // cắt tối đa 500 ký tự, tối đa 100 nghi vấn. fixedPart có giá trị khi danh
 // sách chắc chắn thuộc về một phần (kết quả của một lượt gọi AI); khi lưu báo
 // cáo tổng hợp thì mỗi nghi vấn tự mang trường part của nó.
+// Lớp lọc cứng chống báo oan (anh Sinh chốt 01/12/2026): bản AI nhỏ đôi khi
+// vẫn xếp một câu vào mục lỗi trong khi chính phần giải của nó thừa nhận đáp
+// án đã đánh dấu khớp/không có lỗi (vd duyệt đề 002: detail ghi "khớp nhau,
+// không có lỗi" mà vẫn báo ⛔). Lệnh duyệt đã cấm việc này nhưng AI không
+// tuân thủ triệt để, nên máy chủ tự loại bỏ mọi nghi vấn mà nội dung của
+// chính nó chứa cụm từ thừa nhận đáp án đúng. Các cụm từ được chọn hẹp để
+// không loại nhầm nghi vấn thật (nghi vấn thật nêu hai giá trị lệch nhau, không
+// bao giờ tự nhận là khớp).
+const AI_ADMISSION_PHRASES = ['khớp nhau', 'không có lỗi', 'không có sai sót', 'khớp với đáp án', 'thực tế đúng', 'hoàn toàn đúng', 'đáp án chính xác'];
+function findingAdmitsCorrect(issue, detail) {
+  const text = (String(issue || '') + ' ' + String(detail || '')).toLowerCase();
+  return AI_ADMISSION_PHRASES.some((p) => text.includes(p));
+}
+
 function sanitizeFindings(list, fixedPart) {
   if (!Array.isArray(list)) return [];
   const out = [];
@@ -631,12 +645,15 @@ function sanitizeFindings(list, fixedPart) {
     if (!Number.isFinite(num) || num < 1 || num > 200) continue;
     const part = fixedPart || parseInt(f.part, 10);
     if (![1, 2, 3].includes(part)) continue;
+    const issue = String(f.issue ?? '').trim().slice(0, 500);
+    const detail = String(f.detail ?? '').trim().slice(0, 500);
+    if (findingAdmitsCorrect(issue, detail)) continue;
     out.push({
       part,
       num,
       level: f.level === 'error' ? 'error' : 'warning',
-      issue: String(f.issue ?? '').trim().slice(0, 500),
-      detail: String(f.detail ?? '').trim().slice(0, 500),
+      issue,
+      detail,
     });
     if (out.length >= 100) break;
   }
