@@ -1773,7 +1773,7 @@ const handler = async (req, res) => {
       if (exam.active === false) return send(res, 200, renderPrintNotice('Đề đang đóng', 'Đề này hiện đang đóng nên chưa tải về được. Em quay lại sau khi giáo viên mở đề nhé.'), 'text/html; charset=utf-8');
       return send(res, 200, renderPrintExam(exam), 'text/html; charset=utf-8');
     }
-    if (req.method === 'GET' && ['/style.css', '/home.js', '/exam.js', '/admin.js', '/favicon.ico', '/favicon.svg', '/apple-touch-icon.png', '/icon-192.png', '/icon-512.png', '/site.webmanifest'].includes(p))
+    if (req.method === 'GET' && ['/style.css', '/home.js', '/exam.js', '/admin.js', '/favicon.ico', '/favicon.svg', '/apple-touch-icon.png', '/icon-192.png', '/icon-512.png', '/site.webmanifest', '/admin.webmanifest'].includes(p))
       return serveFile(res, path.join(PUBLIC_DIR, p.slice(1)));
     // Hình minh họa của câu hỏi (public/img/...): chỉ phục vụ file nằm trong
     // thư mục img, chặn mọi đường dẫn leo ra ngoài (../)
