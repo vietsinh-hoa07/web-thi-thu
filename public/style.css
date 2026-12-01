@@ -28,6 +28,14 @@ header.brand p { margin: 2px 0; opacity: .9; font-size: .95rem; }
    trong khung duyệt AI ở tab Tải đề lên, cho gọn mắt */
 #examList .flex, #uploadAi .flex { justify-content: center; }
 input[type=text], input[type=password], select { width: 100%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 1rem; margin: 4px 0 12px; }
+textarea { width: 100%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 1rem; margin: 4px 0 8px; font-family: inherit; line-height: 1.5; }
+.essay-box { margin: 2px 0 6px; }
+.essay-thumbs { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0; }
+.essay-thumb { position: relative; display: inline-block; }
+.essay-thumb img { width: 84px; height: 84px; object-fit: cover; border-radius: 8px; border: 1px solid #cbd5e1; display: block; }
+.essay-del { position: absolute; top: -8px; right: -8px; width: 24px; height: 24px; border-radius: 50%; border: 1px solid #fca5a5; background: #fff; color: #b91c1c; font-size: 0.8rem; line-height: 1; cursor: pointer; padding: 0; }
+.essay-add { display: inline-block; cursor: pointer; }
+.essay-full { display: block; max-width: 100%; height: auto; margin: 8px auto; border-radius: 8px; border: 1px solid #e2e8f0; }
 label { font-weight: 600; }
 #timer { position: sticky; top: 0; z-index: 5; background: #14532d; color: #fff; text-align: center; font-size: 1.4rem; font-weight: 700; padding: 10px; border-radius: 0 0 12px 12px; display: none; }
 #timer.low { background: #b91c1c; }

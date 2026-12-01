@@ -20,9 +20,13 @@ let attemptActive = false; // true từ lúc bấm "Bắt đầu làm bài" đ�
 let awayNow = false;       // đang trong một "lượt rời" chưa quay lại — để sự kiện
                            // blur và visibilitychange của CÙNG một lần rời không bị đếm 2 lần
 let uiPromptOpen = false;  // đang mở hộp thoại của trình duyệt (confirm nộp bài) thì không tính vi phạm
+let photoPickUntil = 0;    // đang mở máy ảnh/chọn ảnh cho Phần IV tự luận (mốc epoch ms):
+                           // trong khoảng này rời tab KHÔNG tính vi phạm, vì mở máy ảnh
+                           // chụp bài làm bắt buộc phải rời trang thi trong chốc lát
 
 function onLeaveTab() {
   if (previewMode || !attemptActive || submitted || awayNow || uiPromptOpen) return;
+  if (Date.now() < photoPickUntil) return;
   awayNow = true;
   violations++;
   saveAttempt(); // ghi ngay số lần rời tab mới vào bản lưu dở (khôi phục không bị mất)
@@ -108,6 +112,7 @@ function buildDisplay(examData, shuffle, rand) {
       };
     }),
     part3: pick(examData.part3.length).map((o) => ({ question: examData.part3[o].question, image: examData.part3[o].image || null, images: examData.part3[o].images || null, origIndex: o })),
+    part4: pick((examData.part4 || []).length).map((o) => ({ question: examData.part4[o].question, image: examData.part4[o].image || null, images: examData.part4[o].images || null, origIndex: o })),
   };
 }
 
@@ -120,6 +125,7 @@ function canonicalize(disp, displayAnswers) {
   const da1 = displayAnswers.part1 || [];
   const da2 = displayAnswers.part2 || [];
   const da3 = displayAnswers.part3 || [];
+  const da4 = displayAnswers.part4 || [];
   const part1 = new Array(disp.part1.length).fill(null);
   disp.part1.forEach((dq, d) => { part1[dq.origIndex] = da1[d] !== undefined ? da1[d] : null; });
   const part2 = new Array(disp.part2.length).fill(null);
@@ -133,7 +139,13 @@ function canonicalize(disp, displayAnswers) {
   });
   const part3 = new Array(disp.part3.length).fill('');
   disp.part3.forEach((dq, d) => { part3[dq.origIndex] = da3[d] !== undefined ? da3[d] : ''; });
-  return { part1, part2, part3 };
+  // Phần IV: mỗi câu là {text, images} — đổi vị trí câu về thứ tự gốc như Phần III
+  const part4 = new Array(disp.part4.length).fill(null);
+  disp.part4.forEach((dq, d) => {
+    const e = da4[d] || {};
+    part4[dq.origIndex] = { text: e.text || '', images: Array.isArray(e.images) ? e.images : [] };
+  });
+  return { part1, part2, part3, part4 };
 }
 
 // Chữ cái A–D THEO VỊ TRÍ HIỂN THỊ của một key gốc trong câu Phần I đang
@@ -167,6 +179,7 @@ function serializeDisplay() {
     part1: disp.part1.map((dq) => ({ o: dq.origIndex, opts: dq.options.map((op) => op.key) })),
     part2: disp.part2.map((dq) => ({ o: dq.origIndex, items: dq.items.map((it) => it.origItemIndex) })),
     part3: disp.part3.map((dq) => dq.origIndex),
+    part4: disp.part4.map((dq) => dq.origIndex),
   };
 }
 
@@ -187,6 +200,14 @@ function isValidMapping(m, examData) {
   }
   for (const o of m.part3) {
     if (!Number.isInteger(o) || o < 0 || o >= examData.part3.length) return false;
+  }
+  // Phần IV: bản ghi cũ (trước khi có Phần IV) không có trường này — coi
+  // như thứ tự gốc; có thì phải khớp số câu và chỉ số phải hợp lệ
+  const p4len = (examData.part4 || []).length;
+  const m4 = Array.isArray(m.part4) ? m.part4 : identityIndices(p4len);
+  if (m4.length !== p4len) return false;
+  for (const o of m4) {
+    if (!Number.isInteger(o) || o < 0 || o >= p4len) return false;
   }
   return true;
 }
@@ -210,6 +231,7 @@ function buildDisplayFromMapping(examData, m) {
       };
     }),
     part3: m.part3.map((o) => ({ question: examData.part3[o].question, image: examData.part3[o].image || null, images: examData.part3[o].images || null, origIndex: o })),
+    part4: (Array.isArray(m.part4) ? m.part4 : identityIndices((examData.part4 || []).length)).map((o) => ({ question: examData.part4[o].question, image: examData.part4[o].image || null, images: examData.part4[o].images || null, origIndex: o })),
   };
 }
 
@@ -219,6 +241,7 @@ function decanonicalize(dispMap, canon) {
   const c1 = (canon && canon.part1) || [];
   const c2 = (canon && canon.part2) || [];
   const c3 = (canon && canon.part3) || [];
+  const c4 = (canon && canon.part4) || [];
   return {
     part1: dispMap.part1.map((dq) => (c1[dq.origIndex] !== undefined ? c1[dq.origIndex] : null)),
     part2: dispMap.part2.map((dq) => dq.items.map((it) => {
@@ -226,6 +249,10 @@ function decanonicalize(dispMap, canon) {
       return arr[it.origItemIndex] !== undefined ? arr[it.origItemIndex] : null;
     })),
     part3: dispMap.part3.map((dq) => (c3[dq.origIndex] !== undefined ? c3[dq.origIndex] : '')),
+    part4: (dispMap.part4 || []).map((dq) => {
+      const e = c4[dq.origIndex];
+      return e ? { text: e.text || '', images: Array.isArray(e.images) ? e.images : [] } : { text: '', images: [] };
+    }),
   };
 }
 
@@ -241,21 +268,37 @@ function applyDisplayAnswers(da) {
     if (v) { const el = f.querySelector(`input[name="p2_${d}_${e}"][value="${v}"]`); if (el) el.checked = true; }
   }));
   disp.part3.forEach((_, d) => { f.querySelector(`input[name="p3_${d}"]`).value = da.part3[d] || ''; });
+  (disp.part4 || []).forEach((_, d) => {
+    const e = (da.part4 || [])[d] || {};
+    const ta = f.querySelector(`textarea[name="p4_${d}"]`);
+    if (ta) ta.value = e.text || '';
+    essayImages[d] = Array.isArray(e.images) ? [...e.images] : [];
+    renderEssayThumbs(d);
+  });
 }
 
 function saveAttempt() {
   if (previewMode || !attemptActive || submitted || !disp || !attemptDeadline) return;
+  const rec = {
+    v: 1,
+    name: document.getElementById('name').value.trim(),
+    className: document.getElementById('className').value.trim(),
+    deadline: attemptDeadline,
+    answers: collectAnswers(),
+    violations,
+    display: serializeDisplay(),
+  };
   try {
-    localStorage.setItem(ATTEMPT_KEY, JSON.stringify({
-      v: 1,
-      name: document.getElementById('name').value.trim(),
-      className: document.getElementById('className').value.trim(),
-      deadline: attemptDeadline,
-      answers: collectAnswers(),
-      violations,
-      display: serializeDisplay(),
-    }));
-  } catch { /* localStorage bị tắt/đầy: bỏ qua, không làm gián đoạn bài thi */ }
+    localStorage.setItem(ATTEMPT_KEY, JSON.stringify(rec));
+  } catch {
+    // localStorage đầy (thường vì ảnh tự luận dạng base64 quá nặng): lưu lại
+    // bản nhẹ không kèm ảnh — phần chữ và đáp án trắc nghiệm vẫn khôi phục
+    // được, chỉ ảnh chụp là phải chụp lại
+    try {
+      const lite = { ...rec, answers: { ...rec.answers, part4: (rec.answers.part4 || []).map((e) => ({ text: e.text || '', images: [] })) } };
+      localStorage.setItem(ATTEMPT_KEY, JSON.stringify(lite));
+    } catch { /* localStorage bị tắt/đầy: bỏ qua, không làm gián đoạn bài thi */ }
+  }
 }
 
 function clearAttempt() {
@@ -365,6 +408,67 @@ const imgHtml = (q) => {
   return list.map((src) => `<img class="qimg" src="${esc(src)}" alt="Hình minh họa" loading="lazy">`).join('');
 };
 
+// ==== PHẦN IV TỰ LUẬN: ảnh chụp bài làm ====
+// Ảnh học sinh chụp/chọn cho từng câu tự luận, giữ ở biến này theo VỊ TRÍ
+// HIỂN THỊ (phần chữ nằm trong textarea của form). Ảnh được nén ngay trên
+// máy học sinh (cạnh dài tối đa 1024px, JPEG chất lượng 0.72) trước khi
+// lưu/nộp để bài nộp không quá nặng.
+let essayImages = [];
+
+function renderEssayThumbs(d) {
+  const box = document.getElementById('p4thumbs_' + d);
+  if (!box) return;
+  box.innerHTML = (essayImages[d] || []).map((src, i) => `
+    <span class="essay-thumb"><img src="${src}" alt="Ảnh bài làm"><button type="button" class="essay-del" data-p4="${d}" data-i="${i}" title="Xoá ảnh này">✕</button></span>`).join('');
+}
+
+async function compressPhoto(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+    const MAX = 1024;
+    const scale = Math.min(1, MAX / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+    const w = Math.max(1, Math.round((img.naturalWidth || 1) * scale));
+    const h = Math.max(1, Math.round((img.naturalHeight || 1) * scale));
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    c.getContext('2d').drawImage(img, 0, 0, w, h);
+    return c.toDataURL('image/jpeg', 0.72);
+  } finally { URL.revokeObjectURL(url); }
+}
+
+// Bấm nút chụp/chọn ảnh hoặc nút xoá ảnh trong Phần IV (uỷ quyền sự kiện
+// trên form vì các nút này được vẽ động theo từng câu)
+document.getElementById('examForm').addEventListener('click', (e) => {
+  const del = e.target.closest && e.target.closest('.essay-del');
+  if (del) {
+    const d = Number(del.dataset.p4); const i = Number(del.dataset.i);
+    (essayImages[d] || []).splice(i, 1);
+    renderEssayThumbs(d);
+    saveAttempt();
+    return;
+  }
+  // Mở máy ảnh/bộ chọn ảnh: cho 2 phút miễn trừ đếm rời tab (mở máy ảnh
+  // bắt buộc rời trang trong chốc lát, không phải gian lận)
+  if (e.target.closest && e.target.closest('.essay-add')) photoPickUntil = Date.now() + 120000;
+});
+document.getElementById('examForm').addEventListener('change', async (e) => {
+  const inp = e.target;
+  if (!inp.matches || !inp.matches('input[type="file"][data-p4]')) return;
+  photoPickUntil = Date.now() + 60000;
+  const d = Number(inp.dataset.p4);
+  const files = Array.from(inp.files || []);
+  inp.value = '';
+  for (const f of files) {
+    if ((essayImages[d] || []).length >= 4) break;
+    if (!/^image\//.test(f.type || '')) continue;
+    try { (essayImages[d] = essayImages[d] || []).push(await compressPhoto(f)); } catch { /* ảnh lỗi: bỏ qua */ }
+  }
+  renderEssayThumbs(d);
+  photoPickUntil = Date.now() + 15000;
+  saveAttempt();
+});
+
 function renderQuestions() {
   document.getElementById('part1').innerHTML = disp.part1.map((q, d) => `
     <div class="q"><div class="qtext">Câu ${d + 1}. ${esc(q.question)}</div>${imgHtml(q)}
@@ -382,6 +486,24 @@ function renderQuestions() {
   document.getElementById('part3').innerHTML = disp.part3.map((q, d) => `
     <div class="q"><div class="qtext">Câu ${d + 1}. ${esc(q.question)}</div>${imgHtml(q)}
     <input type="text" inputmode="decimal" name="p3_${d}" placeholder="Nhập đáp án (số)"></div>`).join('');
+  // Phần IV tự luận (chỉ hiện khi đề có phần này): mỗi câu một ô gõ bài làm
+  // + nút chụp/chọn ảnh bài làm viết tay
+  const p4card = document.getElementById('part4Card');
+  if (disp.part4 && disp.part4.length) {
+    p4card.style.display = '';
+    document.getElementById('part4').innerHTML = disp.part4.map((q, d) => `
+    <div class="q"><div class="qtext">Câu ${d + 1}. ${esc(q.question)}</div>${imgHtml(q)}
+    <textarea name="p4_${d}" rows="5" placeholder="Gõ bài làm của em vào đây, hoặc làm ra giấy rồi chụp ảnh nộp ở nút bên dưới"></textarea>
+    <div class="essay-box">
+      <div class="essay-thumbs" id="p4thumbs_${d}"></div>
+      <label class="btn secondary small essay-add">📷 Chụp / chọn ảnh bài làm<input type="file" accept="image/*" multiple hidden data-p4="${d}"></label>
+      <span class="muted">Tối đa 4 ảnh mỗi câu. Lúc mở máy ảnh chụp bài làm, hệ thống không tính là rời tab thi.</span>
+    </div></div>`).join('');
+    disp.part4.forEach((_, d) => renderEssayThumbs(d));
+  } else {
+    p4card.style.display = 'none';
+    document.getElementById('part4').innerHTML = '';
+  }
 }
 
 // Một nhịp đồng hồ: thời gian còn lại luôn tính từ deadline đã lưu (không
@@ -418,6 +540,7 @@ function startAttempt(saved) {
     attemptRestored = false;
   }
   awayNow = false;
+  essayImages = (disp.part4 || []).map(() => []);
   renderQuestions();
   if (saved) applyDisplayAnswers(decanonicalize(disp, saved.answers));
   attemptActive = true;
@@ -470,7 +593,11 @@ function collectDisplayAnswers() {
   const part1 = disp.part1.map((_, d) => { const el = f.querySelector(`input[name="p1_${d}"]:checked`); return el ? el.value : null; });
   const part2 = disp.part2.map((q, d) => q.items.map((_, e) => { const el = f.querySelector(`input[name="p2_${d}_${e}"]:checked`); return el ? el.value : null; }));
   const part3 = disp.part3.map((_, d) => f.querySelector(`input[name="p3_${d}"]`).value.trim());
-  return { part1, part2, part3 };
+  const part4 = (disp.part4 || []).map((_, d) => {
+    const ta = f.querySelector(`textarea[name="p4_${d}"]`);
+    return { text: ta ? ta.value : '', images: essayImages[d] || [] };
+  });
+  return { part1, part2, part3, part4 };
 }
 // Đáp án gửi lên server chấm: đã ánh xạ về THỨ TỰ GỐC của đề (định dạng
 // payload nộp bài không đổi dù đề có đảo hay không)
@@ -543,6 +670,8 @@ document.getElementById('examForm').addEventListener('submit', (ev) => {
   });
   const m3 = a.part3.map((v, d) => (v ? null : d + 1)).filter((v) => v !== null);
   if (m3.length) missing.push(`Phần III: câu ${m3.join(', ')}`);
+  const m4 = (a.part4 || []).map((e, d) => ((e.text && e.text.trim()) || (e.images && e.images.length) ? null : d + 1)).filter((v) => v !== null);
+  if (m4.length) missing.push(`Phần IV: câu ${m4.join(', ')}`);
   const text = missing.length
     ? `Em còn chưa làm:\n• ${missing.join('\n• ')}\n\nVẫn nộp bài chứ?`
     : 'Em có chắc muốn nộp bài không?';
@@ -594,7 +723,8 @@ function showResult(data, my, auto, reason = '') {
     <h2>${reason === 'leave' ? 'Bài đã được nộp do rời khỏi tab thi 2 lần' : auto ? 'Hết giờ — bài đã được tự nộp' : 'Đã nộp bài thành công'}</h2>
     ${reason === 'leave' ? '<p class="err">Em đã rời khỏi tab thi lần thứ 2 nên hệ thống tự nộp bài với những đáp án đã làm. Việc này đã được ghi lại cho giáo viên.</p>' : ''}
     <p class="score">Phần I: <b>${data.scorePart1}</b>/${exam.part1.length * 0.25} &nbsp;•&nbsp; Phần II: <b>${data.scorePart2}</b>/${exam.part2.length} &nbsp;•&nbsp; Phần III: <b>${data.scorePart3}</b>/${exam.part3.length * 0.25}</p>
-    <p class="score">Tổng điểm: <b>${data.total}/${exam.part1.length * 0.25 + exam.part2.length + exam.part3.length * 0.25}</b></p>
+    <p class="score">Tổng điểm${data.hasPart4 ? ' trắc nghiệm' : ''}: <b>${data.total}/${exam.part1.length * 0.25 + exam.part2.length + exam.part3.length * 0.25}</b></p>
+    ${data.hasPart4 ? '<p class="score">Phần IV (tự luận): <b>chờ giáo viên chấm</b> — điểm tự luận sẽ được cộng thêm vào tổng điểm. Khi giáo viên chấm xong, em quay lại trang này, nhập họ tên + lớp rồi bấm “Xem lại bài đã nộp” để xem điểm.</p>' : ''}
     <p class="muted">Số lần rời khỏi tab thi: <b>${violations}</b>. Kết quả đã được lưu về cho giáo viên, em không cần gửi lại gì thêm.</p>
     ${printExamBtn()}
     ${review}`;
@@ -624,7 +754,10 @@ function renderReview(data) {
   const head = `
     <h2>Bài đã nộp của ${esc(data.name)} — Lớp ${esc(data.className)}</h2>
     <p class="muted">Nộp lúc: ${fmtDateTime(data.submittedAt)}</p>
-    <p class="score">Phần I: <b>${data.scorePart1}</b> &nbsp;•&nbsp; Phần II: <b>${data.scorePart2}</b> &nbsp;•&nbsp; Phần III: <b>${data.scorePart3}</b> &nbsp;•&nbsp; Tổng điểm: <b>${data.total}</b></p>
+    <p class="score">Phần I: <b>${data.scorePart1}</b> &nbsp;•&nbsp; Phần II: <b>${data.scorePart2}</b> &nbsp;•&nbsp; Phần III: <b>${data.scorePart3}</b> &nbsp;•&nbsp; Tổng điểm${data.hasPart4 ? ' trắc nghiệm' : ''}: <b>${data.total}</b></p>
+    ${data.hasPart4 ? (typeof data.essayScore === 'number'
+      ? `<p class="score">Phần IV (tự luận): <b>${data.essayScore}</b> &nbsp;•&nbsp; Tổng điểm cuối: <b>${data.finalTotal}</b></p>`
+      : '<p class="score">Phần IV (tự luận): <b>chờ giáo viên chấm</b> — điểm tự luận sẽ hiện ở đây khi giáo viên chấm xong.</p>') : ''}
     ${printExamBtn()}`;
   if (!data.released) {
     box.innerHTML = head + (data.answersMode === 'scheduled' && data.answersReleaseAt
@@ -648,6 +781,16 @@ function renderReview(data) {
   h += '<h4>Phần III</h4>' + rv.part3.map((q, i) => `
     <div class="q"><div class="qtext">Câu ${i + 1}. ${esc(q.question)}</div>${imgHtml(q)}
     ${line(q.correct, `Em ghi: ${esc(q.studentAnswer ?? '(trống)')} — Đáp án đúng: ${esc(q.correctAnswer)}`)}${expl(q.explanation)}</div>`).join('');
+  if (Array.isArray(rv.part4) && rv.part4.length) {
+    h += '<h4>Phần IV — Tự luận</h4>' + rv.part4.map((q, i) => `
+    <div class="q"><div class="qtext">Câu ${i + 1}. ${esc(q.question)}</div>${imgHtml(q)}
+    <div style="white-space:pre-wrap;margin:4px 0">${q.studentText ? esc(q.studentText) : '<span class="muted">(không gõ bài làm)</span>'}</div>
+    ${(q.studentImages || []).map((src) => `<img class="essay-full" src="${src}" alt="Ảnh bài làm">`).join('')}
+    ${expl(q.explanation)}</div>`).join('')
+      + (typeof rv.essayScore === 'number'
+        ? `<p class="score">Điểm tự luận của em: <b>${rv.essayScore}</b></p>`
+        : '<p class="muted">Giáo viên chưa chấm phần tự luận.</p>');
+  }
   box.innerHTML = h;
   box.style.display = 'block';
   box.scrollIntoView({ behavior: 'smooth' });
@@ -684,6 +827,7 @@ function publicShapeFromEdit(ed) {
     part1: ed.part1.map((q) => ({ ...keep(q), options: q.options })),
     part2: ed.part2.map((q) => ({ ...keep(q), items: q.items.map((it) => ({ text: it.text })) })),
     part3: ed.part3.map((q) => ({ ...keep(q) })),
+    part4: (ed.part4 || []).map((q) => ({ ...keep(q) })),
   };
 }
 
@@ -777,7 +921,7 @@ function decoratePreview() {
       if (e.key === 'Enter' && e.target.tagName === 'INPUT' && e.target.closest('.pv-editor')) e.preventDefault();
     });
   }
-  [['part1', 1], ['part2', 2], ['part3', 3]].forEach(([cid, part]) => {
+  [['part1', 1], ['part2', 2], ['part3', 3], ['part4', 4]].forEach(([cid, part]) => {
     const cont = document.getElementById(cid);
     if (!cont) return;
     Array.from(cont.children).forEach((block, idx) => {
@@ -828,6 +972,13 @@ function pvEditorHtml(part, idx) {
       </div>`).join('');
     return `<div class="pv-editor">${head}<p class="muted" style="margin:6px 0 2px">Các ý — chọn Đúng/Sai đúng với đáp án:</p>${items}${expl}${tail}</div>`;
   }
+  if (part === 4) {
+    // Tự luận: chỉ sửa nội dung câu hỏi và hướng dẫn chấm (vai trò như lời
+    // giải) — không có đáp án máy chấm
+    return `<div class="pv-editor">${head}<label>Hướng dẫn chấm / đáp án tham khảo</label><textarea id="edexp" rows="2" style="width:100%">${esc(q.explanation || '')}</textarea>${pvImgNote(q)}<p class="err" id="ederr"></p>`
+      + `<button type="button" class="btn small" onclick="pvApply(4, ${idx})">✔ Áp dụng vào bản sửa</button> `
+      + `<button type="button" class="btn secondary small" onclick="pvClose()">Đóng (huỷ sửa câu này)</button></div>`;
+  }
   return `<div class="pv-editor">${head}<label>Đáp án đúng (số)</label><input type="text" id="edans" value="${esc(q.answer)}" style="max-width:200px">${expl}${tail}</div>`;
 }
 
@@ -865,6 +1016,8 @@ window.pvApply = (part, idx) => {
     });
     if (items.some((it) => !it.text)) return err('Có ý đang bị trống nội dung.');
     q.question = question; q.items = items;
+  } else if (part === 4) {
+    q.question = question;
   } else {
     const raw = document.getElementById('edans').value.trim().replace(',', '.');
     const n = parseFloat(raw);
@@ -885,7 +1038,7 @@ window.pvSave = async () => {
   try {
     const r = await fetch('/api/admin/exams/' + encodeURIComponent(examId) + '/content', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ part1: editData.part1, part2: editData.part2, part3: editData.part3 }),
+      body: JSON.stringify({ part1: editData.part1, part2: editData.part2, part3: editData.part3, ...(editData.part4 ? { part4: editData.part4 } : {}) }),
     });
     const data = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(data.error || 'Lưu thất bại');

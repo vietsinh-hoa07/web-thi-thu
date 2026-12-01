@@ -491,6 +491,15 @@ $('uploadBtn').addEventListener('click', async () => {
     msg.textContent = 'Thầy/cô hãy nhập đủ Tên đề, Môn và Thời gian (phút) trước khi tải lên.';
     return;
   }
+  // ID đề ở form (không bắt buộc): có nhập thì dùng ID này cho đề (ghi đè
+  // dòng "ID đề:" trong file Word / trường id trong file JSON); để trống
+  // thì lấy ID từ chính file như trước.
+  const examId = $('upId').value.trim();
+  if (examId && !/^[a-z0-9][a-z0-9-]{1,60}$/.test(examId)) {
+    msg.className = 'err';
+    msg.textContent = 'ID đề không hợp lệ — chỉ dùng chữ thường, số và dấu - (ví dụ thi-thu-003).';
+    return;
+  }
   try {
     let res;
     if (/\.docx$/i.test(f.name)) {
@@ -506,13 +515,14 @@ $('uploadBtn').addEventListener('click', async () => {
       if (!base64) throw new Error('Không đọc được nội dung file Word');
       res = await api('/api/admin/exams', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ docxBase64: base64, filename: f.name, meta: { title, subject, durationMinutes } }),
+        body: JSON.stringify({ docxBase64: base64, filename: f.name, meta: { title, subject, durationMinutes, id: examId || undefined } }),
       });
     } else {
       const exam = JSON.parse(await f.text());
       exam.title = title;
       exam.subject = subject;
       exam.durationMinutes = durationMinutes;
+      if (examId) exam.id = examId;
       res = await api('/api/admin/exams', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(exam) });
     }
     msg.className = 'ok';
@@ -520,6 +530,7 @@ $('uploadBtn').addEventListener('click', async () => {
       (res.aiHint ? ' Đề đang ở trạng thái tắt — bấm nút “Duyệt bằng AI” ngay bên dưới để AI soi trước, xem báo cáo rồi qua tab Cài đặt đề Bật đề khi sẵn sàng.' : '');
     showUploadAi(res);
     $('upTitle').value = '';
+    $('upId').value = '';
     $('upSubject').value = '';
     $('upDuration').value = '';
     showPanel();
@@ -553,6 +564,13 @@ $('deleteAllSubsBtn').addEventListener('click', async () => {
   alert(`Đã xoá ${r.deleted} bài nộp.`);
 });
 
+// Điểm tổng cuối của bài nộp = điểm trắc nghiệm (total) + điểm tự luận
+// giáo viên chấm tay (essayScore). Bài của đề có Phần IV luôn mang trường
+// essayScore (null = chưa chấm); bài của đề không có Phần IV thì không có
+// trường này và điểm tổng cuối chính là total.
+const finalOf = (s) => Math.round(((s.total || 0) + (typeof s.essayScore === 'number' ? s.essayScore : 0)) * 100) / 100;
+const hasEssay = (s) => Object.prototype.hasOwnProperty.call(s, 'essayScore');
+
 async function loadSubs() {
   const id = $('filterExam').value;
   const list = await api('/api/admin/submissions' + (id ? '?examId=' + encodeURIComponent(id) : ''));
@@ -560,7 +578,7 @@ async function loadSubs() {
     <table><tr><th>Thời gian nộp</th><th>Đề</th><th>Họ tên</th><th>Lớp</th><th>Điểm</th><th>Rời tab thi</th><th></th></tr>
     ${list.map((s) => `<tr>
       <td>${new Date(s.submittedAt).toLocaleString('vi-VN')}${typeof s.durationSec === 'number' ? ` <span style="color:#64748b">(${Math.round(s.durationSec / 60)}')</span>` : ''}</td><td>${esc(s.examId)}</td>
-      <td>${esc(s.name)}</td><td>${esc(s.className)}</td><td><b>${s.total}</b></td>
+      <td>${esc(s.name)}</td><td>${esc(s.className)}</td><td>${hasEssay(s) ? (typeof s.essayScore === 'number' ? `<b>${finalOf(s)}</b> <span class="muted">(TN ${s.total} + TL ${s.essayScore})</span>` : `<b>${s.total}</b> <span style="color:#b45309">(chưa chấm TL)</span>`) : `<b>${s.total}</b>`}</td>
       <td>${(s.violations ?? 0) > 0 ? `<b style="color:#b91c1c">${s.violations} lần</b>` : '0'}</td>
       <td class="flex"><button class="btn secondary small" onclick="viewSub('${s.id}')">Xem</button>
       <button class="btn danger small" onclick="delSub('${s.id}')">Xoá</button></td></tr>`).join('')}
@@ -574,6 +592,7 @@ window.viewSub = async (id) => {
     `Nộp lúc: ${new Date(s.submittedAt).toLocaleString('vi-VN')}`,
     `Thời gian làm bài: ${typeof s.durationSec === 'number' ? Math.round(s.durationSec / 60) + ' phút' : '— (bài nộp trước khi có tính năng này)'}`,
     `Điểm: Phần I ${s.scorePart1} • Phần II ${s.scorePart2} • Phần III ${s.scorePart3} • Tổng ${s.total}`,
+    ...(hasEssay(s) ? [`Điểm tự luận: ${typeof s.essayScore === 'number' ? s.essayScore : 'chưa chấm'} • Tổng điểm cuối: ${finalOf(s)}`] : []),
     `Số lần rời khỏi tab thi: ${s.violations ?? 0}`,
     '',
     'Đáp án học sinh đã làm:',
@@ -584,7 +603,46 @@ window.viewSub = async (id) => {
       ' | Phần II: ' + d.correctAnswers.part2.map((q) => q.join('')).join(' ') +
       ' | Phần III: ' + d.correctAnswers.part3.join('; ') : '',
   ].join('\n');
-  $('subDetail').innerHTML = `<h4>Chi tiết bài nộp</h4><pre class="detail">${esc(txt)}</pre>`;
+  // Phần IV tự luận: hiện bài làm (chữ + ảnh chụp) và form chấm điểm tay.
+  // Chi tiết lấy từ endpoint bài nộp đơn lẻ nên có đủ ảnh đầy đủ (danh sách
+  // bài nộp chỉ kèm số ảnh cho nhẹ).
+  let essayHtml = '';
+  const p4 = (d.exam && Array.isArray(d.exam.part4)) ? d.exam.part4 : [];
+  if (p4.length) {
+    const a4 = (s.answers && Array.isArray(s.answers.part4)) ? s.answers.part4 : [];
+    essayHtml = '<h4>Phần IV — Tự luận</h4>' + p4.map((q, i) => {
+      const e = a4[i] || {};
+      return `<div style="margin-bottom:14px"><div><b>Câu ${i + 1}.</b> ${esc(q.question)}</div>`
+        + `<div style="white-space:pre-wrap;margin:6px 0">${e.text ? esc(e.text) : '<span class="muted">(học sinh không gõ bài làm)</span>'}</div>`
+        + (Array.isArray(e.images) ? e.images.map((src) => `<img class="essay-full" src="${src}" alt="Ảnh bài làm">`).join('') : '')
+        + '</div>';
+    }).join('')
+      + `<div class="flex" style="align-items:flex-end;gap:8px;flex-wrap:wrap">
+          <div><label for="essayScoreInput">Điểm tự luận (Phần IV)</label>
+          <input type="number" id="essayScoreInput" min="0" max="10" step="0.25" value="${typeof s.essayScore === 'number' ? s.essayScore : ''}" placeholder="Chưa chấm" style="max-width:170px"></div>
+          <button class="btn small" onclick="gradeEssay('${s.id}')">Lưu điểm tự luận</button>
+          ${typeof s.essayScore === 'number' ? `<button class="btn secondary small" onclick="clearEssay('${s.id}')">Xoá điểm</button>` : ''}
+        </div>
+        <p class="muted">${typeof s.essayScore === 'number' ? `Đã chấm${s.essayGradedBy ? ' bởi ' + esc(s.essayGradedBy) : ''}${s.essayGradedAt ? ' lúc ' + new Date(s.essayGradedAt).toLocaleString('vi-VN') : ''} — tổng điểm cuối: <b>${finalOf(s)}</b>` : 'Chưa chấm tự luận — tổng điểm hiện tại chưa gồm Phần IV.'}</p>`;
+  }
+  $('subDetail').innerHTML = `<h4>Chi tiết bài nộp</h4><pre class="detail">${esc(txt)}</pre>` + essayHtml;
+};
+window.gradeEssay = async (id) => {
+  const v = $('essayScoreInput').value.trim();
+  if (v === '') { alert('Thầy/cô hãy nhập điểm tự luận (từ 0 đến 10).'); return; }
+  try {
+    await api('/api/admin/submissions/' + id + '/essay-score', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ essayScore: v }) });
+    await loadSubs();
+    viewSub(id);
+  } catch (e) { alert('Lưu điểm tự luận thất bại: ' + e.message); }
+};
+window.clearEssay = async (id) => {
+  if (!confirm('Xoá điểm tự luận đã chấm của bài nộp này?')) return;
+  try {
+    await api('/api/admin/submissions/' + id + '/essay-score', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ essayScore: null }) });
+    await loadSubs();
+    viewSub(id);
+  } catch (e) { alert('Xoá điểm tự luận thất bại: ' + e.message); }
 };
 window.delSub = async (id) => {
   if (!confirm('Xoá bài nộp này?')) return;
@@ -638,9 +696,9 @@ function bestByStudent(subs) {
   for (const s of subs) {
     const key = normNameKey(s.name) + '|' + normClassKey(s.className);
     let e = map.get(key);
-    if (!e) { e = { key, name: s.name, className: s.className, best: s.total, count: 0, latestAt: 0 }; map.set(key, e); }
+    if (!e) { e = { key, name: s.name, className: s.className, best: finalOf(s), count: 0, latestAt: 0 }; map.set(key, e); }
     e.count += 1;
-    if (s.total > e.best) e.best = s.total;
+    if (finalOf(s) > e.best) e.best = finalOf(s);
     const t = new Date(s.submittedAt).getTime() || 0;
     if (t >= e.latestAt) { e.latestAt = t; e.name = s.name; e.className = s.className; }
   }
