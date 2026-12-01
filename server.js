@@ -48,18 +48,22 @@ const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
 // dòng 2.5 cho dự án đã từng dùng, khoá/dự án mới gọi sẽ bị 404 NOT_FOUND.
 const GEMINI_FALLBACK_MODELS = ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-3.6-flash'];
 const GEMINI_API_BASE = (process.env.GEMINI_API_BASE || 'https://generativelanguage.googleapis.com').replace(/\/+$/, '');
-// ---------- AI duyệt đề (GitHub Models — model GPT qua API tương thích OpenAI) ----------
-// Khi có AI_API_KEY (token GitHub có quyền Models) thì nút duyệt dùng GitHub
-// Models, mặc định openai/gpt-4.1: chất lượng soi đề hơn hẳn Gemini miễn phí
-// bản lite (anh Sinh chốt đổi 30/11/2026). Chưa có AI_API_KEY thì tự quay về
-// Gemini như trước; không có khoá nào thì tính năng ẩn hẳn. AI_API_BASE để
-// kiểm thử bằng máy chủ giả lập và để đổi nhà cung cấp tương thích OpenAI
-// khác (Groq, OpenRouter...) mà không sửa code.
+// ---------- AI duyệt đề (API tương thích OpenAI — mặc định Groq) ----------
+// Khi có AI_API_KEY thì nút duyệt gọi API tương thích OpenAI tại AI_API_BASE,
+// mặc định Groq với model openai/gpt-oss-120b (anh Sinh chốt 1/12/2026 sau khi
+// GitHub Models bị GitHub đóng cửa ngày 30/7/2026 — endpoint cũ chỉ còn trả
+// chữ "OK", bản GPT-4.1 cài tối 30/11/2026 không chạy được lượt nào). Chưa có
+// AI_API_KEY thì tự quay về Gemini như trước; không có khoá nào thì tính năng
+// ẩn hẳn. Đổi nhà cung cấp tương thích OpenAI khác chỉ cần đổi 3 biến môi
+// trường AI_API_KEY / AI_API_BASE / AI_MODEL, không sửa code.
 const AI_API_KEY = process.env.AI_API_KEY || '';
-const AI_API_BASE = (process.env.AI_API_BASE || 'https://models.github.ai/inference').replace(/\/+$/, '');
-const AI_MODEL = process.env.AI_MODEL || 'openai/gpt-4.1';
-const AI_FALLBACK_MODELS = ['openai/gpt-4.1', 'openai/gpt-4o', 'openai/gpt-4o-mini'];
-const AI_PROVIDER = AI_API_KEY ? 'github-models' : (GEMINI_API_KEY ? 'gemini' : null);
+const AI_API_BASE = (process.env.AI_API_BASE || 'https://api.groq.com/openai/v1').replace(/\/+$/, '');
+const AI_MODEL = process.env.AI_MODEL || 'openai/gpt-oss-120b';
+const AI_FALLBACK_MODELS = (process.env.AI_FALLBACK_MODELS || 'openai/gpt-oss-120b,openai/gpt-oss-20b,qwen/qwen3.8-27b')
+  .split(',').map((s) => s.trim()).filter(Boolean);
+const AI_PROVIDER = AI_API_KEY
+  ? (AI_API_BASE.includes('groq.com') ? 'groq' : 'openai-compatible')
+  : (GEMINI_API_KEY ? 'gemini' : null);
 const AI_ACTIVE_MODEL = AI_API_KEY ? AI_MODEL : GEMINI_MODEL;
 const AI_CONFIGURED = Boolean(AI_API_KEY || GEMINI_API_KEY);
 const ROOT = __dirname;
