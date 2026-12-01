@@ -52,6 +52,8 @@ async function showPanel() {
   }
   renderExams();
   renderFilter();
+  renderCompare();
+  cmpRefreshClasses().catch(() => {});
   loadSubs();
   // Khôi phục đúng mục đang xem trước khi rời trang (mục Tài khoản giáo
   // viên chỉ dành cho quản trị).
@@ -590,6 +592,139 @@ window.delSub = async (id) => {
   $('subDetail').innerHTML = '';
   loadSubs();
 };
+
+// ---------- Đối chiếu 2 đề (điểm danh) ----------
+// Ghép học sinh giữa 2 đề theo họ tên + lớp đã chuẩn hoá: họ tên bỏ dấu
+// tiếng Việt, chữ thường, gộp khoảng trắng (học sinh gõ tên không thống
+// nhất hoa/thường và dấu giữa các lần nộp); lớp viết hoa, bỏ khoảng trắng
+// (12a3 / 12 A3 -> 12A3). Mỗi học sinh nộp nhiều lần chỉ tính 1 người,
+// điểm lấy lần cao nhất, tên hiển thị lấy theo lần nộp mới nhất.
+function normNameKey(s) {
+  return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().replace(/\s+/g, ' ').trim();
+}
+function normClassKey(s) { return String(s || '').toUpperCase().replace(/\s+/g, ''); }
+
+function renderCompare() {
+  const a = $('cmpExamA'), b = $('cmpExamB');
+  if (!a || !b) return;
+  const curA = a.value, curB = b.value;
+  const opts = examsCache.map((e) => `<option value="${e.id}">${esc(e.title)} (${e.id})</option>`).join('');
+  a.innerHTML = opts;
+  b.innerHTML = opts;
+  const ids = examsCache.map((e) => e.id);
+  a.value = ids.includes(curA) ? curA : (ids.includes('thi-thu-001') ? 'thi-thu-001' : (ids[0] || ''));
+  b.value = ids.includes(curB) ? curB : (ids.includes('thi-thu-002') ? 'thi-thu-002' : (ids[1] || ids[0] || ''));
+}
+
+let cmpSubs = { a: [], b: [] };
+async function cmpRefreshClasses() {
+  const aId = $('cmpExamA').value, bId = $('cmpExamB').value;
+  if (!aId || !bId) return;
+  const [subsA, subsB] = await Promise.all([
+    api('/api/admin/submissions?examId=' + encodeURIComponent(aId)),
+    api('/api/admin/submissions?examId=' + encodeURIComponent(bId)),
+  ]);
+  cmpSubs = { a: subsA, b: subsB };
+  const classes = [...new Set([...subsA, ...subsB].map((s) => normClassKey(s.className)).filter(Boolean))].sort();
+  const cur = $('cmpClass').value;
+  $('cmpClass').innerHTML = '<option value="">— Tất cả các lớp —</option>' + classes.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
+  if (classes.includes(cur)) $('cmpClass').value = cur;
+}
+$('cmpExamA').addEventListener('change', () => cmpRefreshClasses().catch(() => {}));
+$('cmpExamB').addEventListener('change', () => cmpRefreshClasses().catch(() => {}));
+
+function bestByStudent(subs) {
+  const map = new Map();
+  for (const s of subs) {
+    const key = normNameKey(s.name) + '|' + normClassKey(s.className);
+    let e = map.get(key);
+    if (!e) { e = { key, name: s.name, className: s.className, best: s.total, count: 0, latestAt: 0 }; map.set(key, e); }
+    e.count += 1;
+    if (s.total > e.best) e.best = s.total;
+    const t = new Date(s.submittedAt).getTime() || 0;
+    if (t >= e.latestAt) { e.latestAt = t; e.name = s.name; e.className = s.className; }
+  }
+  return map;
+}
+
+let cmpLists = {};
+window.cmpCopy = (which) => {
+  const names = cmpLists[which] || [];
+  if (!names.length) { alert('Danh sách trống.'); return; }
+  const text = names.map((n, i) => `${i + 1}. ${n}`).join('\n');
+  const done = () => alert(`Đã chép ${names.length} học sinh.`);
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
+  else fallbackCopy(text, done);
+};
+function fallbackCopy(text, done) {
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  document.body.appendChild(ta);
+  ta.select();
+  try { document.execCommand('copy'); done(); } catch { alert('Không chép tự động được, anh bôi đen danh sách để chép tay.'); }
+  ta.remove();
+}
+
+$('cmpBtn').addEventListener('click', async () => {
+  const aId = $('cmpExamA').value, bId = $('cmpExamB').value;
+  if (!aId || !bId) { alert('Chưa có đủ đề để đối chiếu.'); return; }
+  if (aId === bId) { alert('Chọn 2 đề khác nhau để đối chiếu.'); return; }
+  const titleOf = (id) => { const e = examsCache.find((x) => x.id === id); return e ? e.title : id; };
+  try {
+    await cmpRefreshClasses();
+    const cls = $('cmpClass').value;
+    const inClass = (e) => !cls || normClassKey(e.className) === cls;
+    const mapA = bestByStudent(cmpSubs.a), mapB = bestByStudent(cmpSubs.b);
+    const both = [], onlyA = [], onlyB = [];
+    for (const e of mapA.values()) {
+      if (!inClass(e)) continue;
+      const bb = mapB.get(e.key);
+      if (bb) both.push({ name: e.name, className: e.className, a: e, b: bb });
+      else onlyA.push(e);
+    }
+    for (const e of mapB.values()) if (inClass(e) && !mapA.has(e.key)) onlyB.push(e);
+    const byCN = (x, y) => normClassKey(x.className).localeCompare(normClassKey(y.className)) || normNameKey(x.name).localeCompare(normNameKey(y.name));
+    both.sort(byCN); onlyA.sort(byCN); onlyB.sort(byCN);
+
+    // Danh sách lớp dán thêm: bạn có tên trong danh sách mà chưa làm cả 2 đề
+    let rosterMissing = null;
+    const rosterText = $('cmpRoster').value.trim();
+    if (rosterText) {
+      if (!cls) {
+        $('cmpResult').innerHTML = '<p class="err">Anh đã dán danh sách lớp — chọn đúng 1 lớp ở ô Lớp phía trên rồi bấm Đối chiếu lại giúp em.</p>';
+        return;
+      }
+      const doneKeys = new Set([...mapA.keys(), ...mapB.keys()]);
+      const seen = new Set();
+      rosterMissing = [];
+      for (const line of rosterText.split(/\r?\n/)) {
+        const n = line.trim();
+        if (!n) continue;
+        const k = normNameKey(n) + '|' + cls;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        if (!doneKeys.has(k)) rosterMissing.push({ name: n, className: cls });
+      }
+      rosterMissing.sort(byCN);
+    }
+
+    cmpLists = {
+      onlyA: onlyA.map((e) => `${e.name} — ${e.className}`),
+      roster: rosterMissing ? rosterMissing.map((e) => `${e.name} — ${e.className}`) : [],
+    };
+    const rows = (list, cols) => list.map((e, i) => `<tr><td>${i + 1}</td><td>${esc(e.name)}</td><td>${esc(e.className)}</td>${cols(e)}</tr>`).join('');
+    $('cmpResult').innerHTML = `
+      <p style="margin-top:12px">Đối chiếu <b>${esc(titleOf(aId))}</b> → <b>${esc(titleOf(bId))}</b>${cls ? ` • Lớp <b>${esc(cls)}</b>` : ' • Tất cả các lớp'}:</p>
+      <h4>✅ Đã làm cả 2 đề (${both.length})</h4>
+      ${both.length ? `<table><tr><th>#</th><th>Họ tên</th><th>Lớp</th><th>Điểm đề trước</th><th>Điểm đề sau</th></tr>${rows(both, (e) => `<td><b>${e.a.best}</b>${e.a.count > 1 ? ` (${e.a.count} lần)` : ''}</td><td><b>${e.b.best}</b>${e.b.count > 1 ? ` (${e.b.count} lần)` : ''}</td>`)}</table>` : '<p class="muted">Chưa có học sinh nào làm cả 2 đề.</p>'}
+      <h4>🟡 Đã làm đề trước, chưa làm đề sau (${onlyA.length}) <button class="btn secondary small" onclick="cmpCopy('onlyA')">📋 Chép danh sách</button></h4>
+      ${onlyA.length ? `<table><tr><th>#</th><th>Họ tên</th><th>Lớp</th><th>Điểm đề trước</th></tr>${rows(onlyA, (e) => `<td><b>${e.best}</b>${e.count > 1 ? ` (${e.count} lần)` : ''}</td>`)}</table>` : '<p class="muted">Không có — ai làm đề trước cũng đã làm đề sau.</p>'}
+      <h4>🔵 Chỉ làm đề sau (${onlyB.length})</h4>
+      ${onlyB.length ? `<table><tr><th>#</th><th>Họ tên</th><th>Lớp</th><th>Điểm đề sau</th></tr>${rows(onlyB, (e) => `<td><b>${e.best}</b>${e.count > 1 ? ` (${e.count} lần)` : ''}</td>`)}</table>` : '<p class="muted">Không có.</p>'}
+      ${rosterMissing !== null ? `<h4>❌ Có trong danh sách lớp ${esc(cls)}, chưa làm cả 2 đề (${rosterMissing.length}) <button class="btn secondary small" onclick="cmpCopy('roster')">📋 Chép danh sách</button></h4>
+      ${rosterMissing.length ? `<table><tr><th>#</th><th>Họ tên</th><th>Lớp</th></tr>${rows(rosterMissing, () => '')}</table>` : '<p class="muted">Cả lớp đã làm ít nhất 1 đề.</p>'}` : ''}`;
+  } catch (e) { alert(e.message); }
+});
 
 // Nếu đã có cookie đăng nhập từ trước thì vào thẳng panel
 showPanel();
