@@ -272,8 +272,13 @@ async function addSub(sub) {
     await redisHSetJSON(REDIS_SUBS_HASH_KEY, sub.id, sub);
     return;
   }
+  // Chế độ file cũng phải là upsert theo id như HSET của Redis: cùng một
+  // bài nộp ghi lại (vd giáo viên chấm điểm tự luận sau khi nộp) thì THAY
+  // bản cũ, không thêm bản sao — nếu không, nơi đọc lấy bản đầu tiên sẽ
+  // thấy dữ liệu cũ
   const subs = readJSON(SUBS_FILE, []);
-  subs.push(sub);
+  const ix = subs.findIndex((s) => s.id === sub.id);
+  if (ix >= 0) subs[ix] = sub; else subs.push(sub);
   writeJSON(SUBS_FILE, subs);
 }
 async function deleteSubsByIds(ids) {
@@ -392,6 +397,13 @@ function gradeExam(exam, answers) {
   };
 }
 
+// Điểm tổng cuối của một bài nộp: điểm trắc nghiệm (máy chấm, trường total)
+// cộng điểm tự luận do giáo viên chấm tay (trường essayScore, null khi chưa
+// chấm). Đề không có Phần IV thì hai điểm bằng nhau.
+function finalTotalOf(sub) {
+  return round2((sub.total || 0) + (typeof sub.essayScore === 'number' ? sub.essayScore : 0));
+}
+
 // Bản đề gửi xuống trang thi: bỏ toàn bộ đáp án
 // Trường shuffle (không bắt buộc, mặc định false): khi true, trang thi tự đảo
 // thứ tự câu/ý/phương án ở phía học sinh; đáp án gửi lên vẫn theo thứ tự gốc
@@ -405,6 +417,7 @@ function publicExam(exam, teacher) {
     part1: exam.part1.map((q) => ({ question: q.question, options: q.options, ...(q.image ? { image: q.image } : {}), ...(Array.isArray(q.images) && q.images.length ? { images: q.images } : {}) })),
     part2: exam.part2.map((q) => ({ question: q.question, ...(q.image ? { image: q.image } : {}), ...(Array.isArray(q.images) && q.images.length ? { images: q.images } : {}), items: q.items.map((it) => ({ label: it.label, text: it.text })) })),
     part3: exam.part3.map((q) => ({ question: q.question, ...(q.image ? { image: q.image } : {}), ...(Array.isArray(q.images) && q.images.length ? { images: q.images } : {}) })),
+    ...(Array.isArray(exam.part4) && exam.part4.length ? { part4: exam.part4.map((q) => ({ question: q.question, ...(q.image ? { image: q.image } : {}), ...(Array.isArray(q.images) && q.images.length ? { images: q.images } : {}) })) } : {}),
   };
 }
 // Gộp nội dung đề giáo viên sửa trực tiếp trong xem trước vào bản đang
@@ -478,7 +491,24 @@ function mergeEditedContent(exam, body) {
       return merged;
     });
   }
-  return { errs, part1, part2, part3 };
+  // Phần IV tự luận (chỉ có ở đề có phần này): sửa được nội dung câu hỏi và
+  // lời giải/hướng dẫn chấm; không có đáp án máy chấm
+  let part4 = null;
+  if (Array.isArray(exam.part4) && exam.part4.length) {
+    if (!Array.isArray(body.part4) || body.part4.length !== exam.part4.length) {
+      errs.push('Phần IV: số câu gửi lên không khớp với đề hiện tại');
+    } else {
+      part4 = exam.part4.map((q, i) => {
+        const e = body.part4[i] || {};
+        const question = String(e.question ?? '').trim();
+        if (!question) errs.push(`Phần IV câu ${i + 1}: nội dung câu hỏi bị trống`);
+        const merged = { ...q, question };
+        applyExpl(merged, e);
+        return merged;
+      });
+    }
+  }
+  return { errs, part1, part2, part3, part4 };
 }
 
 // Đáp án đúng — chỉ trả về sau khi đã nộp bài, hoặc trong trang admin
@@ -565,6 +595,20 @@ function buildReview(exam, sub) {
       correct: graded.detail.part3[i],
       explanation: q.explanation ?? null,
     })),
+    // Phần IV tự luận: không có đáp án đúng/sai — trả bài làm của học sinh
+    // (chữ + ảnh chụp) và điểm tự luận giáo viên đã chấm (null = chưa chấm)
+    ...(Array.isArray(exam.part4) && exam.part4.length ? {
+      part4: exam.part4.map((q, i) => {
+        const e = Array.isArray(a.part4) ? a.part4[i] : null;
+        return {
+          question: q.question, image: q.image ?? null, images: q.images ?? null,
+          studentText: e && typeof e.text === 'string' ? e.text : '',
+          studentImages: e && Array.isArray(e.images) ? e.images : [],
+          explanation: q.explanation ?? null,
+        };
+      }),
+      essayScore: typeof sub.essayScore === 'number' ? sub.essayScore : null,
+    } : {}),
   };
 }
 function examSummary(exam, subs) {
@@ -912,11 +956,17 @@ function validateExam(e) {
   (e.part3 || []).forEach((q, i) => {
     if (!q.question || Number.isNaN(parseNum(q.answer))) errs.push(`part3 câu ${i + 1}: cần question và answer là số`);
   });
+  // Phần IV tự luận (không bắt buộc): mỗi câu chỉ cần nội dung câu hỏi —
+  // đáp án do học sinh làm bài và giáo viên chấm tay, không có đáp án máy
+  if (e.part4 !== undefined) {
+    if (!Array.isArray(e.part4)) errs.push('part4 phải là mảng câu hỏi tự luận');
+    else e.part4.forEach((q, i) => { if (!q.question) errs.push(`part4 câu ${i + 1}: cần question`); });
+  }
   // Hình minh họa (không bắt buộc) ở bất kỳ phần nào: trường image (một hình)
   // phải là đường dẫn dạng "/img/..." tới file trong public/img; trường
   // images (nhiều hình) là mảng đường dẫn "/img-upload/..." (hình trích từ
   // file Word, lưu trong kho dữ liệu) hoặc "/img/..."
-  [['part1', e.part1], ['part2', e.part2], ['part3', e.part3]].forEach(([name, part]) => {
+  [['part1', e.part1], ['part2', e.part2], ['part3', e.part3], ['part4', e.part4]].forEach(([name, part]) => {
     (part || []).forEach((q, i) => {
       if (q.image !== undefined && (typeof q.image !== 'string' || !q.image.startsWith('/img/')))
         errs.push(`${name} câu ${i + 1}: image phải là đường dẫn bắt đầu bằng /img/`);
@@ -952,7 +1002,12 @@ function validateFormMeta(meta) {
   if (subject.length > 60) return { error: 'Tên môn quá dài (tối đa 60 ký tự)' };
   if (!Number.isInteger(durationMinutes) || durationMinutes < 5 || durationMinutes > 600)
     return { error: 'Thời gian làm bài phải là số nguyên từ 5 đến 600 phút' };
-  return { meta: { title, subject, durationMinutes } };
+  // ID đề ở form (không bắt buộc): có nhập thì ghi đè dòng "ID đề:" trong
+  // file Word; để trống thì lấy ID từ file như trước.
+  const idRaw = typeof meta.id === 'string' ? meta.id.trim() : '';
+  if (idRaw && !/^[a-z0-9][a-z0-9-]{1,60}$/.test(idRaw))
+    return { error: 'ID đề không hợp lệ — chỉ dùng chữ thường, số và dấu - (ví dụ thi-thu-003)' };
+  return { meta: { title, subject, durationMinutes, id: idRaw || null } };
 }
 
 // ---------- Đọc file Word (.docx) theo file mẫu ----------
@@ -1327,9 +1382,10 @@ function parseDocxExam(buf, formMeta) {
   const part1 = [];
   const part2 = [];
   const part3 = [];
+  const part4 = [];
   // Số thứ tự câu đã chốt theo từng phần — dùng cho bước kiểm tra cấu trúc
   // sau khi đọc xong (mỗi phần phải có câu và số câu phải liên tục từ 1).
-  const partNums = { 1: [], 2: [], 3: [] };
+  const partNums = { 1: [], 2: [], 3: [], 4: [] };
   let part = 0;
   let cur = null;      // câu đang đọc
   let curItem = null;  // ý đang đọc (Phần II)
@@ -1413,6 +1469,13 @@ function parseDocxExam(buf, formMeta) {
       if (cur.explanation) q.explanation = cur.explanation;
       applyImages(q);
       part3.push(q);
+    } else if (part === 4) {
+      // Tự luận: học sinh gõ bài làm hoặc chụp ảnh nộp; giáo viên chấm tay
+      // sau, nên câu hỏi không kèm đáp án
+      const q = { question: cur.question };
+      if (cur.explanation) q.explanation = cur.explanation;
+      applyImages(q);
+      part4.push(q);
     }
     cur = null; curItem = null; sink = null; curOptKey = null;
   }
@@ -1422,11 +1485,12 @@ function parseDocxExam(buf, formMeta) {
     const t = line.trim();
     const lead = line.length - line.trimStart().length; // vị trí bắt đầu của t trong line
     let m;
-    // Tiêu đề phần thi
-    if (t && (m = t.match(/^phần\s+(iii|ii|i)\b/i))) {
+    // Tiêu đề phần thi: nhận cả số La Mã (Phần I/II/III/IV) lẫn số thường
+    // (Phần 1/2/3/4), có hay không có chữ phía sau đều được
+    if (t && (m = t.match(/^phần\s+(iv|iii|ii|i|4|3|2|1)\b/i))) {
       finishQuestion();
       const rn = m[1].toLowerCase();
-      part = rn === 'i' ? 1 : rn === 'ii' ? 2 : 3;
+      part = (rn === 'i' || rn === '1') ? 1 : (rn === 'ii' || rn === '2') ? 2 : (rn === 'iii' || rn === '3') ? 3 : 4;
       continue;
     }
     // Phần thông tin đề (trước PHẦN I)
@@ -1445,7 +1509,8 @@ function parseDocxExam(buf, formMeta) {
       const num = parseInt(m[1], 10);
       if (part === 1) cur = { num, question: m[2], options: {}, marks: {}, explanation: '' };
       else if (part === 2) cur = { num, question: m[2], items: [], explanation: '' };
-      else cur = { num, question: m[2], answer: undefined, explanation: '' };
+      else if (part === 3) cur = { num, question: m[2], answer: undefined, explanation: '' };
+      else cur = { num, question: m[2], explanation: '' }; // Phần IV tự luận: chỉ có nội dung câu hỏi, không có đáp án máy chấm
       curItem = null; curOptKey = null; sink = 'question';
       attachImages(para); // hình nằm ngay trên dòng "Câu ..." thuộc về câu mới
       continue;
@@ -1544,10 +1609,18 @@ function parseDocxExam(buf, formMeta) {
     const nums = partNums[p];
     const rn = PART_ROMAN[p];
     if (!nums.length)
-      fail(`Phần ${rn}: không đọc được câu hỏi nào. Thầy/cô kiểm tra: tiêu đề 'PHẦN ${rn}' còn trong file không, và các câu phải được đánh số bằng chữ gõ tay dạng 'Câu 1.' hoặc 'Câu 1:' (không dùng nút đánh số tự động của Word).`);
+      fail(`Phần ${rn}: không đọc được câu hỏi nào. Thầy/cô kiểm tra: tiêu đề phần ('PHẦN ${rn}' hoặc 'Phần ${p}') còn trong file không, và các câu phải được đánh số bằng chữ gõ tay dạng 'Câu 1.' hoặc 'Câu 1:' (không dùng nút đánh số tự động của Word).`);
     for (let i = 0; i < nums.length; i++) {
       if (nums[i] !== i + 1)
         fail(`Phần ${rn}: đang chờ Câu ${i + 1} nhưng lại thấy Câu ${nums[i]} — có thể Câu ${i + 1} bị thiếu hoặc bị gõ sai định dạng (ví dụ thiếu dấu '.' hoặc ':' sau số câu). Thầy/cô kiểm tra lại đánh số câu trong Phần ${rn}.`);
+    }
+  }
+  // Phần IV (tự luận) không bắt buộc phải có; nếu có thì số câu trong phần
+  // cũng phải liên tục từ 1 như các phần trắc nghiệm
+  if (partNums[4].length) {
+    for (let i = 0; i < partNums[4].length; i++) {
+      if (partNums[4][i] !== i + 1)
+        fail(`Phần IV: đang chờ Câu ${i + 1} nhưng lại thấy Câu ${partNums[4][i]} — kiểm tra lại đánh số câu trong Phần IV.`);
     }
   }
 
@@ -1559,10 +1632,11 @@ function parseDocxExam(buf, formMeta) {
     meta.title = formMeta.title;
     meta.subject = formMeta.subject;
     meta.durationMinutes = formMeta.durationMinutes;
+    if (formMeta.id) meta.id = formMeta.id;
   }
   if (totalImageBytes > MAX_IMAGES_TOTAL)
     fail(`Tổng dung lượng hình trong file đề quá lớn (${(totalImageBytes / 1048576).toFixed(1)} MB — tối đa 15 MB cho cả đề)`);
-  if (!meta.id) fail('thiếu dòng "ID đề: ..." trong phần thông tin đề thi');
+  if (!meta.id) fail('thiếu ID đề — hãy nhập ID đề ở form tải đề, hoặc ghi dòng "ID đề: ..." trong phần thông tin của file Word');
   if (!meta.title) fail('thiếu dòng "Tiêu đề: ..." trong phần thông tin đề thi');
   let grade = meta.grade || '';
   if (grade && !/^lớp/i.test(grade)) grade = 'Lớp ' + grade;
@@ -1571,6 +1645,7 @@ function parseDocxExam(buf, formMeta) {
     subject: meta.subject || '', grade, code: meta.code || '',
     durationMinutes: meta.durationMinutes || 0,
     part1, part2, part3,
+    ...(part4.length ? { part4 } : {}),
   };
   // Dữ liệu hình trích được (nếu có): handler tách trường này ra và lưu vào
   // kho hình sau khi đề được tạo thành công — nó KHÔNG nằm trong đề lưu trữ.
@@ -1693,6 +1768,12 @@ function renderPrintExam(exam) {
     <div class="q"><p class="qtext"><b>Câu ${i + 1}.</b> ${escBr(q.question)}</p>${printImgHtml(q)}
     <p class="blank">Đáp án: ………………………………</p>
     </div>`).join('');
+  // Phần IV tự luận (nếu đề có): câu hỏi kèm các dòng kẻ trống để học sinh
+  // viết bài làm trên giấy
+  const part4 = (exam.part4 || []).map((q, i) => `
+    <div class="q"><p class="qtext"><b>Câu ${i + 1}.</b> ${escBr(q.question)}</p>${printImgHtml(q)}
+    <p class="write-lines"></p>
+    </div>`).join('');
   return `<!DOCTYPE html>
 <html lang="vi">
 <head>
@@ -1721,6 +1802,7 @@ function renderPrintExam(exam) {
   .item { margin: 2px 0 2px 24px; }
   .tf { white-space: nowrap; font-weight: bold; }
   .blank { margin: 4px 0 0 24px; }
+  .write-lines { margin: 6px 0 0 24px; height: 120px; background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 27px, #bbb 27px, #bbb 28px); }
   img.qimg { display: block; max-width: 100%; height: auto; margin: 6px auto; }
   @page { margin: 18mm 16mm; }
   @media print {
@@ -1749,6 +1831,9 @@ ${part2}
 <h2 class="part">Phần III</h2>
 <p class="part-note">Học sinh ghi đáp án của mỗi câu vào dòng trống dưới câu hỏi.</p>
 ${part3}
+${part4 ? `<h2 class="part">Phần IV — Tự luận</h2>
+<p class="part-note">Học sinh trình bày bài làm vào phần dòng kẻ dưới mỗi câu hỏi.</p>
+${part4}` : ''}
 </body>
 </html>`;
 }
@@ -1864,7 +1949,9 @@ const handler = async (req, res) => {
       return send(res, 200, pub);
     }
     if (req.method === 'POST' && p === '/api/submit') {
-      const body = await readBody(req);
+      // Giới hạn body nâng lên 16 MB vì bài tự luận Phần IV có thể kèm ảnh
+      // chụp bài làm dạng base64 (trang thi đã nén ảnh trước khi gửi)
+      const body = await readBody(req, 16 * 1024 * 1024);
       const exam = (await loadExams()).find((e) => e.id === body.examId);
       if (!exam) return send(res, 404, { error: 'Không tìm thấy đề' });
       if (exam.active === false) return send(res, 403, { error: 'Đề đang tắt' });
@@ -1873,6 +1960,27 @@ const handler = async (req, res) => {
       if (!name || !className) return send(res, 400, { error: 'Thiếu họ tên hoặc lớp' });
       const answers = body.answers || {};
       const graded = gradeExam(exam, answers);
+      // Phần IV tự luận: chỉ nhận bài làm đã làm sạch — mỗi câu gồm đoạn chữ
+      // (tối đa 20.000 ký tự) và tối đa 4 ảnh data URL jpeg/png/webp, mỗi
+      // ảnh tối đa ~900 KB ký tự base64. Dữ liệu lạ bị loại bỏ.
+      const hasPart4 = Array.isArray(exam.part4) && exam.part4.length > 0;
+      const storedAnswers = { ...answers };
+      if (hasPart4) {
+        const raw4 = Array.isArray(answers.part4) ? answers.part4 : [];
+        storedAnswers.part4 = exam.part4.map((q, i) => {
+          const e = raw4[i] || {};
+          const text = typeof e.text === 'string' ? e.text.slice(0, 20000) : '';
+          const images = [];
+          if (Array.isArray(e.images)) {
+            for (const im of e.images.slice(0, 4)) {
+              if (typeof im === 'string' && im.length <= 900000 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(im)) images.push(im);
+            }
+          }
+          return { text, images };
+        });
+      } else {
+        delete storedAnswers.part4;
+      }
       // Số lần học sinh rời khỏi tab thi (trang thi tự đếm và gửi kèm; kẹp về số
       // nguyên >= 0, thiếu/không hợp lệ thì coi như 0)
       const violRaw = parseInt(body.violations, 10);
@@ -1884,9 +1992,12 @@ const handler = async (req, res) => {
       const durationSec = Number.isFinite(durRaw) && durRaw >= 0 ? Math.min(durRaw, exam.durationMinutes * 60) : null;
       const sub = {
         id: crypto.randomUUID(), examId: exam.id, examTitle: exam.title, code: exam.code,
-        name, className, answers, violations, durationSec,
+        name, className, answers: storedAnswers, violations, durationSec,
         scorePart1: graded.scorePart1, scorePart2: graded.scorePart2, scorePart3: graded.scorePart3,
         total: graded.total, submittedAt: new Date().toISOString(),
+        // Đề có Phần IV: điểm tự luận khởi đầu là null (chưa chấm); giáo viên
+        // chấm sau ở trang quản lý, điểm tổng cuối = total + essayScore
+        ...(hasPart4 ? { essayScore: null } : {}),
       };
       // Lưu đúng MỘT bài nộp (HSET một field trên Redis) — không đọc–ghi cả
       // tập hợp nên nhiều học sinh nộp cùng một tích tắc cũng không mất bài.
@@ -1901,6 +2012,7 @@ const handler = async (req, res) => {
         scorePart1: graded.scorePart1, scorePart2: graded.scorePart2, scorePart3: graded.scorePart3,
         total: graded.total, violations, submissionId: sub.id, submittedAt: sub.submittedAt,
         answersMode: settings.showAnswers, answersReleaseAt: settings.answersReleaseAt, released,
+        ...(hasPart4 ? { hasPart4: true, essayPending: true } : {}),
       };
       if (released) { result.detail = graded.detail; result.correctAnswers = answerKey(exam); }
       return send(res, 200, result);
@@ -1931,6 +2043,11 @@ const handler = async (req, res) => {
         scorePart1: found.scorePart1, scorePart2: found.scorePart2, scorePart3: found.scorePart3,
         total: found.total, violations: found.violations ?? 0, submittedAt: found.submittedAt,
         answersMode: settings.showAnswers, answersReleaseAt: settings.answersReleaseAt,
+        // Điểm tự luận là ĐIỂM SỐ nên hiện kể cả khi đáp án chưa mở: học sinh
+        // xem lại bài là thấy điểm Phần IV ngay khi giáo viên chấm xong
+        hasPart4: Array.isArray(exam.part4) && exam.part4.length > 0,
+        essayScore: typeof found.essayScore === 'number' ? found.essayScore : null,
+        finalTotal: finalTotalOf(found),
       };
       if (!released) return send(res, 200, { ...common, released: false });
       return send(res, 200, { ...common, released: true, review: buildReview(exam, found) });
@@ -2126,7 +2243,7 @@ const handler = async (req, res) => {
       if (contentMatch && req.method === 'GET') {
         const exam = (await loadExams()).find((e) => e.id === contentMatch[1]);
         if (!exam || !canManage(exam)) return send(res, 404, { error: 'Không tìm thấy đề' });
-        return send(res, 200, { part1: exam.part1, part2: exam.part2, part3: exam.part3 });
+        return send(res, 200, { part1: exam.part1, part2: exam.part2, part3: exam.part3, ...(Array.isArray(exam.part4) && exam.part4.length ? { part4: exam.part4 } : {}) });
       }
       if (contentMatch && req.method === 'POST') {
         const body = await readBody(req);
@@ -2135,6 +2252,7 @@ const handler = async (req, res) => {
         const merged = mergeEditedContent(exam, body || {});
         if (merged.errs.length) return send(res, 400, { error: merged.errs.join('; ') });
         exam.part1 = merged.part1; exam.part2 = merged.part2; exam.part3 = merged.part3;
+        if (merged.part4) exam.part4 = merged.part4;
         // Nội dung đã đổi thì báo cáo duyệt AI cũ không còn khớp với đề nữa
         delete exam.aiReview;
         await saveExams(exams);
@@ -2184,7 +2302,40 @@ const handler = async (req, res) => {
         const examId = url.searchParams.get('examId');
         let list = [...subs].reverse().filter(subVisible);
         if (examId) list = list.filter((s) => s.examId === examId);
+        // Danh sách KHÔNG kèm ảnh bài tự luận Phần IV (base64 rất nặng, cả
+        // lớp nộp kèm ảnh sẽ phình dữ liệu tải về): mỗi câu chỉ giữ phần chữ
+        // và SỐ ảnh; xem ảnh đầy đủ ở chi tiết từng bài nộp
+        list = list.map((s) => {
+          if (!s.answers || !Array.isArray(s.answers.part4)) return s;
+          return { ...s, answers: { ...s.answers, part4: s.answers.part4.map((e) => ({ text: e && typeof e.text === 'string' ? e.text : '', imageCount: e && Array.isArray(e.images) ? e.images.length : 0 })) } };
+        });
         return send(res, 200, list);
+      }
+      // Giáo viên chấm điểm tự luận (Phần IV) cho một bài nộp: điểm trắc
+      // nghiệm đã có sẵn lúc nộp; điểm này cộng thêm vào tổng. Gửi
+      // essayScore = null (hoặc chuỗi rỗng) để xoá điểm đã chấm.
+      const essayMatch = p.match(/^\/api\/admin\/submissions\/([0-9a-f-]+)\/essay-score$/i);
+      if (essayMatch && req.method === 'POST') {
+        const sub = subs.find((s) => s.id === essayMatch[1]);
+        if (!sub || !subVisible(sub)) return send(res, 404, { error: 'Không tìm thấy bài nộp' });
+        const subExam = examById.get(sub.examId);
+        if (!subExam || !Array.isArray(subExam.part4) || !subExam.part4.length)
+          return send(res, 400, { error: 'Đề của bài nộp này không có Phần IV tự luận' });
+        const body = await readBody(req);
+        const raw = body ? body.essayScore : undefined;
+        if (raw === null || raw === '' || raw === undefined) {
+          sub.essayScore = null;
+          delete sub.essayGradedAt;
+          delete sub.essayGradedBy;
+        } else {
+          const v = typeof raw === 'number' ? raw : parseFloat(String(raw).replace(',', '.'));
+          if (!Number.isFinite(v) || v < 0 || v > 10) return send(res, 400, { error: 'Điểm tự luận phải là số từ 0 đến 10' });
+          sub.essayScore = round2(v);
+          sub.essayGradedAt = new Date().toISOString();
+          sub.essayGradedBy = me.displayName || me.username || me.id;
+        }
+        await addSub(sub); // HSET đúng một bài nộp — không đụng các bài khác
+        return send(res, 200, { ok: true, essayScore: typeof sub.essayScore === 'number' ? sub.essayScore : null, finalTotal: finalTotalOf(sub) });
       }
       if (req.method === 'DELETE' && p === '/api/admin/submissions') {
         // Xoá hàng loạt bài nộp theo bộ lọc đề hiện tại (không có examId = mọi đề trong phạm vi quyền của người dùng).
@@ -2213,8 +2364,8 @@ const handler = async (req, res) => {
         const examId = url.searchParams.get('examId');
         let list = [...subs].filter(subVisible);
         if (examId) list = list.filter((s) => s.examId === examId);
-        const rows = [['Thời gian nộp', 'Thời gian làm (phút)', 'Mã đề thi (examId)', 'Mã đề', 'Họ tên', 'Lớp', 'Phần I', 'Phần II', 'Phần III', 'Tổng điểm', 'Số lần rời tab thi']];
-        for (const s of list) rows.push([s.submittedAt, typeof s.durationSec === 'number' ? Math.round(s.durationSec / 60) : '', s.examId, s.code || '', s.name, s.className, s.scorePart1, s.scorePart2, s.scorePart3, s.total, s.violations ?? 0]);
+        const rows = [['Thời gian nộp', 'Thời gian làm (phút)', 'Mã đề thi (examId)', 'Mã đề', 'Họ tên', 'Lớp', 'Phần I', 'Phần II', 'Phần III', 'Tổng điểm', 'Điểm tự luận', 'Tổng điểm cuối', 'Số lần rời tab thi']];
+        for (const s of list) rows.push([s.submittedAt, typeof s.durationSec === 'number' ? Math.round(s.durationSec / 60) : '', s.examId, s.code || '', s.name, s.className, s.scorePart1, s.scorePart2, s.scorePart3, s.total, typeof s.essayScore === 'number' ? s.essayScore : '', finalTotalOf(s), s.violations ?? 0]);
         const csv = '﻿' + rows.map((r) => r.map(csvCell).join(',')).join('\r\n');
         res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="ket-qua${examId ? '-' + examId : ''}.csv"` });
         return res.end(Buffer.from(csv, 'utf8'));
