@@ -592,9 +592,14 @@ Cách duyệt theo từng phần:
 - Phần II (Đúng/Sai): xét TỪNG ý a, b, c, d của từng câu một cách độc lập, so với dấu Đúng/Sai đã đánh dấu; khi báo lỗi phải ghi rõ là ý nào (a/b/c/d).
 - Phần III (trả lời ngắn, đáp án là một số): tự tính lại từ đầu, so với đáp án số đã đánh dấu (nếu đề có kèm lời giải, kiểm tra luôn lời giải đó).
 
+Quy trình bắt buộc cho MỖI câu/ý, không được bỏ qua bước nào:
+1) Tự giải từng bước cụ thể và chốt kết quả cuối cùng của bạn (một chữ cái, một dấu Đúng/Sai, hoặc một con số).
+2) Đối chiếu kết quả đó với đáp án đã đánh dấu trong đề.
+3) Chỉ khi hai kết quả KHÔNG khớp mới được kết luận là nghi vấn lệch đáp án. Nếu kết quả bạn tự giải KHỚP với đáp án đã đánh dấu thì câu/ý đó ĐÚNG — tuyệt đối không đưa vào findings vì bất kỳ lý do nào liên quan tới đáp án của câu/ý đó.
+
 Mức độ (level) của mỗi nghi vấn:
 - "error" — nhiều khả năng là lỗi thật, cần sửa trước khi cho học sinh làm. Gồm:
-  + Đáp án đã đánh dấu không khớp với kết quả bạn tự giải/tự tính. Trong "detail" ghi rõ đáp án đúng theo bạn và lý do ngắn gọn.
+  + Đáp án đã đánh dấu không khớp với kết quả bạn tự giải/tự tính. Trong "detail" bắt buộc ghi rõ cả hai giá trị theo mẫu "Tôi tính ra: X; đáp án đã đánh dấu: Y" kèm lý do ngắn gọn.
   + Câu tính toán thiếu dữ kiện thiết yếu nên không giải ra được đáp án. Đặc biệt lưu ý: học sinh KHÔNG được dùng bảng tuần hoàn, nên nếu câu hỏi cần nguyên tử khối của nguyên tố mà đề không cho sẵn thì đó là thiếu dữ kiện.
   + Có hai câu trùng lặp nội dung trong cùng phần, hoặc trong một câu có hai phương án giống hệt nhau.
 - "warning" — điểm cần lưu ý, giáo viên nên xem lại. Gồm:
@@ -605,6 +610,7 @@ Mức độ (level) của mỗi nghi vấn:
 
 Nguyên tắc:
 - Chỉ báo khi THẬT SỰ nghi vấn sau khi đã giải kỹ. Nếu một phần không có vấn đề gì, trả về mảng findings rỗng — đó là kết quả đúng và đáng quý, đừng cố tìm lỗi cho có.
+- Tự kiểm tra trước khi chốt: với mỗi nghi vấn sắp đưa vào findings, đọc lại phần giải của chính bạn cho câu/ý đó. Nếu phần giải của bạn dẫn tới cùng đáp án đã đánh dấu, hoặc nội dung bạn sắp viết thừa nhận đáp án đã đánh dấu là đúng, thì nghi vấn đó KHÔNG hợp lệ — xoá ngay, không trả về. Nghi vấn mà phần giải và kết luận mâu thuẫn nhau là nghi vấn sai.
 - Một số câu có hình minh hoạ đính kèm mà bạn không nhìn thấy được (đề sẽ ghi chú "[Câu này có hình minh hoạ đính kèm]"): bỏ qua mọi khía cạnh phụ thuộc vào hình, không báo lỗi vì "thiếu hình" hay "không đủ dữ kiện" đối với phần nội dung nằm trong hình.
 - Không nhận xét về độ khó, cấu trúc đề hay những việc ngoài danh sách trên.
 - Trả về DUY NHẤT một object JSON đúng định dạng sau, không thêm bất kỳ chữ nào ngoài JSON:
