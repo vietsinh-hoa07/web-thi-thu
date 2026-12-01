@@ -43,20 +43,19 @@
     <div id="tabUpload">
     <div class="card">
       <label for="upTitle">Tên đề</label>
-      <input type="text" id="upTitle" placeholder="Ví dụ: Đề thi thử số 002 – Hóa học 12">
+      <input type="text" id="upTitle" placeholder="Ví dụ: Đề thi thử số 002">
       <label for="upId">ID đề</label>
       <input type="text" id="upId" placeholder="Ví dụ: thi-thu-003 (chữ thường, số, dấu -) — là phần cuối của link thi">
-      <div class="flex">
-        <div style="flex:2;min-width:0">
-          <label for="upSubject">Môn</label>
+      <div class="flex" style="align-items:flex-end">
+        <div style="flex:1.7;min-width:0">
+          <label for="upSubject" style="white-space:nowrap;font-size:.85rem">Môn</label>
           <input type="text" id="upSubject" placeholder="Ví dụ: Hóa học">
         </div>
-        <div style="flex:1;min-width:0">
-          <label for="upDuration">Thời gian (phút)</label>
+        <div style="flex:1.3;min-width:0">
+          <label for="upDuration" style="white-space:nowrap;font-size:.85rem">Thời gian (phút)</label>
           <input type="number" id="upDuration" min="5" max="600" placeholder="Ví dụ: 50" style="width:100%;padding:10px;border:1px solid #cbd5e1;border-radius:8px;font-size:1rem;margin:4px 0 12px">
         </div>
       </div>
-      <p class="muted">File Word không cần ghi phần thông tin đề nữa — chỉ cần bắt đầu từ “Phần I” (hoặc “Phần 1”). ID đề lấy ở ô phía trên; để trống thì web lấy dòng “ID đề:” trong file nếu có.</p>
       <label class="filedrop" id="fileDrop" for="examFile">
         <span class="filedrop-title">📄 Bấm để chọn file đề</span>
         <span class="filedrop-name" id="fileName">Chưa chọn file nào (.docx hoặc .json)</span>
