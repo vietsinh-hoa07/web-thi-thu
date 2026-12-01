@@ -495,12 +495,20 @@ async function submitExam(auto = false, reason = '') {
       + '<p><button class="btn secondary" type="button" onclick="location.reload()">Xem trước lại từ đầu</button></p>';
     return;
   }
+  // Thời gian làm bài (giây): tổng thời lượng đề trừ phần còn lại trên đồng
+  // hồ tại lúc nộp. Đồng hồ chạy theo deadline đã lưu nên lượt thi khôi phục
+  // từ bản lưu dở cũng tính đúng từ lúc bắt đầu thật; nộp quá giờ thì tính
+  // trọn thời lượng đề. Giáo viên xem chỉ số này cạnh giờ nộp để phát hiện
+  // bài làm nhanh bất thường (anh Sinh yêu cầu 01/12/2026).
+  const remainSec = Math.max(0, Math.round((attemptDeadline - Date.now()) / 1000));
+  const durationSec = Math.min(exam.durationMinutes * 60, Math.max(0, exam.durationMinutes * 60 - remainSec));
   const payload = {
     examId,
     name: document.getElementById('name').value.trim(),
     className: document.getElementById('className').value.trim(),
     answers: collectAnswers(),
     violations,
+    durationSec,
   };
   try {
     const r = await fetch('/api/submit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });

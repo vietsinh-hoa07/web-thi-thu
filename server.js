@@ -1848,9 +1848,14 @@ const handler = async (req, res) => {
       // nguyên >= 0, thiếu/không hợp lệ thì coi như 0)
       const violRaw = parseInt(body.violations, 10);
       const violations = Number.isFinite(violRaw) && violRaw > 0 ? violRaw : 0;
+      // Thời gian làm bài do trang thi gửi kèm (giây, tự tính từ deadline);
+      // kẹp trong [0, thời lượng đề], thiếu/không hợp lệ (trang thi bản cũ)
+      // thì để null — trang quản lý hiện dấu — cho các bài như vậy.
+      const durRaw = parseInt(body.durationSec, 10);
+      const durationSec = Number.isFinite(durRaw) && durRaw >= 0 ? Math.min(durRaw, exam.durationMinutes * 60) : null;
       const sub = {
         id: crypto.randomUUID(), examId: exam.id, examTitle: exam.title, code: exam.code,
-        name, className, answers, violations,
+        name, className, answers, violations, durationSec,
         scorePart1: graded.scorePart1, scorePart2: graded.scorePart2, scorePart3: graded.scorePart3,
         total: graded.total, submittedAt: new Date().toISOString(),
       };
@@ -2179,8 +2184,8 @@ const handler = async (req, res) => {
         const examId = url.searchParams.get('examId');
         let list = [...subs].filter(subVisible);
         if (examId) list = list.filter((s) => s.examId === examId);
-        const rows = [['Thời gian nộp', 'Mã đề thi (examId)', 'Mã đề', 'Họ tên', 'Lớp', 'Phần I', 'Phần II', 'Phần III', 'Tổng điểm', 'Số lần rời tab thi']];
-        for (const s of list) rows.push([s.submittedAt, s.examId, s.code || '', s.name, s.className, s.scorePart1, s.scorePart2, s.scorePart3, s.total, s.violations ?? 0]);
+        const rows = [['Thời gian nộp', 'Thời gian làm (phút)', 'Mã đề thi (examId)', 'Mã đề', 'Họ tên', 'Lớp', 'Phần I', 'Phần II', 'Phần III', 'Tổng điểm', 'Số lần rời tab thi']];
+        for (const s of list) rows.push([s.submittedAt, typeof s.durationSec === 'number' ? Math.round(s.durationSec / 60) : '', s.examId, s.code || '', s.name, s.className, s.scorePart1, s.scorePart2, s.scorePart3, s.total, s.violations ?? 0]);
         const csv = '﻿' + rows.map((r) => r.map(csvCell).join(',')).join('\r\n');
         res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="ket-qua${examId ? '-' + examId : ''}.csv"` });
         return res.end(Buffer.from(csv, 'utf8'));
