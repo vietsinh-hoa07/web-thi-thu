@@ -1606,7 +1606,7 @@ function sessionUser(req) {
   } catch { return null; }
 }
 
-const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json' };
 function serveFile(res, file) {
   if (!fs.existsSync(file)) return send(res, 404, 'Không tìm thấy trang', 'text/plain; charset=utf-8');
   const ext = path.extname(file);
@@ -1676,6 +1676,9 @@ function renderPrintExam(exam) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(exam.title)} — Bản in</title>
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <style>
   body { font-family: "Times New Roman", Times, serif; font-size: 14pt; line-height: 1.45; color: #000; margin: 24px auto; max-width: 820px; padding: 0 16px; }
   .toolbar { text-align: center; margin-bottom: 20px; }
@@ -1734,6 +1737,9 @@ function renderPrintNotice(title, msg) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)}</title>
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <style>
   body { font-family: "Times New Roman", Times, serif; font-size: 14pt; color: #000; margin: 48px auto; max-width: 640px; padding: 0 16px; text-align: center; }
 </style>
@@ -1767,7 +1773,7 @@ const handler = async (req, res) => {
       if (exam.active === false) return send(res, 200, renderPrintNotice('Đề đang đóng', 'Đề này hiện đang đóng nên chưa tải về được. Em quay lại sau khi giáo viên mở đề nhé.'), 'text/html; charset=utf-8');
       return send(res, 200, renderPrintExam(exam), 'text/html; charset=utf-8');
     }
-    if (req.method === 'GET' && ['/style.css', '/home.js', '/exam.js', '/admin.js'].includes(p))
+    if (req.method === 'GET' && ['/style.css', '/home.js', '/exam.js', '/admin.js', '/favicon.ico', '/favicon.svg', '/apple-touch-icon.png', '/icon-192.png', '/icon-512.png', '/site.webmanifest'].includes(p))
       return serveFile(res, path.join(PUBLIC_DIR, p.slice(1)));
     // Hình minh họa của câu hỏi (public/img/...): chỉ phục vụ file nằm trong
     // thư mục img, chặn mọi đường dẫn leo ra ngoài (../)
