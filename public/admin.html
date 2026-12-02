@@ -30,9 +30,6 @@
   </div>
 
   <div id="panel" style="display:none">
-    <div id="viewerBanner" style="display:none;border:1px solid #f59e0b;background:#fffbeb;border-radius:8px;padding:10px 14px;margin-bottom:12px">
-      👁 <b>Chế độ chỉ xem dành cho người chấm:</b> thầy/cô xem được toàn bộ đề, kết quả thi và báo cáo duyệt AI để kiểm chứng, nhưng không sửa, xoá hay thay đổi được dữ liệu.
-    </div>
     <!-- Thanh tab -->
     <div class="tabbar" id="tabBar">
       <button class="tabbtn active" id="tabBtnUpload" onclick="switchTab('upload')">Tải đề lên</button>
@@ -125,6 +122,23 @@
       </details>
       <div id="cmpResult"></div>
     </div>
+    <div class="card">
+      <h3>📊 Báo cáo chuyên cần &amp; tiến bộ</h3>
+      <p class="muted">Tổng hợp qua các đề đã chọn: học sinh nào làm đủ đề (chuyên cần), làm bài có nghiêm túc không (thời gian làm so với thời gian quy định, số lần rời tab), có làm lại để ôn không và điểm có tiến bộ so với mặt bằng lớp không. Các nhãn chỉ là gợi ý để thầy/cô xem xét thêm, không phải kết luận. Bài nộp cũ từ trước khi web ghi thời gian làm bài thì không có dữ liệu thời gian nên không bị gắn cờ theo thời gian.</p>
+      <p style="margin:6px 0"><b>Các đề đưa vào báo cáo:</b></p>
+      <div id="repExams" class="flex" style="gap:4px 16px"></div>
+      <div class="flex" style="margin-top:10px">
+        <label>Lớp <select id="repClass" style="max-width:170px"><option value="">— Tất cả các lớp —</option></select></label>
+        <button class="btn small" id="repBtn">Tạo báo cáo</button>
+        <button class="btn secondary small" id="repCsvBtn" disabled>⬇ Xuất CSV</button>
+      </div>
+      <details style="margin-top:10px">
+        <summary>Đối chiếu thêm với danh sách lớp (không bắt buộc)</summary>
+        <p class="muted">Dán danh sách lớp vào đây, mỗi dòng một họ tên, rồi chọn đúng lớp ở ô Lớp phía trên — những bạn có trong danh sách mà chưa làm đề nào cũng sẽ hiện trong báo cáo.</p>
+        <textarea id="repRoster" rows="5" style="width:100%" placeholder="Mỗi dòng một họ tên học sinh…"></textarea>
+      </details>
+      <div id="repResult"></div>
+    </div>
     </div><!-- /tabResults -->
 
     <!-- TAB: Tài khoản giáo viên (chỉ quản trị chính thấy) -->
@@ -138,22 +152,9 @@
         <input type="text" id="newSchool" placeholder="Trường (vd: THPT Lê Quý Đôn)" style="max-width:260px;margin:0">
         <input type="text" id="newSubject" placeholder="Môn dạy (vd: Toán)" style="max-width:180px;margin:0">
         <input type="text" id="newPassword" placeholder="Mật khẩu (ít nhất 6 ký tự)" style="max-width:220px;margin:0">
-        <select id="newRole" style="max-width:260px;margin:0">
-          <option value="teacher">Giáo viên — quản lý đề của mình</option>
-          <option value="viewer">Người chấm — chỉ xem, không sửa được</option>
-        </select>
         <button class="btn small" id="createUserBtn">Tạo tài khoản</button>
       </div>
       <p id="userMsg"></p>
-      <div id="resetPwBox" style="display:none;border:1px solid #f59e0b;background:#fffbeb;border-radius:8px;padding:10px 14px;margin:10px 0">
-        <b>Đặt lại mật khẩu cho tài khoản: <span id="resetPwUser"></span></b>
-        <div class="flex" style="margin-top:8px">
-          <input type="password" id="resetPwInput" placeholder="Mật khẩu mới (ít nhất 6 ký tự)" autocomplete="new-password" style="max-width:260px;margin:0">
-          <button class="btn small" id="resetPwSave">Lưu mật khẩu mới</button>
-          <button class="btn secondary small" id="resetPwCancel">Huỷ</button>
-        </div>
-        <p id="resetPwMsg" style="margin:6px 0 0"></p>
-      </div>
       <div id="userList">Đang tải…</div>
     </div>
     </div><!-- /tabUsers -->

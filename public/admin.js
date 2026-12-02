@@ -39,14 +39,7 @@ async function showPanel() {
   try { savedTab = sessionStorage.getItem('adminTab'); } catch { savedTab = null; }
   $('loginBox').style.display = 'none';
   $('panel').style.display = 'block';
-  $('meInfo').textContent = `Đăng nhập: ${meCache.displayName} (${meCache.username}) — ${meCache.role === 'admin' ? 'Quản trị' : meCache.role === 'viewer' ? 'Người chấm — chỉ xem' : 'Giáo viên'}${meCache.school ? ' — ' + meCache.school : ''}`;
-  // Người chấm (viewer): hiện băng rôn chỉ xem, ẩn tab Tải đề và nút xoá bài nộp
-  if (meCache.role === 'viewer') {
-    $('viewerBanner').style.display = 'block';
-    $('tabBtnUpload').style.display = 'none';
-    const delAll = $('deleteAllSubsBtn'); if (delAll) delAll.style.display = 'none';
-    if (!savedTab || savedTab === 'upload' || savedTab === 'users') savedTab = 'settings';
-  }
+  $('meInfo').textContent = `Đăng nhập: ${meCache.displayName} (${meCache.username}) — ${meCache.role === 'admin' ? 'Quản trị' : 'Giáo viên'}${meCache.school ? ' — ' + meCache.school : ''}`;
   // Mục tài khoản giáo viên chỉ hiện với quản trị chính
   if (meCache.role === 'admin') {
     $('usersCard').style.display = 'block';
@@ -61,6 +54,8 @@ async function showPanel() {
   renderFilter();
   renderCompare();
   cmpRefreshClasses().catch(() => {});
+  renderReportExams();
+  repRefreshClasses().catch(() => {});
   loadSubs();
   // Khôi phục đúng mục đang xem trước khi rời trang (mục Tài khoản giáo
   // viên chỉ dành cho quản trị).
@@ -106,7 +101,7 @@ async function loadUsers() {
   $('userList').innerHTML = list.length ? `
     <table><tr><th>Tên đăng nhập</th><th>Họ tên</th><th>Trạng thái</th><th>Ngày tạo</th><th></th></tr>
     ${list.map((u) => `<tr>
-      <td>${esc(u.username)}${u.role === 'viewer' ? '<br><span class="muted">👁 Người chấm — chỉ xem</span>' : ''}</td><td>${esc(u.displayName)}${(u.subject || u.school) ? `<br><span class="muted">${esc([u.subject ? 'Môn ' + u.subject : '', u.school || ''].filter(Boolean).join(' • '))}</span>` : ''}</td>
+      <td>${esc(u.username)}</td><td>${esc(u.displayName)}${(u.subject || u.school) ? `<br><span class="muted">${esc([u.subject ? 'Môn ' + u.subject : '', u.school || ''].filter(Boolean).join(' • '))}</span>` : ''}</td>
       <td>${u.active ? '<span class="ok">Đang kích hoạt</span>' : '<span class="err">Đã khoá</span>'}</td>
       <td>${u.createdAt ? new Date(u.createdAt).toLocaleDateString('vi-VN') : ''}</td>
       <td class="flex"><button class="btn secondary small" onclick="editUser('${u.id}')">Sửa thông tin</button>
@@ -120,7 +115,7 @@ $('createUserBtn').addEventListener('click', async () => {
   try {
     await api('/api/admin/users', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: $('newUsername').value.trim(), displayName: $('newDisplayName').value.trim(), school: $('newSchool').value.trim(), subject: $('newSubject').value.trim(), password: $('newPassword').value, role: $('newRole') ? $('newRole').value : 'teacher' }),
+      body: JSON.stringify({ username: $('newUsername').value.trim(), displayName: $('newDisplayName').value.trim(), school: $('newSchool').value.trim(), subject: $('newSubject').value.trim(), password: $('newPassword').value }),
     });
     msg.className = 'ok';
     msg.textContent = 'Đã tạo tài khoản ✔';
@@ -148,33 +143,14 @@ window.toggleUser = async (id, active) => {
   await api('/api/admin/users/' + id, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ active }) });
   loadUsers();
 };
-// Đặt lại mật khẩu bằng FORM ngay trong trang (không dùng hộp thoại prompt()
-// của trình duyệt nữa — hộp thoại gốc khó bấm trên điện thoại và trình duyệt
-// tự động không gõ vào được, đã vướng thực tế ngày 02/12/2026).
-let resetPwTarget = null;
-window.resetUserPw = (id, username) => {
-  resetPwTarget = { id, username };
-  $('resetPwUser').textContent = username;
-  $('resetPwInput').value = '';
-  $('resetPwMsg').textContent = '';
-  $('resetPwBox').style.display = 'block';
-  $('resetPwInput').focus();
-};
-$('resetPwCancel').addEventListener('click', () => { $('resetPwBox').style.display = 'none'; resetPwTarget = null; });
-$('resetPwSave').addEventListener('click', async () => {
-  if (!resetPwTarget) return;
-  const pw = $('resetPwInput').value;
-  const msg = $('resetPwMsg');
-  if (pw.length < 6) { msg.className = 'err'; msg.textContent = 'Mật khẩu phải có ít nhất 6 ký tự.'; return; }
+window.resetUserPw = async (id, username) => {
+  const pw = prompt(`Mật khẩu mới cho tài khoản "${username}" (ít nhất 6 ký tự):`);
+  if (!pw) return;
   try {
-    await api('/api/admin/users/' + resetPwTarget.id, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: pw }) });
-    msg.className = 'ok';
-    msg.textContent = `Đã đặt lại mật khẩu cho "${resetPwTarget.username}" ✔`;
-    $('resetPwInput').value = '';
-    resetPwTarget = null;
-    loadUsers();
-  } catch (e) { msg.className = 'err'; msg.textContent = 'Lỗi: ' + e.message; }
-});
+    await api('/api/admin/users/' + id, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: pw }) });
+    alert('Đã đặt lại mật khẩu ✔');
+  } catch (e) { alert('Lỗi: ' + e.message); }
+};
 window.deleteUser = async (id, username) => {
   if (!confirm(`Xoá tài khoản "${username}"? Các đề của giáo viên này sẽ chuyển về cho quản trị chính, bài nộp vẫn được giữ.`)) return;
   await api('/api/admin/users/' + id, { method: 'DELETE' });
@@ -446,14 +422,14 @@ function renderExams() {
       <span class="muted">Xem đáp án của học sinh: <b>${esc(ansModeLabel(e))}</b></span><br>
       <span class="muted">Đảo đề: <b>${e.shuffle ? 'Đang bật' : 'Đang tắt'}</b></span>${aiStatus.configured ? aiSummaryLine(e) : ''}
       <div class="flex" style="margin-top:6px">
-        ${meCache && meCache.role === 'viewer' ? '' : (aiStatus.configured ? `<button class="btn ai-btn small" id="aiBtn_${e.id}" onclick="runAiReview('${e.id}')">🤖 Duyệt bằng AI</button>` : '')}
+        ${aiStatus.configured ? `<button class="btn ai-btn small" id="aiBtn_${e.id}" onclick="runAiReview('${e.id}')">🤖 Duyệt bằng AI</button>` : ''}
         ${aiStatus.configured && e.aiReview ? `<button class="btn secondary small" onclick="toggleAiReport('${e.id}')">Xem báo cáo</button>` : ''}
         <button class="btn secondary small" onclick="copyLink('${e.id}')">Copy link</button>
         <button class="btn secondary small" onclick="previewExam('${e.id}')">👁 Xem trước</button>
-        ${meCache && meCache.role === 'viewer' ? '' : `<button class="btn secondary small" onclick="toggleExam('${e.id}', ${!e.active})">${e.active ? 'Tắt đề' : 'Bật đề'}</button>
-        <button class="btn danger small" onclick="deleteExam('${e.id}')">Xoá đề</button>`}
+        <button class="btn secondary small" onclick="toggleExam('${e.id}', ${!e.active})">${e.active ? 'Tắt đề' : 'Bật đề'}</button>
+        <button class="btn danger small" onclick="deleteExam('${e.id}')">Xoá đề</button>
       </div>
-      ${meCache && meCache.role === 'viewer' ? '<div style="display:none">' : '<div class="flex" style="margin-top:6px;align-items:center">'}
+      <div class="flex" style="margin-top:6px;align-items:center">
         <select id="ansMode_${e.id}" onchange="ansModeChanged('${e.id}')" style="max-width:250px;margin:0">
           <option value="off" ${e.showAnswers === 'off' || !e.showAnswers ? 'selected' : ''}>Không cho xem đáp án</option>
           <option value="immediate" ${e.showAnswers === 'immediate' ? 'selected' : ''}>Cho xem ngay sau khi nộp</option>
@@ -462,7 +438,7 @@ function renderExams() {
         <input type="datetime-local" id="ansAt_${e.id}" value="${toLocalInput(e.answersReleaseAt)}" onchange="saveAnswerSettings('${e.id}')" style="max-width:230px;margin:0;${e.showAnswers === 'scheduled' ? '' : 'display:none'}">
         <span class="muted" id="ansMsg_${e.id}"></span>
       </div>
-      ${meCache && meCache.role === 'viewer' ? '<div style="display:none">' : '<div class="flex" style="margin-top:6px;align-items:center">'}
+      <div class="flex" style="margin-top:6px;align-items:center">
         <select id="shuffleSel_${e.id}" onchange="saveShuffleSettings('${e.id}')" style="max-width:250px;margin:0">
           <option value="off" ${!e.shuffle ? 'selected' : ''}>Không đảo</option>
           <option value="on" ${e.shuffle ? 'selected' : ''}>Đảo thứ tự câu và đáp án</option>
@@ -612,7 +588,7 @@ async function loadSubs() {
       <td>${esc(s.name)}</td><td>${esc(s.className)}</td><td>${hasEssay(s) ? (typeof s.essayScore === 'number' ? `<b>${finalOf(s)}</b> <span class="muted">(TN ${s.total} + TL ${s.essayScore})</span>` : `<b>${s.total}</b> <span style="color:#b45309">(chưa chấm TL)</span>`) : `<b>${s.total}</b>`}</td>
       <td>${(s.violations ?? 0) > 0 ? `<b style="color:#b91c1c">${s.violations} lần</b>` : '0'}</td>
       <td class="flex"><button class="btn secondary small" onclick="viewSub('${s.id}')">Xem</button>
-      ${meCache && meCache.role === 'viewer' ? '' : `<button class="btn danger small" onclick="delSub('${s.id}')">Xoá</button>`}</td></tr>`).join('')}
+      <button class="btn danger small" onclick="delSub('${s.id}')">Xoá</button></td></tr>`).join('')}
     </table>` : '<p>Chưa có bài nộp nào.</p>';
 }
 window.viewSub = async (id) => {
@@ -648,13 +624,13 @@ window.viewSub = async (id) => {
         + (Array.isArray(e.images) ? e.images.map((src) => `<img class="essay-full" src="${src}" alt="Ảnh bài làm">`).join('') : '')
         + '</div>';
     }).join('')
-      + (meCache && meCache.role === 'viewer' ? '' : `<div class="flex" style="align-items:flex-end;gap:8px;flex-wrap:wrap">
+      + `<div class="flex" style="align-items:flex-end;gap:8px;flex-wrap:wrap">
           <div><label for="essayScoreInput">Điểm tự luận (Phần IV)</label>
           <input type="number" id="essayScoreInput" min="0" max="10" step="0.25" value="${typeof s.essayScore === 'number' ? s.essayScore : ''}" placeholder="Chưa chấm" style="max-width:170px"></div>
           <button class="btn small" onclick="gradeEssay('${s.id}')">Lưu điểm tự luận</button>
           ${typeof s.essayScore === 'number' ? `<button class="btn secondary small" onclick="clearEssay('${s.id}')">Xoá điểm</button>` : ''}
-        </div>`)
-        + `<p class="muted">${typeof s.essayScore === 'number' ? `Đã chấm${s.essayGradedBy ? ' bởi ' + esc(s.essayGradedBy) : ''}${s.essayGradedAt ? ' lúc ' + new Date(s.essayGradedAt).toLocaleString('vi-VN') : ''} — tổng điểm cuối: <b>${finalOf(s)}</b>` : 'Chưa chấm tự luận — tổng điểm hiện tại chưa gồm Phần IV.'}</p>`;
+        </div>
+        <p class="muted">${typeof s.essayScore === 'number' ? `Đã chấm${s.essayGradedBy ? ' bởi ' + esc(s.essayGradedBy) : ''}${s.essayGradedAt ? ' lúc ' + new Date(s.essayGradedAt).toLocaleString('vi-VN') : ''} — tổng điểm cuối: <b>${finalOf(s)}</b>` : 'Chưa chấm tự luận — tổng điểm hiện tại chưa gồm Phần IV.'}</p>`;
   }
   $('subDetail').innerHTML = `<h4>Chi tiết bài nộp</h4><pre class="detail">${esc(txt)}</pre>` + essayHtml;
 };
@@ -813,6 +789,237 @@ $('cmpBtn').addEventListener('click', async () => {
       ${rosterMissing !== null ? `<h4>❌ Có trong danh sách lớp ${esc(cls)}, chưa làm cả 2 đề (${rosterMissing.length}) <button class="btn secondary small" onclick="cmpCopy('roster')">📋 Chép danh sách</button></h4>
       ${rosterMissing.length ? `<table><tr><th>#</th><th>Họ tên</th><th>Lớp</th></tr>${rows(rosterMissing, () => '')}</table>` : '<p class="muted">Cả lớp đã làm ít nhất 1 đề.</p>'}` : ''}`;
   } catch (e) { alert(e.message); }
+});
+
+// ---------- Báo cáo chuyên cần & tiến bộ ----------
+// === REPORT-CORE-BEGIN ===
+// Tổng hợp chuyên cần & tiến bộ của từng học sinh qua nhiều đề.
+// exams: [{id, title, durationMinutes}] theo thứ tự thời gian (đề trước
+// đến trước). subsByExam: { examId: [bài nộp...] }. roster: [{name,
+// className}] — học sinh trong danh sách lớp chưa làm đề nào vẫn hiện.
+// Điểm dùng cho báo cáo là điểm cuối (trắc nghiệm + tự luận nếu đã chấm).
+// Xu hướng tiến bộ tính bằng (điểm cao nhất của học sinh − điểm trung
+// bình lớp trong cùng đề) ở đề đầu so với đề cuối đã làm, để tránh lệch
+// do các đề khó dễ khác nhau. Các nhãn kèm lý do cụ thể, chỉ là tín
+// hiệu gợi ý cho giáo viên xem xét — không phải kết luận về học sinh.
+function buildStudentReport(exams, subsByExam, roster) {
+  const r2 = (v) => Math.round(v * 100) / 100;
+  const fin = (s) => r2((s.total || 0) + (typeof s.essayScore === 'number' ? s.essayScore : 0));
+  const perExam = exams.map((exam) => {
+    const subs = Array.isArray(subsByExam[exam.id]) ? subsByExam[exam.id] : [];
+    const byStudent = new Map();
+    for (const s of subs) {
+      const key = normNameKey(s.name) + '|' + normClassKey(s.className);
+      let e = byStudent.get(key);
+      if (!e) { e = { key, name: s.name, className: s.className, latestAt: 0, list: [] }; byStudent.set(key, e); }
+      e.list.push(s);
+      const t = new Date(s.submittedAt).getTime() || 0;
+      if (t >= e.latestAt) { e.latestAt = t; e.name = s.name; e.className = s.className; }
+    }
+    const stats = new Map();
+    const durLimit = (exam.durationMinutes || 0) * 60;
+    for (const [key, e] of byStudent) {
+      const sorted = [...e.list].sort((a, b) => (new Date(a.submittedAt).getTime() || 0) - (new Date(b.submittedAt).getTime() || 0));
+      const first = fin(sorted[0]);
+      let best = -Infinity, bestSub = null;
+      for (const s of sorted) { const f = fin(s); if (f > best) { best = f; bestSub = s; } }
+      let viol = 0, fastHigh = false, fastLow = false;
+      const ratios = [];
+      for (const s of e.list) {
+        viol += s.violations || 0;
+        if (typeof s.durationSec === 'number' && durLimit > 0) {
+          const r = s.durationSec / durLimit;
+          ratios.push(r);
+          if (r < 0.4 && fin(s) >= 8) fastHigh = true;
+          if ((r < 0.2 || s.durationSec < 120) && fin(s) <= 2) fastLow = true;
+        }
+      }
+      stats.set(key, {
+        attempts: e.list.length, first, best,
+        parts: bestSub ? { p1: bestSub.scorePart1, p2: bestSub.scorePart2, p3: bestSub.scorePart3 } : {},
+        violations: viol,
+        avgRatio: ratios.length ? ratios.reduce((a, b) => a + b, 0) / ratios.length : null,
+        fastHigh, fastLow,
+      });
+    }
+    const acc = new Map();
+    for (const [key, st] of stats) {
+      const cn = normClassKey(byStudent.get(key).className);
+      if (!acc.has(cn)) acc.set(cn, []);
+      acc.get(cn).push(st.best);
+    }
+    const meanByClass = new Map();
+    for (const [cn, arr] of acc) meanByClass.set(cn, arr.reduce((a, b) => a + b, 0) / arr.length);
+    return { exam, byStudent, stats, meanByClass };
+  });
+
+  const students = new Map();
+  const getRow = (key, name, className) => {
+    let r = students.get(key);
+    if (!r) {
+      r = { key, name, className, taken: 0, totalAttempts: 0, bestSum: 0, violations: 0, ratios: [], rels: [], fastHighTitles: [], fastLowCount: 0, retakeImprove: false, detail: [], latestAt: 0 };
+      students.set(key, r);
+    }
+    return r;
+  };
+  for (const pe of perExam) {
+    for (const [key, e] of pe.byStudent) {
+      const st = pe.stats.get(key);
+      const r = getRow(key, e.name, e.className);
+      if (e.latestAt >= r.latestAt) { r.latestAt = e.latestAt; r.name = e.name; r.className = e.className; }
+      r.taken += 1;
+      r.totalAttempts += st.attempts;
+      r.bestSum += st.best;
+      r.violations += st.violations;
+      if (st.avgRatio !== null) r.ratios.push(st.avgRatio);
+      if (st.fastHigh) r.fastHighTitles.push(pe.exam.title);
+      if (st.fastLow) r.fastLowCount += 1;
+      if (st.attempts >= 2 && st.best > st.first) r.retakeImprove = true;
+      const mean = pe.meanByClass.get(normClassKey(e.className));
+      r.rels.push(typeof mean === 'number' ? r2(st.best - mean) : null);
+      r.detail.push({ title: pe.exam.title, attempts: st.attempts, first: st.first, best: st.best, avgRatio: st.avgRatio, violations: st.violations, parts: st.parts });
+    }
+  }
+  for (const item of roster || []) {
+    const key = normNameKey(item.name) + '|' + normClassKey(item.className);
+    if (!students.has(key)) {
+      const r = getRow(key, item.name, item.className);
+      r.fromRoster = true;
+    }
+  }
+
+  const rows = [];
+  for (const r of students.values()) {
+    const rels = r.rels.filter((v) => typeof v === 'number');
+    const relFirst = rels.length ? rels[0] : null;
+    const relLast = rels.length ? rels[rels.length - 1] : null;
+    const trend = rels.length >= 2 ? r2(relLast - relFirst) : null;
+    const avgBest = r.taken ? r2(r.bestSum / r.taken) : null;
+    const durAvg = r.ratios.length ? r.ratios.reduce((a, b) => a + b, 0) / r.ratios.length : null;
+    const labels = [];
+    if (r.taken === 0) {
+      labels.push({ t: '❌ Chưa làm đề nào', reason: 'có trong danh sách lớp nhưng chưa nộp bài ở đề nào trong báo cáo' });
+    } else {
+      const warnReasons = [];
+      if (r.fastHighTitles.length) warnReasons.push('làm rất nhanh (dưới 40% thời gian) mà điểm cao ở: ' + r.fastHighTitles.join(', '));
+      if (r.violations >= 3) warnReasons.push('rời tab tổng cộng ' + r.violations + ' lần');
+      if (warnReasons.length) labels.push({ t: '⚠️ Dấu hiệu bất thường', reason: warnReasons.join('; ') });
+      if (r.fastLowCount >= 1 && avgBest !== null && avgBest < 6) labels.push({ t: '🐢 Làm cho có', reason: 'có bài làm rất nhanh mà điểm rất thấp (dưới 2 điểm)' });
+      if ((relLast !== null && relLast <= -1.5) || (trend !== null && trend <= -1)) labels.push({ t: '📉 Cần hỗ trợ', reason: 'điểm đang dưới mặt bằng lớp hoặc đi xuống qua các đề' });
+      if (r.taken === exams.length && trend !== null && trend >= 0.5) labels.push({ t: '🌟 Chuyên cần & tiến bộ', reason: 'làm đủ mọi đề và điểm so với mặt bằng lớp tăng rõ' });
+      if (r.retakeImprove && r.taken && r.totalAttempts / r.taken >= 1.5) labels.push({ t: '🔁 Ôn tập tích cực', reason: 'làm lại nhiều lần và điểm có tăng so với lần đầu' });
+    }
+    rows.push({
+      key: r.key, name: r.name, className: r.className, taken: r.taken, totalExams: exams.length,
+      totalAttempts: r.totalAttempts, avgBest, relFirst, relLast, trend, durAvg,
+      violations: r.violations, labels: labels.slice(0, 2), detail: r.detail,
+      attention: labels.some((l) => l.t.startsWith('⚠️') || l.t.startsWith('🐢')),
+    });
+  }
+  return { rows, examCount: exams.length };
+}
+// === REPORT-CORE-END ===
+
+function renderReportExams() {
+  const box = $('repExams');
+  if (!box) return;
+  const prev = new Set([...box.querySelectorAll('input[type=checkbox]:checked')].map((i) => i.value));
+  box.innerHTML = examsCache.map((e) => `<label style="font-weight:normal"><input type="checkbox" value="${e.id}" ${prev.size && !prev.has(e.id) ? '' : 'checked'} onchange="repRefreshClasses().catch(()=>{})"> ${esc(e.title)}</label>`).join('');
+}
+function repSelectedExams() {
+  const ids = [...document.querySelectorAll('#repExams input[type=checkbox]:checked')].map((i) => i.value);
+  return examsCache.filter((e) => ids.includes(e.id));
+}
+let repSubsCache = {};
+async function repFetchSubs(exams) {
+  for (const e of exams) {
+    if (!repSubsCache[e.id]) repSubsCache[e.id] = await api('/api/admin/submissions?examId=' + encodeURIComponent(e.id));
+  }
+}
+async function repRefreshClasses() {
+  const exams = repSelectedExams();
+  if (!exams.length) return;
+  await repFetchSubs(exams);
+  const classes = [...new Set(exams.flatMap((e) => (repSubsCache[e.id] || []).map((s) => normClassKey(s.className))).filter(Boolean))].sort();
+  const sel = $('repClass');
+  const cur = sel.value;
+  sel.innerHTML = '<option value="">— Tất cả các lớp —</option>' + classes.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
+  if (classes.includes(cur)) sel.value = cur;
+}
+
+let repLastRows = [];
+window.repToggle = (i) => {
+  const tr = document.getElementById('repDetail' + i);
+  if (tr) tr.style.display = tr.style.display === 'none' ? '' : 'none';
+};
+$('repBtn').addEventListener('click', async () => {
+  const exams = repSelectedExams();
+  if (!exams.length) { alert('Bạn hãy chọn ít nhất 1 đề để làm báo cáo.'); return; }
+  try {
+    await repFetchSubs(exams);
+    await repRefreshClasses();
+    const cls = $('repClass').value;
+    const subsByExam = {};
+    for (const e of exams) subsByExam[e.id] = (repSubsCache[e.id] || []).filter((s) => !cls || normClassKey(s.className) === cls);
+    let roster = [];
+    const rosterText = $('repRoster').value.trim();
+    if (rosterText) {
+      if (!cls) { $('repResult').innerHTML = '<p class="err">Bạn đã dán danh sách lớp — chọn đúng 1 lớp ở ô Lớp phía trên rồi bấm Tạo báo cáo lại giúp mình.</p>'; return; }
+      const seen = new Set();
+      for (const line of rosterText.split(/\r?\n/)) {
+        const n = line.trim();
+        if (!n) continue;
+        const k = normNameKey(n) + '|' + cls;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        roster.push({ name: n, className: cls });
+      }
+    }
+    const { rows } = buildStudentReport(exams, subsByExam, roster);
+    rows.sort((x, y) => normClassKey(x.className).localeCompare(normClassKey(y.className)) || (y.attention - x.attention) || normNameKey(x.name).localeCompare(normNameKey(y.name)));
+    repLastRows = rows;
+    $('repCsvBtn').disabled = !rows.length;
+    const fmt = (v, suf) => (v === null || v === undefined ? '—' : v + (suf || ''));
+    const trendTxt = (r) => (r.trend === null ? '—' : (r.trend > 0 ? '▲ +' + r.trend : r.trend < 0 ? '▼ ' + r.trend : '➖ 0'));
+    const nWarn = rows.filter((r) => r.labels.some((l) => l.t.startsWith('⚠️'))).length;
+    const nLazy = rows.filter((r) => r.labels.some((l) => l.t.startsWith('🐢'))).length;
+    const nStar = rows.filter((r) => r.labels.some((l) => l.t.startsWith('🌟'))).length;
+    const nNone = rows.filter((r) => r.taken === 0).length;
+    const body = rows.map((r, i) => `
+      <tr>
+        <td>${i + 1}</td>
+        <td><a href="#" onclick="repToggle(${i});return false"><b>${esc(r.name)}</b></a></td>
+        <td>${esc(r.className)}</td>
+        <td>${r.taken}/${r.totalExams}</td>
+        <td>${r.totalAttempts}</td>
+        <td>${fmt(r.avgBest)}</td>
+        <td>${trendTxt(r)}</td>
+        <td>${r.durAvg === null ? '—' : Math.round(r.durAvg * 100) + '%'}</td>
+        <td>${r.violations || 0}</td>
+        <td>${r.labels.length ? r.labels.map((l) => `<div><b>${l.t}</b><br><span class="muted">${esc(l.reason)}</span></div>`).join('') : '<span class="muted">—</span>'}</td>
+      </tr>
+      <tr id="repDetail${i}" style="display:none"><td colspan="10" style="background:#f8fafc">${r.detail.length ? `<table><tr><th>Đề</th><th>Lượt làm</th><th>Điểm lần đầu</th><th>Điểm cao nhất</th><th>Điểm từng phần (bài cao nhất)</th><th>Thời gian làm TB</th><th>Rời tab</th></tr>${r.detail.map((d) => `<tr><td>${esc(d.title)}</td><td>${d.attempts}</td><td>${d.first}</td><td><b>${d.best}</b></td><td>${[d.parts.p1, d.parts.p2, d.parts.p3].map((v) => (typeof v === 'number' ? v : '—')).join(' / ')}</td><td>${d.avgRatio === null ? '—' : Math.round(d.avgRatio * 100) + '% thời gian quy định'}</td><td>${d.violations}</td></tr>`).join('')}</table>` : '<span class="muted">Chưa làm đề nào trong báo cáo này.</span>'}</td></tr>`).join('');
+    $('repResult').innerHTML = rows.length ? `
+      <p style="margin-top:12px">Báo cáo qua <b>${exams.length} đề</b>${cls ? ` • Lớp <b>${esc(cls)}</b>` : ' • Tất cả các lớp'}: <b>${rows.length} học sinh</b>${nNone ? ` • ${nNone} bạn chưa làm đề nào` : ''} • ${nWarn} bạn có dấu hiệu bất thường • ${nLazy} bạn làm cho có • ${nStar} bạn chuyên cần &amp; tiến bộ. Bấm vào tên học sinh để xem chi tiết từng đề.</p>
+      <table><tr><th>#</th><th>Họ tên</th><th>Lớp</th><th>Đề đã làm</th><th>Tổng lượt</th><th>Điểm TB (cao nhất)</th><th>Xu hướng so với lớp</th><th>Thời gian làm TB</th><th>Rời tab</th><th>Nhận xét gợi ý</th></tr>${body}</table>
+      <p class="muted">Xu hướng: chênh lệch điểm của học sinh so với điểm trung bình của lớp, lấy đề cuối đã làm trừ đề đầu đã làm. Thời gian làm TB tính theo % thời gian quy định của đề, chỉ tính các bài nộp có ghi thời gian.</p>`
+      : '<p class="muted" style="margin-top:12px">Chưa có bài nộp nào ở các đề và lớp đã chọn.</p>';
+  } catch (e) { alert(e.message); }
+});
+$('repCsvBtn').addEventListener('click', () => {
+  if (!repLastRows.length) return;
+  const head = ['Họ tên', 'Lớp', 'Đề đã làm', 'Tổng số đề', 'Tổng lượt làm', 'Điểm TB (cao nhất)', 'Xu hướng so với lớp', 'Thời gian làm TB (%)', 'Tổng lần rời tab', 'Nhận xét gợi ý'];
+  const lines = [head.join(',')];
+  const q = (v) => '"' + String(v === null || v === undefined ? '' : v).replace(/"/g, '""') + '"';
+  for (const r of repLastRows) {
+    lines.push([q(r.name), q(r.className), r.taken, r.totalExams, r.totalAttempts, r.avgBest === null ? '' : r.avgBest, r.trend === null ? '' : r.trend, r.durAvg === null ? '' : Math.round(r.durAvg * 100), r.violations || 0, q(r.labels.map((l) => l.t + ' (' + l.reason + ')').join('; '))].join(','));
+  }
+  const blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'bao-cao-chuyen-can-tien-bo.csv';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 });
 
 // Nếu đã có cookie đăng nhập từ trước thì vào thẳng panel
