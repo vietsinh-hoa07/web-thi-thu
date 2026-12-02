@@ -223,6 +223,25 @@ function ensureReady() {
 
 const loadExams = () => (USE_REDIS ? redisGetJSON(REDIS_EXAMS_KEY, []) : Promise.resolve(readJSON(EXAMS_FILE, [])));
 const saveExams = (x) => (USE_REDIS ? redisSetJSON(REDIS_EXAMS_KEY, x) : Promise.resolve(writeJSON(EXAMS_FILE, x)));
+// Đặt lịch mở đề: đề đang tắt có openAt (mốc giờ mở) thì khi đến giờ, lần
+// đọc danh sách đề kế tiếp tự bật đề và xoá lịch — máy chủ serverless
+// không có tiến trình chạy nền nên dùng cách "kích hoạt lười" này: đề mở
+// đúng từ lượt truy cập đầu tiên sau giờ hẹn (học sinh mở link, giáo
+// viên mở trang quản lý, trang in...). Mọi đường đọc đề của học sinh và
+// trang quản lý đều đi qua loadExamsActivated để lịch có hiệu lực.
+async function activateDueExams(exams) {
+  const now = Date.now();
+  let changed = false;
+  for (const e of exams) {
+    if (e && e.active === false && e.openAt) {
+      const t = new Date(e.openAt).getTime();
+      if (Number.isFinite(t) && now >= t) { e.active = true; e.openAt = null; changed = true; }
+    }
+  }
+  if (changed) await saveExams(exams);
+  return exams;
+}
+const loadExamsActivated = async () => activateDueExams(await loadExams());
 // ---------- Kho bài nộp ----------
 // Đọc tất cả bài nộp (mảng, thứ tự nộp tăng dần theo submittedAt như trước).
 // Redis: đọc từ hash "web-thi-thu:subs" (HGETALL). Thứ tự field của hash
@@ -617,6 +636,7 @@ function examSummary(exam, subs) {
     id: exam.id, title: exam.title, subject: exam.subject, grade: exam.grade,
     code: exam.code, durationMinutes: exam.durationMinutes, header: exam.header,
     active: exam.active !== false,
+    openAt: exam.openAt || null,
     showAnswers: settings.showAnswers, answersReleaseAt: settings.answersReleaseAt,
     shuffle: exam.shuffle === true,
     submissionCount: subs ? subs.filter((s) => s.examId === exam.id).length : undefined,
@@ -933,6 +953,128 @@ async function callOpenAIReview(exam, part) {
 // token, chưa có thì dùng Gemini như trước.
 async function callAiReview(exam, part) {
   return AI_API_KEY ? callOpenAIReview(exam, part) : callGeminiReview(exam, part);
+}
+
+// ---------- AI chấm tự luận Phần IV (Gemini) ----------
+// Khác với duyệt đề (chỉ gửi câu hỏi), chấm tự luận buộc phải gửi BÀI LÀM
+// của học sinh (chữ + ảnh chụp) cho Gemini — chỉ khi giáo viên chủ động
+// bấm nút chấm trong chi tiết bài nộp. AI chỉ ĐỀ XUẤT điểm kèm nhận xét;
+// điểm chỉ được lưu khi giáo viên kiểm tra và bấm Lưu như chấm tay.
+const AI_GRADE_SYSTEM_PROMPT = `Bạn là giáo viên chấm bài tự luận. Hãy chấm bài làm của học sinh theo từng câu, bám sát hướng dẫn chấm/đáp án tham khảo nếu đề có gửi kèm.
+Nguyên tắc chấm:
+- Điểm tối đa mỗi câu được ghi rõ ở từng câu; tổng điểm cả phần tối đa 10.
+- Chấm theo ý đúng, mức độ đầy đủ và chính xác của bài làm. Bài viết tay trong ảnh có thể khó đọc — hãy cố hiểu theo ý của học sinh, đừng trừ điểm vì chữ xấu hay lỗi chính tả nhỏ.
+- Câu bỏ trống hoặc lạc đề hẳn: 0 điểm.
+- Cho điểm theo bước 0,25 (ví dụ 3,25; 4,5).
+- Mỗi câu kèm nhận xét ngắn gọn (1–2 câu) chỉ rõ ý đã đúng và ý còn thiếu/sai.
+Chỉ trả về JSON thuần đúng dạng {"questions":[{"num":1,"score":4.5,"comment":"..."}],"comment":"nhận xét chung về cả phần tự luận"} — không thêm bất kỳ chữ nào ngoài JSON.`;
+
+function buildEssayGradeParts(exam, sub) {
+  const qs = Array.isArray(exam.part4) ? exam.part4 : [];
+  const n = qs.length;
+  const maxEach = Math.round((10 / n) * 100) / 100;
+  const answers = (sub.answers && Array.isArray(sub.answers.part4)) ? sub.answers.part4 : [];
+  const parts = [{ text: `Đề thi môn ${exam.subject || ''}${exam.grade ? ' — ' + exam.grade : ''}. Phần IV tự luận có ${n} câu, mỗi câu tối đa ${maxEach} điểm, tổng cả phần tối đa 10 điểm. Hãy chấm bài làm của học sinh dưới đây.` }];
+  qs.forEach((q, i) => {
+    const e = answers[i] || {};
+    let t = `\n--- Câu ${i + 1} (tối đa ${maxEach} điểm) ---\nĐề bài: ${q.question}`;
+    if (q.explanation) t += `\nHướng dẫn chấm / đáp án tham khảo: ${q.explanation}`;
+    const text = typeof e.text === 'string' ? e.text.trim() : '';
+    t += `\nBài làm của học sinh (phần gõ chữ): ${text || '(không gõ chữ)'}`;
+    const imgs = Array.isArray(e.images) ? e.images : [];
+    if (imgs.length) t += `\nHọc sinh còn nộp ${imgs.length} ảnh bài làm viết tay, đính kèm ngay dưới đây — hãy đọc cả ảnh để chấm câu này.`;
+    else if (!text) t += '\nHọc sinh bỏ trống câu này.';
+    parts.push({ text: t });
+    for (const src of imgs) {
+      const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(src || '');
+      if (m) parts.push({ inline_data: { mime_type: m[1], data: m[2] } });
+    }
+  });
+  return { parts, maxEach, count: n };
+}
+
+function parseJsonObjectText(text) {
+  const raw = String(text || '').trim();
+  if (!raw) return null;
+  const tries = [stripJsonFences(raw)];
+  const a = raw.indexOf('{');
+  const b = raw.lastIndexOf('}');
+  if (a >= 0 && b > a) tries.push(raw.slice(a, b + 1));
+  for (const t of tries) {
+    for (const cand of [t, t.replace(/,\s*([}\]])/g, '$1')]) {
+      try {
+        const p = JSON.parse(cand);
+        if (p && typeof p === 'object' && !Array.isArray(p)) return p;
+      } catch { /* thử cách kế tiếp */ }
+    }
+  }
+  return null;
+}
+
+function sanitizeEssayGrade(parsed, count, maxEach) {
+  if (!parsed || !Array.isArray(parsed.questions)) return null;
+  const byNum = new Map();
+  for (const q of parsed.questions) {
+    const num = Number(q && q.num);
+    if (!Number.isInteger(num) || num < 1 || num > count || byNum.has(num)) continue;
+    let score = typeof q.score === 'number' ? q.score : parseFloat(String((q && q.score) || '').replace(',', '.'));
+    if (!Number.isFinite(score)) score = 0;
+    score = Math.min(maxEach, Math.max(0, Math.round(score * 4) / 4));
+    byNum.set(num, { num, score, maxScore: maxEach, comment: String((q && q.comment) || '').slice(0, 600) });
+  }
+  if (!byNum.size) return null;
+  const questions = [];
+  for (let i = 1; i <= count; i++) questions.push(byNum.get(i) || { num: i, score: 0, maxScore: maxEach, comment: 'AI không chấm được câu này — thầy/cô tự chấm.' });
+  const totalScore = Math.round(questions.reduce((a, q) => a + q.score, 0) * 100) / 100;
+  return { questions, totalScore: Math.min(10, totalScore), comment: String(parsed.comment || '').slice(0, 800) };
+}
+
+// Gọi Gemini chấm tự luận: cùng chính sách thử lại/chuyển model như duyệt
+// đề, nhưng nội dung gửi kèm cả ảnh bài làm (inline_data) và thời gian
+// chờ nới lên 90 giây vì đọc ảnh chậm hơn.
+async function callGeminiGrade(parts, count, maxEach) {
+  const candidates = [...new Set([GEMINI_MODEL, ...GEMINI_FALLBACK_MODELS])];
+  let lastStatus = 0;
+  let lastWasFormat = false;
+  for (const model of candidates) {
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      let res = null;
+      try {
+        res = await fetch(`${GEMINI_API_BASE}/v1beta/models/${model}:generateContent`, {
+          method: 'POST',
+          headers: { 'x-goog-api-key': GEMINI_API_KEY, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: AI_GRADE_SYSTEM_PROMPT }] },
+            contents: [{ role: 'user', parts }],
+            generationConfig: { maxOutputTokens: 8192, responseMimeType: 'application/json' },
+          }),
+          signal: AbortSignal.timeout(90000),
+        });
+      } catch { res = null; }
+      if (!res) break;
+      if (res.status === 404) { lastStatus = 404; break; }
+      if ([429, 500, 503].includes(res.status)) {
+        lastStatus = res.status;
+        if (attempt < 2) { await aiDelay(3000); continue; }
+        break;
+      }
+      if (!res.ok) throw aiHttpError(502, `AI đang bận hoặc lỗi (mã ${res.status}) — thử lại sau.`);
+      const data = await res.json().catch(() => null);
+      const cand = data && Array.isArray(data.candidates) ? data.candidates[0] : null;
+      const text = cand && cand.content && Array.isArray(cand.content.parts)
+        ? cand.content.parts.filter((x) => !x.thought).map((x) => x.text || '').join('') : '';
+      const grade = sanitizeEssayGrade(parseJsonObjectText(text), count, maxEach);
+      if (!grade) {
+        lastWasFormat = true;
+        if (attempt < 2) { await aiDelay(2000); continue; }
+        break;
+      }
+      return { grade, model };
+    }
+  }
+  if (lastWasFormat && !lastStatus)
+    throw aiHttpError(502, 'AI trả về định dạng không đọc được — hãy bấm chấm lại.');
+  throw aiHttpError(502, `AI đang bận hoặc lỗi (mã ${lastStatus || 'kết nối'}) — thử lại sau.`);
 }
 
 // ---------- Kiểm tra đề tải lên ----------
@@ -1880,9 +2022,9 @@ const handler = async (req, res) => {
     // học sinh theo đường dẫn vẫn đọc được lý do, không thấy nội dung đề.
     const printMatch = p.match(/^\/print\/([a-z0-9-]+)$/i);
     if (req.method === 'GET' && printMatch) {
-      const exam = (await loadExams()).find((e) => e.id === printMatch[1]);
+      const exam = (await loadExamsActivated()).find((e) => e.id === printMatch[1]);
       if (!exam) return send(res, 404, renderPrintNotice('Không tìm thấy đề', 'Đề này không tồn tại hoặc đã bị xoá.'), 'text/html; charset=utf-8');
-      if (exam.active === false) return send(res, 200, renderPrintNotice('Đề đang đóng', 'Đề này hiện đang đóng nên chưa tải về được. Em quay lại sau khi giáo viên mở đề nhé.'), 'text/html; charset=utf-8');
+      if (exam.active === false) return send(res, 200, renderPrintNotice('Đề đang đóng', exam.openAt ? `Đề này sẽ mở lúc ${new Date(exam.openAt).toLocaleString('vi-VN')}. Em quay lại sau giờ đó nhé.` : 'Đề này hiện đang đóng nên chưa tải về được. Em quay lại sau khi giáo viên mở đề nhé.'), 'text/html; charset=utf-8');
       return send(res, 200, renderPrintExam(exam), 'text/html; charset=utf-8');
     }
     if (req.method === 'GET' && ['/style.css', '/home.js', '/exam.js', '/admin.js', '/favicon.ico', '/favicon.svg', '/apple-touch-icon.png', '/icon-192.png', '/icon-512.png', '/site.webmanifest', '/admin.webmanifest'].includes(p))
@@ -1936,30 +2078,27 @@ const handler = async (req, res) => {
     }
     const getExamMatch = p.match(/^\/api\/exams\/([a-z0-9-]+)$/i);
     if (req.method === 'GET' && getExamMatch) {
-      const exam = (await loadExams()).find((e) => e.id === getExamMatch[1]);
+      const exam = (await loadExamsActivated()).find((e) => e.id === getExamMatch[1]);
       if (!exam) return send(res, 404, { error: 'Không tìm thấy đề' });
       // Xem trước của giáo viên: chủ đề hoặc quản trị (đang đăng nhập trang
       // quản lý) mở /thi/<id>?preview=1 thì xem được cả khi đề đang tắt.
       // Bản đề trả về gắn cờ preview để trang thi chạy ở chế độ xem trước:
       // nộp thử KHÔNG gọi nộp bài thật, không phát sinh bài nộp nào.
       let preview = false;
-      let previewViewer = false;
       if (exam.active === false || url.searchParams.get('preview') === '1') {
         const s = sessionUser(req);
-        if (s && (s.role === 'admin' || s.role === 'viewer' || ownerOf(exam) === s.uid)) preview = true;
-        if (s && s.role === 'viewer') previewViewer = true;
+        if (s && (s.role === 'admin' || ownerOf(exam) === s.uid)) preview = true;
       }
-      if (exam.active === false && !preview) return send(res, 403, { error: 'Đề đang tắt, chưa mở cho học sinh' });
+      if (exam.active === false && !preview) return send(res, 403, { error: 'Đề đang tắt, chưa mở cho học sinh', ...(exam.openAt ? { openAt: exam.openAt } : {}) });
       const pub = publicExam(exam, await teacherInfoFor(exam));
       if (preview) pub.preview = true;
-      if (preview && previewViewer) pub.previewViewer = true;
       return send(res, 200, pub);
     }
     if (req.method === 'POST' && p === '/api/submit') {
       // Giới hạn body nâng lên 16 MB vì bài tự luận Phần IV có thể kèm ảnh
       // chụp bài làm dạng base64 (trang thi đã nén ảnh trước khi gửi)
       const body = await readBody(req, 16 * 1024 * 1024);
-      const exam = (await loadExams()).find((e) => e.id === body.examId);
+      const exam = (await loadExamsActivated()).find((e) => e.id === body.examId);
       if (!exam) return send(res, 404, { error: 'Không tìm thấy đề' });
       if (exam.active === false) return send(res, 403, { error: 'Đề đang tắt' });
       const name = String(body.name || '').trim();
@@ -2104,17 +2243,8 @@ const handler = async (req, res) => {
       }
       if (!me) return send(res, 401, { error: 'Tài khoản đã bị khoá hoặc không còn tồn tại' });
       const isAdminRole = me.role === 'admin';
-      // Tài khoản "viewer" (người chấm SKKN): CHỈ XEM mọi đề, bài nộp và
-      // báo cáo AI để kiểm chứng sản phẩm thật — máy chủ chặn MỌI thao tác
-      // ghi (tạo/sửa/xoá đề, đổi cài đặt, chấm tự luận, quản lý tài khoản...)
-      // ngay tại đây, kể cả khi giao diện có lỡ hiện nút.
-      const isViewer = me.role === 'viewer';
-      if (isViewer && req.method !== 'GET')
-        return send(res, 403, { error: 'Tài khoản chỉ xem (người chấm): không sửa, xoá hay thay đổi được dữ liệu' });
       // Giáo viên chỉ quản lý được đề của mình; quản trị quản lý mọi đề.
       const canManage = (exam) => isAdminRole || ownerOf(exam) === me.id;
-      // Quyền XEM: quản trị và người chấm xem mọi đề; giáo viên xem đề của mình.
-      const canView = (exam) => isAdminRole || isViewer || ownerOf(exam) === me.id;
       const subs = await loadSubs();
 
       if (req.method === 'GET' && p === '/api/admin/me')
@@ -2160,8 +2290,8 @@ const handler = async (req, res) => {
       }
 
       if (req.method === 'GET' && p === '/api/admin/exams')
-        return send(res, 200, (await loadExams())
-          .filter((e) => canView(e))
+        return send(res, 200, (await loadExamsActivated())
+          .filter((e) => canManage(e))
           .map((e) => ({ ...examSummary(e, subs), ownerId: ownerOf(e), aiReview: aiReviewSummary(e) })));
 
       if (req.method === 'POST' && p === '/api/admin/exams') {
@@ -2247,6 +2377,33 @@ const handler = async (req, res) => {
         await saveExams(exams);
         return send(res, 200, { ok: true, exam: examSummary(exam, subs) });
       }
+      // Giáo viên đặt lịch tự mở đề (đề đang tắt sẽ tự bật khi đến giờ —
+      // xem activateDueExams). openAt = null để huỷ lịch. Đặt giờ đã qua
+      // thì mở đề ngay. Đề đang mở thì không đặt lịch.
+      const scheduleMatch = p.match(/^\/api\/admin\/exams\/([a-z0-9-]+)\/open-schedule$/i);
+      if (scheduleMatch && req.method === 'POST') {
+        const body = await readBody(req);
+        const exams = await loadExams(); const exam = exams.find((e) => e.id === scheduleMatch[1]);
+        if (!exam || !canManage(exam)) return send(res, 404, { error: 'Không tìm thấy đề' });
+        if (!body || (body.openAt !== null && typeof body.openAt !== 'string'))
+          return send(res, 400, { error: 'openAt phải là mốc thời gian ISO hoặc null (huỷ lịch)' });
+        if (body.openAt === null || body.openAt.trim() === '') {
+          exam.openAt = null;
+          await saveExams(exams);
+          return send(res, 200, { ok: true, exam: examSummary(exam, subs) });
+        }
+        const t = new Date(body.openAt).getTime();
+        if (!Number.isFinite(t)) return send(res, 400, { error: 'Thời gian mở đề không hợp lệ' });
+        if (exam.active !== false) return send(res, 400, { error: 'Đề đang mở — chỉ đặt lịch cho đề đang tắt' });
+        if (t <= Date.now()) {
+          exam.active = true;
+          exam.openAt = null;
+        } else {
+          exam.openAt = new Date(t).toISOString();
+        }
+        await saveExams(exams);
+        return send(res, 200, { ok: true, exam: examSummary(exam, subs) });
+      }
       // Giáo viên sửa TRỰC TIẾP nội dung đề ngay trong chế độ xem trước
       // (kiểu Azota — anh Sinh chốt bản A ngày 30/11/2026): GET lấy toàn bộ
       // nội dung kèm đáp án để hiển thị form sửa; POST lưu bản đã sửa.
@@ -2258,7 +2415,7 @@ const handler = async (req, res) => {
       const contentMatch = p.match(/^\/api\/admin\/exams\/([a-z0-9-]+)\/content$/i);
       if (contentMatch && req.method === 'GET') {
         const exam = (await loadExams()).find((e) => e.id === contentMatch[1]);
-        if (!exam || !canView(exam)) return send(res, 404, { error: 'Không tìm thấy đề' });
+        if (!exam || !canManage(exam)) return send(res, 404, { error: 'Không tìm thấy đề' });
         return send(res, 200, { part1: exam.part1, part2: exam.part2, part3: exam.part3, ...(Array.isArray(exam.part4) && exam.part4.length ? { part4: exam.part4 } : {}) });
       }
       if (contentMatch && req.method === 'POST') {
@@ -2279,7 +2436,7 @@ const handler = async (req, res) => {
       const aiReportMatch = p.match(/^\/api\/admin\/exams\/([a-z0-9-]+)\/ai-review$/i);
       if (aiReportMatch && req.method === 'GET') {
         const exam = (await loadExams()).find((e) => e.id === aiReportMatch[1]);
-        if (!exam || !canView(exam)) return send(res, 404, { error: 'Không tìm thấy đề' });
+        if (!exam || !canManage(exam)) return send(res, 404, { error: 'Không tìm thấy đề' });
         return send(res, 200, { aiReview: exam.aiReview || null });
       }
       const examAdminMatch = p.match(/^\/api\/admin\/exams\/([a-z0-9-]+)$/i);
@@ -2287,7 +2444,9 @@ const handler = async (req, res) => {
         const body = await readBody(req);
         const exams = await loadExams(); const exam = exams.find((e) => e.id === examAdminMatch[1]);
         if (!exam || !canManage(exam)) return send(res, 404, { error: 'Không tìm thấy đề' });
-        if (typeof body.active === 'boolean') exam.active = body.active;
+        // Bật/tắt tay thì lịch mở đề (nếu có) hết hiệu lực — giáo viên đã
+        // tự quyết định trạng thái, để lịch cũ sẽ gây khó hiểu về sau.
+        if (typeof body.active === 'boolean') { exam.active = body.active; exam.openAt = null; }
         await saveExams(exams);
         return send(res, 200, { ok: true, exam: examSummary(exam, subs) });
       }
@@ -2309,7 +2468,7 @@ const handler = async (req, res) => {
       const examsForSubs = await loadExams();
       const examById = new Map(examsForSubs.map((e) => [e.id, e]));
       const subVisible = (s) => {
-        if (isAdminRole || isViewer) return true;
+        if (isAdminRole) return true;
         const exam = examById.get(s.examId);
         return Boolean(exam) && ownerOf(exam) === me.id;
       };
@@ -2352,6 +2511,27 @@ const handler = async (req, res) => {
         }
         await addSub(sub); // HSET đúng một bài nộp — không đụng các bài khác
         return send(res, 200, { ok: true, essayScore: typeof sub.essayScore === 'number' ? sub.essayScore : null, finalTotal: finalTotalOf(sub) });
+      }
+      // AI chấm tự luận Phần IV: giáo viên bấm nút trong chi tiết bài nộp,
+      // máy chủ gửi câu hỏi + hướng dẫn chấm + bài làm (chữ và ảnh) cho
+      // Gemini và trả về điểm ĐỀ XUẤT kèm nhận xét. Endpoint này KHÔNG
+      // lưu điểm — giáo viên xem, sửa nếu cần rồi lưu bằng endpoint
+      // essay-score như chấm tay.
+      const aiGradeMatch = p.match(/^\/api\/admin\/submissions\/([0-9a-f-]+)\/ai-grade$/i);
+      if (aiGradeMatch && req.method === 'POST') {
+        const sub = subs.find((s) => s.id === aiGradeMatch[1]);
+        if (!sub || !subVisible(sub)) return send(res, 404, { error: 'Không tìm thấy bài nộp' });
+        const subExam = examById.get(sub.examId);
+        if (!subExam || !Array.isArray(subExam.part4) || !subExam.part4.length)
+          return send(res, 400, { error: 'Đề của bài nộp này không có Phần IV tự luận' });
+        if (!GEMINI_API_KEY) return send(res, 400, { error: 'Chưa cấu hình khoá Gemini nên chưa chấm bằng AI được' });
+        const built = buildEssayGradeParts(subExam, sub);
+        try {
+          const { grade, model } = await callGeminiGrade(built.parts, built.count, built.maxEach);
+          return send(res, 200, { ok: true, suggested: grade, model });
+        } catch (e) {
+          return send(res, e.aiStatus || 502, { error: e.message });
+        }
       }
       if (req.method === 'DELETE' && p === '/api/admin/submissions') {
         // Xoá hàng loạt bài nộp theo bộ lọc đề hiện tại (không có examId = mọi đề trong phạm vi quyền của người dùng).
@@ -2407,11 +2587,8 @@ const handler = async (req, res) => {
           if (password.length < 6) return send(res, 400, { error: 'Mật khẩu phải có ít nhất 6 ký tự' });
           if (users.some((u) => String(u.username).toLowerCase() === username))
             return send(res, 400, { error: `Tên đăng nhập "${username}" đã có người dùng, hãy chọn tên khác` });
-          // Loại tài khoản: "teacher" (giáo viên, quản lý đề của mình) hoặc
-          // "viewer" (người chấm SKKN, chỉ xem toàn bộ, không sửa được gì).
-          const role = body.role === 'viewer' ? 'viewer' : 'teacher';
           const user = {
-            id: crypto.randomUUID(), username, displayName, role, school, subject,
+            id: crypto.randomUUID(), username, displayName, role: 'teacher', school, subject,
             passwordHash: hashPassword(password), active: true, createdAt: new Date().toISOString(),
           };
           users.push(user); await saveUsers(users);
@@ -2424,7 +2601,6 @@ const handler = async (req, res) => {
           const user = users.find((u) => u.id === userMatch[1]);
           if (!user) return send(res, 404, { error: 'Không tìm thấy tài khoản' });
           if (typeof body.active === 'boolean') user.active = body.active;
-          if (body.role === 'teacher' || body.role === 'viewer') user.role = body.role;
           if (body.displayName !== undefined) {
             const dn = String(body.displayName || '').trim();
             if (!dn) return send(res, 400, { error: 'Họ tên hiển thị không được để trống' });
