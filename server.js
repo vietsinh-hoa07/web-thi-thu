@@ -312,14 +312,16 @@ async function deleteSubsByIds(ids) {
 }
 const loadUsers = () => (USE_REDIS ? redisGetJSON(REDIS_USERS_KEY, []) : Promise.resolve(readJSON(USERS_FILE, [])));
 const saveUsers = (x) => (USE_REDIS ? redisSetJSON(REDIS_USERS_KEY, x) : Promise.resolve(writeJSON(USERS_FILE, x)));
-// Đăng ký tài khoản giáo viên tự phục vụ: mã xác thực 6 số gửi về email
-// qua Brevo (gói miễn phí 300 mail/ngày; cần BREVO_API_KEY và
-// MAIL_FROM_EMAIL — địa chỉ người gửi đã xác thực trong Brevo). Đăng ký
-// chờ duyệt lưu tạm ở kho regcodes (mã chỉ lưu dạng băm, hết hạn 10 phút).
+// Đăng ký tài khoản giáo viên tự phục vụ: mã xác thực 6 số gửi về email.
+// Đường chính: Gmail SMTP bằng Mật khẩu ứng dụng (SMTP_USER + SMTP_PASS,
+// miễn phí 500 mail/ngày). Đường dự phòng: Brevo. Đăng ký chờ duyệt lưu
+// tạm ở kho regcodes (mã chỉ lưu dạng băm, hết hạn 10 phút).
 const BREVO_API_KEY = process.env.BREVO_API_KEY || '';
-const MAIL_FROM_EMAIL = process.env.MAIL_FROM_EMAIL || '';
+const SMTP_USER = process.env.SMTP_USER || '';
+const SMTP_PASS = (process.env.SMTP_PASS || '').replace(/\s+/g, '');
+const MAIL_FROM_EMAIL = process.env.MAIL_FROM_EMAIL || SMTP_USER;
 const MAIL_FROM_NAME = process.env.MAIL_FROM_NAME || 'Thi thử THPT';
-const MAIL_CONFIGURED = !!(BREVO_API_KEY && MAIL_FROM_EMAIL);
+const MAIL_CONFIGURED = !!((SMTP_USER && SMTP_PASS) || (BREVO_API_KEY && MAIL_FROM_EMAIL));
 const REDIS_REGCODES_KEY = 'web-thi-thu:regcodes';
 const REGCODES_FILE = path.join(DATA_DIR, 'regcodes.json');
 const loadRegcodes = () => (USE_REDIS ? redisGetJSON(REDIS_REGCODES_KEY, []) : Promise.resolve(readJSON(REGCODES_FILE, [])));
@@ -331,7 +333,71 @@ const REDIS_STUCODES_KEY = 'web-thi-thu:student-codes';
 const STUCODES_FILE = path.join(DATA_DIR, 'student-codes.json');
 const loadStudentCodes = () => (USE_REDIS ? redisGetJSON(REDIS_STUCODES_KEY, {}) : Promise.resolve(readJSON(STUCODES_FILE, {})));
 const saveStudentCodes = (x) => (USE_REDIS ? redisSetJSON(REDIS_STUCODES_KEY, x) : Promise.resolve(writeJSON(STUCODES_FILE, x)));
+// SMTP client tối thiểu (AUTH LOGIN) — đủ cho Gmail smtp.gmail.com:465.
+function smtpSend({ host, port, secure, user, pass, from, to, subject, text }) {
+  const net = require('net');
+  const tls = require('tls');
+  return new Promise((resolve, reject) => {
+    const socket = secure ? tls.connect(port, host, { servername: host }) : net.connect(port, host);
+    let buffer = '';
+    let waiter = null;
+    const fail = (e) => { try { socket.destroy(); } catch (_) {} reject(e); };
+    socket.setTimeout(30000, () => fail(new Error('SMTP timeout')));
+    socket.on('error', fail);
+    socket.on('data', (chunk) => {
+      buffer += chunk.toString('utf8');
+      let idx;
+      while (waiter && (idx = buffer.indexOf('\r\n')) >= 0) {
+        const line = buffer.slice(0, idx);
+        buffer = buffer.slice(idx + 2);
+        if (/^\d{3}[ ]/.test(line) || /^\d{3}$/.test(line)) { const w = waiter; waiter = null; w(line); }
+      }
+    });
+    const readReply = () => new Promise((res) => { waiter = res; });
+    const cmd = async (line, expect) => {
+      if (line != null) socket.write(line + '\r\n');
+      const reply = await readReply();
+      if (expect && !reply.startsWith(expect)) throw new Error('SMTP lỗi: ' + reply);
+      return reply;
+    };
+    (async () => {
+      try {
+        await cmd(null, '220');
+        await cmd('EHLO web-thi-thu', '250');
+        await cmd('AUTH LOGIN', '334');
+        await cmd(Buffer.from(user, 'utf8').toString('base64'), '334');
+        await cmd(Buffer.from(pass, 'utf8').toString('base64'), '235');
+        await cmd('MAIL FROM:<' + from + '>', '250');
+        await cmd('RCPT TO:<' + to + '>', '250');
+        await cmd('DATA', '354');
+        const headers = [
+          'From: ' + MAIL_FROM_NAME + ' <' + from + '>',
+          'To: ' + to,
+          'Subject: =?UTF-8?B?' + Buffer.from(subject, 'utf8').toString('base64') + '?=',
+          'MIME-Version: 1.0',
+          'Content-Type: text/plain; charset=UTF-8',
+          '',
+        ].join('\r\n');
+        const body = String(text).replace(/\r?\n/g, '\r\n').replace(/^\./gm, '..');
+        socket.write(headers + body + '\r\n.\r\n');
+        await cmd(null, '250');
+        socket.write('QUIT\r\n');
+        socket.end();
+        resolve(true);
+      } catch (e) { fail(e); }
+    })();
+  });
+}
 async function sendMail(to, subject, text) {
+  if (SMTP_USER && SMTP_PASS) {
+    return smtpSend({
+      host: process.env.SMTP_HOST || 'smtp.gmail.com',
+      port: parseInt(process.env.SMTP_PORT || '465', 10),
+      secure: String(process.env.SMTP_SECURE || 'true') !== 'false',
+      user: SMTP_USER, pass: SMTP_PASS,
+      from: MAIL_FROM_EMAIL, to, subject, text,
+    });
+  }
   const res = await fetch((process.env.BREVO_API_BASE || 'https://api.brevo.com') + '/v3/smtp/email', {
     method: 'POST',
     headers: { 'api-key': BREVO_API_KEY, 'Content-Type': 'application/json', accept: 'application/json' },
