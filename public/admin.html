@@ -27,6 +27,7 @@
     <input type="password" id="pw" placeholder="Nhập mật khẩu" autocomplete="current-password">
     <button class="btn" id="loginBtn">Đăng nhập</button>
     <p class="err" id="loginErr"></p>
+    <p class="muted">Giáo viên chưa có tài khoản? <a href="/register">Đăng ký bằng email</a> (tài khoản chờ quản trị duyệt).</p>
   </div>
 
   <div id="panel" style="display:none">
@@ -80,6 +81,22 @@
     <div class="card">
       <h3>📚 Danh sách đề</h3>
       <div id="examList">Đang tải…</div>
+    </div>
+    <!-- Mã học sinh chống nhập hộ (tuỳ chọn) -->
+    <div class="card">
+      <h3>🔑 Mã học sinh (chống nhập hộ)</h3>
+      <p class="muted">Nạp danh sách lớp một lần — mỗi dòng một học sinh theo dạng <b>Họ tên | Lớp</b> (hoặc chỉ họ tên rồi chọn lớp mặc định bên dưới). Mỗi học sinh nhận một mã 6 số. Sau đó bật "Bắt buộc mã học sinh" ở từng đề phía trên: học sinh nhập mã thì họ tên và lớp tự hiện, không tự gõ hộ nhau được. Đề nào không cần thì cứ để tắt.</p>
+      <div class="flex" style="align-items:flex-end">
+        <div style="flex:1;min-width:220px"><label for="stuCodeClass">Lớp mặc định (khi dòng không ghi lớp)</label>
+        <input type="text" id="stuCodeClass" placeholder="Ví dụ: 12A1" style="margin:0"></div>
+        <button class="btn small" id="stuImportBtn">Nạp danh sách, cấp mã</button>
+        <button class="btn secondary small" id="stuCopyBtn">Copy danh sách mã</button>
+        <button class="btn danger small" id="stuClearBtn">Xoá hết mã của tôi</button>
+      </div>
+      <label for="stuCodeText" style="margin-top:10px">Danh sách học sinh</label>
+      <textarea id="stuCodeText" rows="5" placeholder="Nguyễn Văn A | 12A1&#10;Trần Thị B | 12A1"></textarea>
+      <p id="stuCodeMsg"></p>
+      <div id="stuCodeList" class="muted">Đang tải…</div>
     </div>
     </div><!-- /tabSettings -->
 

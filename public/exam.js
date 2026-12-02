@@ -283,6 +283,7 @@ function saveAttempt() {
     v: 1,
     name: document.getElementById('name').value.trim(),
     className: document.getElementById('className').value.trim(),
+    studentCode: (document.getElementById('studentCode') || {}).value || '',
     deadline: attemptDeadline,
     answers: collectAnswers(),
     violations,
@@ -362,6 +363,14 @@ fetch('/api/exams/' + encodeURIComponent(examId) + (wantPreview ? '?preview=1' :
       document.getElementById('className').value = (data.grade && String(data.grade).trim()) ? data.grade : '—';
       const rs = document.getElementById('reviewSection');
       if (rs) rs.style.display = 'none';
+    }
+    // Đề bật mã học sinh: hiện ô nhập mã, khoá hai ô họ tên/lớp (hệ thống
+    // tự điền từ mã khi bắt đầu) để học sinh không tự gõ hộ nhau được.
+    if (exam.requireCode && !previewMode) {
+      const cb = document.getElementById('codeBlock');
+      if (cb) cb.style.display = 'block';
+      document.getElementById('name').readOnly = true;
+      document.getElementById('className').readOnly = true;
     }
     document.getElementById('exam-title').textContent = exam.title;
     // Banner gọn theo yêu cầu: chỉ tên đề (đề số mấy + môn), tên giáo viên
@@ -575,7 +584,7 @@ function startAttempt(saved) {
   saveAttempt();
 }
 
-document.getElementById('startBtn').addEventListener('click', () => {
+document.getElementById('startBtn').addEventListener('click', async () => {
   if (!exam) return;
   // Ưu tiên khôi phục lượt làm dở đã lưu trên chính máy này (nếu còn): họ
   // tên/lớp lấy theo bản đã lưu, học sinh không phải nhập lại. Chế độ xem
@@ -584,12 +593,29 @@ document.getElementById('startBtn').addEventListener('click', () => {
   if (saved) {
     document.getElementById('name').value = saved.name || '';
     document.getElementById('className').value = saved.className || '';
+    const sc = document.getElementById('studentCode');
+    if (sc && saved.studentCode) sc.value = saved.studentCode;
     if (saved.deadline > Date.now()) { startAttempt(saved); return; }
     // Đã quá giờ ngay từ lúc đang làm dở: dựng lại lượt thi rồi nộp luôn qua
     // đúng đường nộp bài thường (submitExam), thay vì bắt đầu một lượt mới.
     startAttempt(saved);
     submitExam(true);
     return;
+  }
+  // Đề yêu cầu mã học sinh: tra mã trước, họ tên + lớp lấy từ mã.
+  if (exam.requireCode && !previewMode) {
+    const code = document.getElementById('studentCode').value.trim();
+    if (!/^\d{6}$/.test(code)) { document.getElementById('introErr').textContent = 'Em hãy nhập mã học sinh gồm 6 chữ số do giáo viên cấp.'; return; }
+    try {
+      const r = await fetch('/api/student-code/lookup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || 'Mã học sinh không đúng');
+      document.getElementById('name').value = d.name;
+      document.getElementById('className').value = d.className;
+    } catch (e) {
+      document.getElementById('introErr').textContent = e.message;
+      return;
+    }
   }
   const name = document.getElementById('name').value.trim();
   const className = document.getElementById('className').value.trim();
@@ -643,6 +669,7 @@ async function submitExam(auto = false, reason = '') {
     examId,
     name: document.getElementById('name').value.trim(),
     className: document.getElementById('className').value.trim(),
+    studentCode: (document.getElementById('studentCode') || {}).value || '',
     answers: collectAnswers(),
     violations,
     durationSec,
@@ -734,11 +761,40 @@ function showResult(data, my, auto, reason = '') {
     ${reason === 'leave' ? '<p class="err">Em đã rời khỏi tab thi lần thứ 2 nên hệ thống tự nộp bài với những đáp án đã làm. Việc này đã được ghi lại cho giáo viên.</p>' : ''}
     <p class="score">Phần I: <b>${data.scorePart1}</b>/${exam.part1.length * 0.25} &nbsp;•&nbsp; Phần II: <b>${data.scorePart2}</b>/${exam.part2.length} &nbsp;•&nbsp; Phần III: <b>${data.scorePart3}</b>/${exam.part3.length * 0.25}</p>
     <p class="score">Tổng điểm${data.hasPart4 ? ' trắc nghiệm' : ''}: <b>${data.total}/${exam.part1.length * 0.25 + exam.part2.length + exam.part3.length * 0.25}</b></p>
-    ${data.hasPart4 ? '<p class="score">Phần IV (tự luận): <b>chờ giáo viên chấm</b> — điểm tự luận sẽ được cộng thêm vào tổng điểm. Khi giáo viên chấm xong, em quay lại trang này, nhập họ tên + lớp rồi bấm “Xem lại bài đã nộp” để xem điểm.</p>' : ''}
+    ${data.hasPart4 ? (data.essayAutoGrade
+      ? '<p class="score" id="essayAiWait">🤖 AI đang chấm phần tự luận của em — thường mất khoảng 20–40 giây. <b>Em đừng tắt trang này nhé…</b></p><div id="essayAiResult"></div>'
+      : '<p class="score">Phần IV (tự luận): <b>chờ giáo viên chấm</b> — điểm tự luận sẽ được cộng thêm vào tổng điểm. Khi giáo viên chấm xong, em quay lại trang này, nhập họ tên + lớp rồi bấm “Xem lại bài đã nộp” để xem điểm.</p>') : ''}
     <p class="muted">Số lần rời khỏi tab thi: <b>${violations}</b>. Kết quả đã được lưu về cho giáo viên, em không cần gửi lại gì thêm.</p>
     ${printExamBtn()}
     ${review}`;
   window.scrollTo({ top: 0, behavior: 'smooth' });
+  if (data.hasPart4 && data.essayAutoGrade && data.gradeToken && data.submissionId) requestAutoEssayGrade(data);
+}
+
+// Chấm tự luận tự động: gọi endpoint chấm AI ngay sau khi nộp (kèm mã
+// gradeToken máy chủ vừa cấp) rồi hiện điểm + nhận xét chi tiết từng câu
+// ngay tại trang kết quả. AI lỗi thì hạ xuống thông báo chờ giáo viên
+// chấm như trước — bài nộp đã lưu an toàn, không mất gì.
+async function requestAutoEssayGrade(data) {
+  const waitEl = document.getElementById('essayAiWait');
+  const box = document.getElementById('essayAiResult');
+  try {
+    const r = await fetch('/api/submissions/' + encodeURIComponent(data.submissionId) + '/ai-grade', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ gradeToken: data.gradeToken }),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || 'AI chưa chấm được');
+    if (waitEl) waitEl.innerHTML = `Phần IV (tự luận): <b>${d.essayScore}</b> điểm (AI chấm) &nbsp;•&nbsp; Tổng điểm cuối: <b>${d.finalTotal}</b>`;
+    if (box && d.aiGrade) {
+      box.innerHTML = '<h4>Nhận xét của AI cho phần tự luận</h4>'
+        + d.aiGrade.questions.map((q) => `<div style="margin:6px 0">Câu ${q.num}: <b>${q.score}/${q.maxScore}</b> — ${esc(q.comment)}</div>`).join('')
+        + (d.aiGrade.comment ? `<p class="muted"><i>${esc(d.aiGrade.comment)}</i></p>` : '')
+        + '<p class="muted">Giáo viên sẽ xem lại điểm này; nếu có điều chỉnh, em xem ở mục “Xem lại bài đã nộp”.</p>';
+    }
+  } catch (e) {
+    if (waitEl) waitEl.innerHTML = 'Phần IV (tự luận): <b>chờ giáo viên chấm</b> — AI chưa chấm được lần này nên giáo viên sẽ chấm sau. Em quay lại trang này, nhập họ tên + lớp rồi bấm “Xem lại bài đã nộp” để xem điểm.';
+  }
 }
 
 // ----- Xem lại bài đã nộp (đáp án + hướng dẫn giải khi giáo viên đã mở) -----
@@ -768,6 +824,7 @@ function renderReview(data) {
     ${data.hasPart4 ? (typeof data.essayScore === 'number'
       ? `<p class="score">Phần IV (tự luận): <b>${data.essayScore}</b> &nbsp;•&nbsp; Tổng điểm cuối: <b>${data.finalTotal}</b></p>`
       : '<p class="score">Phần IV (tự luận): <b>chờ giáo viên chấm</b> — điểm tự luận sẽ hiện ở đây khi giáo viên chấm xong.</p>') : ''}
+    ${data.aiGrade ? '<div style="margin:8px 0"><b>Nhận xét của AI cho phần tự luận:</b>' + data.aiGrade.questions.map((q) => `<div style="margin:6px 0">Câu ${q.num}: <b>${q.score}/${q.maxScore}</b> — ${esc(q.comment)}</div>`).join('') + (data.aiGrade.comment ? `<p class="muted"><i>${esc(data.aiGrade.comment)}</i></p>` : '') + '</div>' : ''}
     ${printExamBtn()}`;
   if (!data.released) {
     box.innerHTML = head + (data.answersMode === 'scheduled' && data.answersReleaseAt

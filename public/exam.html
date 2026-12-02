@@ -21,6 +21,11 @@
 <div class="wrap">
   <!-- Bước 1: nhập thông tin -->
   <div class="card" id="intro">
+    <div id="codeBlock" style="display:none">
+      <label for="studentCode">Mã học sinh (giáo viên cấp)</label>
+      <input type="text" id="studentCode" inputmode="numeric" maxlength="6" placeholder="Nhập mã 6 số của em">
+      <p class="muted">Đề này yêu cầu mã học sinh: em nhập mã, họ tên và lớp sẽ tự hiện — không cần gõ, tránh nhập hộ.</p>
+    </div>
     <label for="name">Họ và tên</label>
     <input type="text" id="name" placeholder="Ví dụ: Nguyễn Văn A" autocomplete="name">
     <label for="className">Lớp</label>

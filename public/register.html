@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Đăng ký tài khoản giáo viên — Trang thi thử THPT</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="theme-color" content="#16a34a">
+</head>
+<body>
+<header class="brand">
+  <h1>Trang thi thử THPT</h1>
+  <p>Nền tảng thi thử trực tuyến dành cho giáo viên và học sinh</p>
+</header>
+<div class="wrap">
+  <div class="card" id="step1">
+    <h3>Đăng ký tài khoản giáo viên</h3>
+    <p class="muted">Điền thông tin, hệ thống sẽ gửi <b>mã xác thực 6 số</b> về email của thầy/cô. Sau khi xác thực, tài khoản ở trạng thái <b>chờ quản trị duyệt</b> — được duyệt xong mới đăng nhập được.</p>
+    <label for="rgName">Họ tên</label>
+    <input type="text" id="rgName" placeholder="Ví dụ: Nguyễn Văn A" autocomplete="name">
+    <label for="rgSchool">Trường</label>
+    <input type="text" id="rgSchool" placeholder="Ví dụ: THPT Cư M'gar" autocomplete="organization">
+    <label for="rgSubject">Môn dạy</label>
+    <input type="text" id="rgSubject" placeholder="Ví dụ: Hóa học">
+    <label for="rgEmail">Email</label>
+    <input type="email" id="rgEmail" placeholder="Email đang dùng để nhận mã xác thực" autocomplete="email">
+    <label for="rgUsername">Tên đăng nhập (tự chọn)</label>
+    <input type="text" id="rgUsername" placeholder="3–30 ký tự: chữ thường, số, dấu . _ -" autocomplete="username">
+    <label for="rgPassword">Mật khẩu</label>
+    <input type="password" id="rgPassword" placeholder="Ít nhất 6 ký tự" autocomplete="new-password">
+    <button class="btn" id="rgSendBtn">Gửi mã xác thực về email</button>
+    <p class="err" id="rgErr1"></p>
+    <p class="muted">Đã có tài khoản? <a href="/admin">Đăng nhập</a></p>
+  </div>
+
+  <div class="card" id="step2" style="display:none">
+    <h3>Nhập mã xác thực</h3>
+    <p class="muted">Mã 6 số đã được gửi về email <b id="rgEmailEcho"></b>. Mã có hiệu lực 10 phút — thầy/cô kiểm tra cả hộp thư rác (Spam) nếu chưa thấy.</p>
+    <label for="rgCode">Mã xác thực</label>
+    <input type="text" id="rgCode" inputmode="numeric" autocomplete="one-time-code" placeholder="Nhập 6 số trong email" maxlength="6">
+    <button class="btn" id="rgVerifyBtn">Xác thực và hoàn tất đăng ký</button>
+    <p class="err" id="rgErr2"></p>
+    <p class="muted"><a href="#" id="rgBack">← Quay lại sửa thông tin</a></p>
+  </div>
+
+  <div class="card" id="step3" style="display:none">
+    <h3>Đăng ký thành công 🎉</h3>
+    <p>Tài khoản của thầy/cô đã được tạo và đang <b>chờ quản trị duyệt</b>. Khi được duyệt, thầy/cô đăng nhập tại <a href="/admin">trang quản lý</a> bằng tên đăng nhập và mật khẩu vừa đăng ký.</p>
+  </div>
+</div>
+<script src="/register.js"></script>
+</body>
+</html>

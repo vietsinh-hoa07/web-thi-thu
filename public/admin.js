@@ -51,6 +51,7 @@ async function showPanel() {
     if (!savedTab) switchTab('upload');
   }
   renderExams();
+  loadStudentCodes();
   renderFilter();
   renderCompare();
   cmpRefreshClasses().catch(() => {});
@@ -101,8 +102,8 @@ async function loadUsers() {
   $('userList').innerHTML = list.length ? `
     <table><tr><th>Tên đăng nhập</th><th>Họ tên</th><th>Trạng thái</th><th>Ngày tạo</th><th></th></tr>
     ${list.map((u) => `<tr>
-      <td>${esc(u.username)}</td><td>${esc(u.displayName)}${(u.subject || u.school) ? `<br><span class="muted">${esc([u.subject ? 'Môn ' + u.subject : '', u.school || ''].filter(Boolean).join(' • '))}</span>` : ''}</td>
-      <td>${u.active ? '<span class="ok">Đang kích hoạt</span>' : '<span class="err">Đã khoá</span>'}</td>
+      <td>${esc(u.username)}${u.email ? `<br><span class="muted">${esc(u.email)}</span>` : ''}</td><td>${esc(u.displayName)}${(u.subject || u.school) ? `<br><span class="muted">${esc([u.subject ? 'Môn ' + u.subject : '', u.school || ''].filter(Boolean).join(' • '))}</span>` : ''}</td>
+      <td>${u.pendingApproval && !u.active ? '<span class="err">⏳ Chờ duyệt</span>' : u.active ? '<span class="ok">Đang kích hoạt</span>' : '<span class="err">Đã khoá</span>'}</td>
       <td>${u.createdAt ? new Date(u.createdAt).toLocaleDateString('vi-VN') : ''}</td>
       <td class="flex"><button class="btn secondary small" onclick="editUser('${u.id}')">Sửa thông tin</button>
       <button class="btn secondary small" onclick="toggleUser('${u.id}', ${!u.active})">${u.active ? 'Khoá' : 'Kích hoạt'}</button>
@@ -239,6 +240,77 @@ window.clearOpenSchedule = async (id) => {
     renderExams();
     flashSavedMsg('openMsg_' + id);
   } catch (e) { if (msg) { msg.textContent = 'Lỗi: ' + e.message; msg.className = 'err'; msg.style.opacity = '1'; } }
+};
+
+// ----- Bật/tắt AI chấm tự luận tự động -----
+window.saveEssaySettings = async (id) => {
+  const auto = $('essaySel_' + id).value === 'auto';
+  const msg = $('essayMsg_' + id);
+  try {
+    const res = await api('/api/admin/exams/' + id + '/essay-settings', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ essayAuto: auto }),
+    });
+    examsCache = examsCache.map((x) => (x.id === id ? { ...x, ...res.exam } : x));
+    renderExams();
+    flashSavedMsg('essayMsg_' + id);
+  } catch (e) { if (msg) { msg.textContent = 'Lỗi: ' + e.message; msg.className = 'err'; msg.style.opacity = '1'; } }
+};
+
+// ----- Bắt buộc mã học sinh cho từng đề -----
+window.saveCodeSettings = async (id) => {
+  const on = $('codeSel_' + id).value === 'on';
+  const msg = $('codeMsg_' + id);
+  try {
+    const res = await api('/api/admin/exams/' + id + '/code-settings', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ requireCode: on }),
+    });
+    examsCache = examsCache.map((x) => (x.id === id ? { ...x, ...res.exam } : x));
+    renderExams();
+    flashSavedMsg('codeMsg_' + id);
+  } catch (e) { if (msg) { msg.textContent = 'Lỗi: ' + e.message; msg.className = 'err'; msg.style.opacity = '1'; } }
+};
+
+// ----- Mã học sinh: nạp danh sách, xem và xoá mã -----
+let stuCodesCache = [];
+async function loadStudentCodes() {
+  try {
+    stuCodesCache = await api('/api/admin/student-codes');
+    $('stuCodeList').innerHTML = stuCodesCache.length
+      ? `<p style="margin:4px 0">Đã cấp <b>${stuCodesCache.length}</b> mã:</p>` + stuCodesCache.map((s) => `<div>${esc(s.name)} — ${esc(s.className)} — mã <b>${s.code}</b> <button class="btn danger small" onclick="delStudentCode('${s.code}')">Xoá</button></div>`).join('')
+      : 'Chưa cấp mã nào.';
+  } catch (e) { $('stuCodeList').textContent = 'Không tải được danh sách mã: ' + e.message; }
+}
+$('stuImportBtn').addEventListener('click', async () => {
+  const msg = $('stuCodeMsg');
+  const text = $('stuCodeText').value;
+  if (!text.trim()) { msg.className = 'err'; msg.textContent = 'Hãy dán danh sách học sinh trước.'; return; }
+  try {
+    const res = await api('/api/admin/student-codes/import', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text, className: $('stuCodeClass').value.trim() }),
+    });
+    msg.className = 'ok';
+    msg.textContent = `Đã cấp mã cho ${res.created.length} học sinh${res.skipped ? `, bỏ qua ${res.skipped} dòng không hợp lệ` : ''}.`;
+    $('stuCodeText').value = '';
+    loadStudentCodes();
+  } catch (e) { msg.className = 'err'; msg.textContent = 'Nạp danh sách thất bại: ' + e.message; }
+});
+$('stuCopyBtn').addEventListener('click', () => {
+  if (!stuCodesCache.length) { alert('Chưa có mã nào để copy.'); return; }
+  const txt = stuCodesCache.map((s) => `${s.name} — ${s.className} — Mã: ${s.code}`).join('\n');
+  navigator.clipboard.writeText(txt).then(() => alert('Đã copy danh sách mã ✔')).catch(() => prompt('Copy danh sách này:', txt));
+});
+$('stuClearBtn').addEventListener('click', async () => {
+  if (!confirm('Xoá hết mã học sinh bạn đã cấp? Học sinh sẽ không dùng các mã này được nữa.')) return;
+  await api('/api/admin/student-codes', { method: 'DELETE' });
+  loadStudentCodes();
+});
+window.delStudentCode = async (code) => {
+  if (!confirm('Xoá mã ' + code + '?')) return;
+  await api('/api/admin/student-codes/' + code, { method: 'DELETE' });
+  loadStudentCodes();
 };
 
 window.saveAnswerSettings = async (id) => {
@@ -479,7 +551,23 @@ function renderExams() {
         <button class="btn secondary small" onclick="saveOpenSchedule('${e.id}')">Đặt lịch mở</button>
         ${e.openAt ? `<button class="btn secondary small" onclick="clearOpenSchedule('${e.id}')">Huỷ lịch</button>` : ''}
         <span class="muted" id="openMsg_${e.id}"></span>
-      </div>`}${aiBlock(e)}
+      </div>`}${e.part4Count ? `
+      <div class="flex" style="margin-top:6px;align-items:center">
+        <span class="muted">✍️ Tự luận:</span>
+        <select id="essaySel_${e.id}" onchange="saveEssaySettings('${e.id}')" style="max-width:330px;margin:0">
+          <option value="auto" ${e.essayAuto ? 'selected' : ''}>AI chấm tự động ngay khi học sinh nộp</option>
+          <option value="manual" ${!e.essayAuto ? 'selected' : ''}>Giáo viên tự chấm (AI chỉ gợi ý khi bấm nút)</option>
+        </select>
+        <span class="muted" id="essayMsg_${e.id}"></span>
+      </div>` : ''}
+      <div class="flex" style="margin-top:6px;align-items:center">
+        <span class="muted">🔑 Mã HS:</span>
+        <select id="codeSel_${e.id}" onchange="saveCodeSettings('${e.id}')" style="max-width:330px;margin:0">
+          <option value="off" ${!e.requireCode ? 'selected' : ''}>Không yêu cầu mã (học sinh tự gõ họ tên, lớp)</option>
+          <option value="on" ${e.requireCode ? 'selected' : ''}>Bắt buộc mã học sinh (chống nhập hộ)</option>
+        </select>
+        <span class="muted" id="codeMsg_${e.id}"></span>
+      </div>${aiBlock(e)}
     </div>`).join('') : '<p>Chưa có đề nào.</p>';
   renderShareList();
 }
@@ -659,6 +747,12 @@ window.viewSub = async (id) => {
         + (Array.isArray(e.images) ? e.images.map((src) => `<img class="essay-full" src="${src}" alt="Ảnh bài làm">`).join('') : '')
         + '</div>';
     }).join('')
+      + (s.aiGrade ? `<div style="border:1px solid #c4b5fd;background:#f5f3ff;border-radius:8px;padding:10px 12px;margin:10px 0">
+          <b>🤖 AI đã chấm tự động: ${s.aiGrade.totalScore} điểm</b> <span class="muted">(${esc(s.aiGrade.model || '')}${s.aiGrade.at ? ', ' + new Date(s.aiGrade.at).toLocaleString('vi-VN') : ''})</span>
+          ${s.aiGrade.questions.map((q) => `<div style="margin-top:6px">Câu ${q.num}: <b>${q.score}/${q.maxScore}</b> — ${esc(q.comment)}</div>`).join('')}
+          ${s.aiGrade.comment ? `<div style="margin-top:6px"><i>${esc(s.aiGrade.comment)}</i></div>` : ''}
+          <div class="muted" style="margin-top:6px">Bạn sửa điểm ở ô phía dưới nếu thấy chưa đúng.</div>
+        </div>` : '')
       + `<div class="flex" style="align-items:flex-end;gap:8px;flex-wrap:wrap">
           <div><label for="essayScoreInput">Điểm tự luận (Phần IV)</label>
           <input type="number" id="essayScoreInput" min="0" max="10" step="0.25" value="${typeof s.essayScore === 'number' ? s.essayScore : ''}" placeholder="Chưa chấm" style="max-width:170px"></div>
