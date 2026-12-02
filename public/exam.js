@@ -7,7 +7,6 @@ const examId = location.pathname.split('/').pop();
 // hệ thống và không tự lưu bản làm dở.
 const wantPreview = new URLSearchParams(location.search).get('preview') === '1';
 let previewMode = false;
-let previewViewer = false; // người chấm chỉ xem: xem trước không có nút Sửa/Lưu
 let exam = null;
 let timerInt = null;
 let submitted = false;
@@ -335,12 +334,19 @@ function showRestoreNotice() {
 // ==== HẾT PHẦN TỰ LƯU BÀI ĐANG LÀM DỞ ====
 
 fetch('/api/exams/' + encodeURIComponent(examId) + (wantPreview ? '?preview=1' : ''))
-  .then(async (r) => { if (!r.ok) throw new Error((await r.json()).error || 'Lỗi tải đề'); return r.json(); })
+  .then(async (r) => {
+    if (!r.ok) {
+      const d = await r.json().catch(() => ({}));
+      const err = new Error(d.error || 'Lỗi tải đề');
+      err.openAt = d.openAt || null; // đề có đặt lịch mở: hiện giờ mở cho học sinh biết mà quay lại
+      throw err;
+    }
+    return r.json();
+  })
   .then((data) => {
     exam = data;
     if (data.preview) {
       previewMode = true;
-      if (data.previewViewer) previewViewer = true;
       const bar = document.createElement('div');
       bar.style.cssText = 'background:#fff3cd;color:#664d03;border:1px solid #ffecb5;padding:10px 14px;border-radius:8px;font-weight:600;text-align:center;margin:0 0 12px';
       bar.innerHTML = '<div>🔎 ĐANG XEM TRƯỚC — Giao diện như học sinh thấy. Đây không phải bài thi: đáp án thử và lần nộp thử ở chế độ này KHÔNG được lưu vào kết quả. Đáp án đúng được tô xanh lá kèm dấu ✓ để thầy/cô tự kiểm tra — học sinh không thấy phần này.</div>'
@@ -391,8 +397,10 @@ fetch('/api/exams/' + encodeURIComponent(examId) + (wantPreview ? '?preview=1' :
     }
   })
   .catch((e) => {
-    document.getElementById('exam-title').textContent = 'Không mở được đề';
-    document.getElementById('introErr').textContent = e.message;
+    document.getElementById('exam-title').textContent = e.openAt ? 'Đề chưa mở' : 'Không mở được đề';
+    document.getElementById('introErr').textContent = e.openAt
+      ? `Đề này sẽ mở lúc ${new Date(e.openAt).toLocaleString('vi-VN')}. Em quay lại sau giờ đó nhé.`
+      : e.message;
     document.getElementById('startBtn').disabled = true;
   });
 
@@ -912,25 +920,17 @@ function decoratePreview() {
     const bar = document.createElement('div');
     bar.id = 'editBar';
     bar.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:center;margin:14px 0';
-    if (previewViewer) {
-      bar.innerHTML = '<span class="muted">👁 Chế độ chỉ xem của người chấm — không sửa được đề.</span>'
-        + '<button type="button" class="btn secondary" id="pvBackBtn">⬅ Quay lại trang quản lý</button>'
-        + '<span class="muted" id="editMsg"></span>';
-    } else {
-      bar.innerHTML = '<button type="button" class="btn" id="pvSaveBtn">💾 Lưu thay đổi</button>'
-        + '<button type="button" class="btn secondary" id="pvBackBtn">⬅ Quay lại trang quản lý</button>'
-        + '<span class="muted" id="editMsg"></span>';
-    }
+    bar.innerHTML = '<button type="button" class="btn" id="pvSaveBtn">💾 Lưu thay đổi</button>'
+      + '<button type="button" class="btn secondary" id="pvBackBtn">⬅ Quay lại trang quản lý</button>'
+      + '<span class="muted" id="editMsg"></span>';
     submitBtn.parentNode.insertBefore(bar, submitBtn.nextSibling);
-    const pvSaveBtn = document.getElementById('pvSaveBtn');
-    if (pvSaveBtn) pvSaveBtn.addEventListener('click', () => window.pvSave());
+    document.getElementById('pvSaveBtn').addEventListener('click', () => window.pvSave());
     document.getElementById('pvBackBtn').addEventListener('click', () => window.pvBack());
     // Enter trong ô nhập của form sửa không được nộp cả form thi
     document.getElementById('examForm').addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && e.target.tagName === 'INPUT' && e.target.closest('.pv-editor')) e.preventDefault();
     });
   }
-  if (previewViewer) { decorateAnswers(); return; }
   [['part1', 1], ['part2', 2], ['part3', 3], ['part4', 4]].forEach(([cid, part]) => {
     const cont = document.getElementById(cid);
     if (!cont) return;

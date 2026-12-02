@@ -77,3 +77,8 @@ pre.detail { white-space: pre-wrap; background: #f8fafc; padding: 12px; border-r
 .upload-actions { display: flex; gap: 14px; margin-top: 22px; }
 .upload-actions .btn { flex: 1; text-align: center; margin: 0; }
 
+/* Danh sách tiện ích ở trang chủ (khối Cho giáo viên / Cho học sinh):
+   mỗi ý một dòng, dấu ✓ xanh lá ở đầu dòng. */
+.ticks { list-style: none; margin: 8px 0 12px; padding: 0; }
+.ticks li { position: relative; padding: 4px 0 4px 28px; line-height: 1.45; }
+.ticks li::before { content: '✓'; position: absolute; left: 2px; top: 4px; color: #16a34a; font-weight: 700; }

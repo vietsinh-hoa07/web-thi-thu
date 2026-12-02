@@ -213,6 +213,34 @@ window.saveShuffleSettings = async (id) => {
   } catch (e) { msg.textContent = 'Lỗi: ' + e.message; msg.className = 'err'; msg.style.opacity = '1'; }
 };
 
+// ----- Đặt lịch tự mở đề -----
+window.saveOpenSchedule = async (id) => {
+  const v = $('openAt_' + id).value;
+  const msg = $('openMsg_' + id);
+  if (!v) { msg.textContent = 'Hãy chọn ngày giờ mở đề.'; msg.className = 'muted'; msg.style.opacity = '1'; return; }
+  try {
+    const res = await api('/api/admin/exams/' + id + '/open-schedule', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ openAt: new Date(v).toISOString() }),
+    });
+    examsCache = examsCache.map((x) => (x.id === id ? { ...x, ...res.exam } : x));
+    renderExams();
+    flashSavedMsg('openMsg_' + id);
+  } catch (e) { msg.textContent = 'Lỗi: ' + e.message; msg.className = 'err'; msg.style.opacity = '1'; }
+};
+window.clearOpenSchedule = async (id) => {
+  const msg = $('openMsg_' + id);
+  try {
+    const res = await api('/api/admin/exams/' + id + '/open-schedule', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ openAt: null }),
+    });
+    examsCache = examsCache.map((x) => (x.id === id ? { ...x, ...res.exam } : x));
+    renderExams();
+    flashSavedMsg('openMsg_' + id);
+  } catch (e) { if (msg) { msg.textContent = 'Lỗi: ' + e.message; msg.className = 'err'; msg.style.opacity = '1'; } }
+};
+
 window.saveAnswerSettings = async (id) => {
   const mode = $('ansMode_' + id).value;
   const msg = $('ansMsg_' + id);
@@ -416,7 +444,7 @@ function renderExams() {
   const link = (e) => `${location.origin}/thi/${e.id}`;
   $('examList').innerHTML = examsCache.length ? examsCache.map((e) => `
     <div style="border-bottom:1px solid #e2e8f0;padding:10px 0">
-      <b>${esc(e.title)}</b> ${e.active ? '<span class="ok">● Đang mở</span>' : '<span class="err">● Đang tắt</span>'}<br>
+      <b>${esc(e.title)}</b> ${e.active ? '<span class="ok">● Đang mở</span>' : '<span class="err">● Đang tắt</span>'}${!e.active && e.openAt ? ` <span class="muted">⏰ Sẽ mở lúc ${new Date(e.openAt).toLocaleString('vi-VN')}</span>` : ''}<br>
       <span class="muted">${esc(e.subject || '')} • ${esc(e.grade || '')} • Mã: ${esc(e.code || '')} • ${e.durationMinutes} phút • ${e.submissionCount} bài nộp</span><br>
       <span class="muted">Link thi: <a href="/thi/${e.id}" target="_blank">${link(e)}</a></span><br>
       <span class="muted">Xem đáp án của học sinh: <b>${esc(ansModeLabel(e))}</b></span><br>
@@ -444,7 +472,14 @@ function renderExams() {
           <option value="on" ${e.shuffle ? 'selected' : ''}>Đảo thứ tự câu và đáp án</option>
         </select>
         <span class="muted" id="shuffleMsg_${e.id}"></span>
-      </div>${aiBlock(e)}
+      </div>${e.active ? '' : `
+      <div class="flex" style="margin-top:6px;align-items:center">
+        <span class="muted">⏰ Lịch mở đề:</span>
+        <input type="datetime-local" id="openAt_${e.id}" value="${toLocalInput(e.openAt)}" style="max-width:230px;margin:0">
+        <button class="btn secondary small" onclick="saveOpenSchedule('${e.id}')">Đặt lịch mở</button>
+        ${e.openAt ? `<button class="btn secondary small" onclick="clearOpenSchedule('${e.id}')">Huỷ lịch</button>` : ''}
+        <span class="muted" id="openMsg_${e.id}"></span>
+      </div>`}${aiBlock(e)}
     </div>`).join('') : '<p>Chưa có đề nào.</p>';
   renderShareList();
 }
@@ -630,7 +665,12 @@ window.viewSub = async (id) => {
           <button class="btn small" onclick="gradeEssay('${s.id}')">Lưu điểm tự luận</button>
           ${typeof s.essayScore === 'number' ? `<button class="btn secondary small" onclick="clearEssay('${s.id}')">Xoá điểm</button>` : ''}
         </div>
-        <p class="muted">${typeof s.essayScore === 'number' ? `Đã chấm${s.essayGradedBy ? ' bởi ' + esc(s.essayGradedBy) : ''}${s.essayGradedAt ? ' lúc ' + new Date(s.essayGradedAt).toLocaleString('vi-VN') : ''} — tổng điểm cuối: <b>${finalOf(s)}</b>` : 'Chưa chấm tự luận — tổng điểm hiện tại chưa gồm Phần IV.'}</p>`;
+        <p class="muted">${typeof s.essayScore === 'number' ? `Đã chấm${s.essayGradedBy ? ' bởi ' + esc(s.essayGradedBy) : ''}${s.essayGradedAt ? ' lúc ' + new Date(s.essayGradedAt).toLocaleString('vi-VN') : ''} — tổng điểm cuối: <b>${finalOf(s)}</b>` : 'Chưa chấm tự luận — tổng điểm hiện tại chưa gồm Phần IV.'}</p>`
+      + (aiStatus.configured ? `<div style="margin-top:10px">
+          <button class="btn ai-btn small" id="aiGradeBtn" onclick="runAiGrade('${s.id}')">🤖 Chấm bằng AI (gợi ý)</button>
+          <span class="muted">AI đọc bài làm (chữ và ảnh chụp) rồi đề xuất điểm kèm nhận xét — bạn kiểm tra, chỉnh lại nếu cần rồi mới bấm “Lưu điểm tự luận”.</span>
+          <div id="aiGradeResult" style="margin-top:8px"></div>
+        </div>` : '');
   }
   $('subDetail').innerHTML = `<h4>Chi tiết bài nộp</h4><pre class="detail">${esc(txt)}</pre>` + essayHtml;
 };
@@ -642,6 +682,33 @@ window.gradeEssay = async (id) => {
     await loadSubs();
     viewSub(id);
   } catch (e) { alert('Lưu điểm tự luận thất bại: ' + e.message); }
+};
+// AI chấm tự luận: chỉ lấy điểm ĐỀ XUẤT + nhận xét về hiển thị, không tự
+// lưu — giáo viên ưng thì bấm "Dùng điểm này" (điền vào ô điểm) rồi bấm
+// Lưu điểm như chấm tay.
+window.runAiGrade = async (id) => {
+  const btn = $('aiGradeBtn');
+  const box = $('aiGradeResult');
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ AI đang chấm…'; }
+  if (box) box.innerHTML = '';
+  try {
+    const res = await api('/api/admin/submissions/' + id + '/ai-grade', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    const g = res.suggested;
+    if (box) box.innerHTML = `<div style="border:1px solid #c4b5fd;background:#f5f3ff;border-radius:8px;padding:10px 12px">
+      <b>🤖 AI đề xuất: ${g.totalScore} điểm</b> <span class="muted">(model ${esc(res.model || '')})</span>
+      ${g.questions.map((q) => `<div style="margin-top:6px">Câu ${q.num}: <b>${q.score}/${q.maxScore}</b> — ${esc(q.comment)}</div>`).join('')}
+      ${g.comment ? `<div style="margin-top:6px"><i>${esc(g.comment)}</i></div>` : ''}
+      <div style="margin-top:8px"><button class="btn small" onclick="useAiGrade(${g.totalScore})">Dùng điểm này</button> <span class="muted">Điểm sẽ được điền vào ô điểm phía trên — bạn kiểm tra rồi bấm “Lưu điểm tự luận” để chốt.</span></div>
+    </div>`;
+  } catch (e) {
+    if (box) box.innerHTML = `<p class="err">Chấm bằng AI thất bại: ${esc(e.message)}</p>`;
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '🤖 Chấm bằng AI (gợi ý)'; }
+  }
+};
+window.useAiGrade = (score) => {
+  const inp = $('essayScoreInput');
+  if (inp) { inp.value = score; inp.focus(); }
 };
 window.clearEssay = async (id) => {
   if (!confirm('Xoá điểm tự luận đã chấm của bài nộp này?')) return;
