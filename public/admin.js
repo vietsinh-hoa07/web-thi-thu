@@ -39,7 +39,14 @@ async function showPanel() {
   try { savedTab = sessionStorage.getItem('adminTab'); } catch { savedTab = null; }
   $('loginBox').style.display = 'none';
   $('panel').style.display = 'block';
-  $('meInfo').textContent = `Đăng nhập: ${meCache.displayName} (${meCache.username}) — ${meCache.role === 'admin' ? 'Quản trị' : 'Giáo viên'}${meCache.school ? ' — ' + meCache.school : ''}`;
+  $('meInfo').textContent = `Đăng nhập: ${meCache.displayName} (${meCache.username}) — ${meCache.role === 'admin' ? 'Quản trị' : meCache.role === 'viewer' ? 'Người chấm — chỉ xem' : 'Giáo viên'}${meCache.school ? ' — ' + meCache.school : ''}`;
+  // Người chấm (viewer): hiện băng rôn chỉ xem, ẩn tab Tải đề và nút xoá bài nộp
+  if (meCache.role === 'viewer') {
+    $('viewerBanner').style.display = 'block';
+    $('tabBtnUpload').style.display = 'none';
+    const delAll = $('deleteAllSubsBtn'); if (delAll) delAll.style.display = 'none';
+    if (!savedTab || savedTab === 'upload' || savedTab === 'users') savedTab = 'settings';
+  }
   // Mục tài khoản giáo viên chỉ hiện với quản trị chính
   if (meCache.role === 'admin') {
     $('usersCard').style.display = 'block';
@@ -99,7 +106,7 @@ async function loadUsers() {
   $('userList').innerHTML = list.length ? `
     <table><tr><th>Tên đăng nhập</th><th>Họ tên</th><th>Trạng thái</th><th>Ngày tạo</th><th></th></tr>
     ${list.map((u) => `<tr>
-      <td>${esc(u.username)}</td><td>${esc(u.displayName)}${(u.subject || u.school) ? `<br><span class="muted">${esc([u.subject ? 'Môn ' + u.subject : '', u.school || ''].filter(Boolean).join(' • '))}</span>` : ''}</td>
+      <td>${esc(u.username)}${u.role === 'viewer' ? '<br><span class="muted">👁 Người chấm — chỉ xem</span>' : ''}</td><td>${esc(u.displayName)}${(u.subject || u.school) ? `<br><span class="muted">${esc([u.subject ? 'Môn ' + u.subject : '', u.school || ''].filter(Boolean).join(' • '))}</span>` : ''}</td>
       <td>${u.active ? '<span class="ok">Đang kích hoạt</span>' : '<span class="err">Đã khoá</span>'}</td>
       <td>${u.createdAt ? new Date(u.createdAt).toLocaleDateString('vi-VN') : ''}</td>
       <td class="flex"><button class="btn secondary small" onclick="editUser('${u.id}')">Sửa thông tin</button>
@@ -113,7 +120,7 @@ $('createUserBtn').addEventListener('click', async () => {
   try {
     await api('/api/admin/users', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: $('newUsername').value.trim(), displayName: $('newDisplayName').value.trim(), school: $('newSchool').value.trim(), subject: $('newSubject').value.trim(), password: $('newPassword').value }),
+      body: JSON.stringify({ username: $('newUsername').value.trim(), displayName: $('newDisplayName').value.trim(), school: $('newSchool').value.trim(), subject: $('newSubject').value.trim(), password: $('newPassword').value, role: $('newRole') ? $('newRole').value : 'teacher' }),
     });
     msg.className = 'ok';
     msg.textContent = 'Đã tạo tài khoản ✔';
@@ -420,14 +427,14 @@ function renderExams() {
       <span class="muted">Xem đáp án của học sinh: <b>${esc(ansModeLabel(e))}</b></span><br>
       <span class="muted">Đảo đề: <b>${e.shuffle ? 'Đang bật' : 'Đang tắt'}</b></span>${aiStatus.configured ? aiSummaryLine(e) : ''}
       <div class="flex" style="margin-top:6px">
-        ${aiStatus.configured ? `<button class="btn ai-btn small" id="aiBtn_${e.id}" onclick="runAiReview('${e.id}')">🤖 Duyệt bằng AI</button>` : ''}
+        ${meCache && meCache.role === 'viewer' ? '' : (aiStatus.configured ? `<button class="btn ai-btn small" id="aiBtn_${e.id}" onclick="runAiReview('${e.id}')">🤖 Duyệt bằng AI</button>` : '')}
         ${aiStatus.configured && e.aiReview ? `<button class="btn secondary small" onclick="toggleAiReport('${e.id}')">Xem báo cáo</button>` : ''}
         <button class="btn secondary small" onclick="copyLink('${e.id}')">Copy link</button>
         <button class="btn secondary small" onclick="previewExam('${e.id}')">👁 Xem trước</button>
-        <button class="btn secondary small" onclick="toggleExam('${e.id}', ${!e.active})">${e.active ? 'Tắt đề' : 'Bật đề'}</button>
-        <button class="btn danger small" onclick="deleteExam('${e.id}')">Xoá đề</button>
+        ${meCache && meCache.role === 'viewer' ? '' : `<button class="btn secondary small" onclick="toggleExam('${e.id}', ${!e.active})">${e.active ? 'Tắt đề' : 'Bật đề'}</button>
+        <button class="btn danger small" onclick="deleteExam('${e.id}')">Xoá đề</button>`}
       </div>
-      <div class="flex" style="margin-top:6px;align-items:center">
+      ${meCache && meCache.role === 'viewer' ? '<div style="display:none">' : '<div class="flex" style="margin-top:6px;align-items:center">'}
         <select id="ansMode_${e.id}" onchange="ansModeChanged('${e.id}')" style="max-width:250px;margin:0">
           <option value="off" ${e.showAnswers === 'off' || !e.showAnswers ? 'selected' : ''}>Không cho xem đáp án</option>
           <option value="immediate" ${e.showAnswers === 'immediate' ? 'selected' : ''}>Cho xem ngay sau khi nộp</option>
@@ -436,7 +443,7 @@ function renderExams() {
         <input type="datetime-local" id="ansAt_${e.id}" value="${toLocalInput(e.answersReleaseAt)}" onchange="saveAnswerSettings('${e.id}')" style="max-width:230px;margin:0;${e.showAnswers === 'scheduled' ? '' : 'display:none'}">
         <span class="muted" id="ansMsg_${e.id}"></span>
       </div>
-      <div class="flex" style="margin-top:6px;align-items:center">
+      ${meCache && meCache.role === 'viewer' ? '<div style="display:none">' : '<div class="flex" style="margin-top:6px;align-items:center">'}
         <select id="shuffleSel_${e.id}" onchange="saveShuffleSettings('${e.id}')" style="max-width:250px;margin:0">
           <option value="off" ${!e.shuffle ? 'selected' : ''}>Không đảo</option>
           <option value="on" ${e.shuffle ? 'selected' : ''}>Đảo thứ tự câu và đáp án</option>
@@ -586,7 +593,7 @@ async function loadSubs() {
       <td>${esc(s.name)}</td><td>${esc(s.className)}</td><td>${hasEssay(s) ? (typeof s.essayScore === 'number' ? `<b>${finalOf(s)}</b> <span class="muted">(TN ${s.total} + TL ${s.essayScore})</span>` : `<b>${s.total}</b> <span style="color:#b45309">(chưa chấm TL)</span>`) : `<b>${s.total}</b>`}</td>
       <td>${(s.violations ?? 0) > 0 ? `<b style="color:#b91c1c">${s.violations} lần</b>` : '0'}</td>
       <td class="flex"><button class="btn secondary small" onclick="viewSub('${s.id}')">Xem</button>
-      <button class="btn danger small" onclick="delSub('${s.id}')">Xoá</button></td></tr>`).join('')}
+      ${meCache && meCache.role === 'viewer' ? '' : `<button class="btn danger small" onclick="delSub('${s.id}')">Xoá</button>`}</td></tr>`).join('')}
     </table>` : '<p>Chưa có bài nộp nào.</p>';
 }
 window.viewSub = async (id) => {
@@ -622,13 +629,13 @@ window.viewSub = async (id) => {
         + (Array.isArray(e.images) ? e.images.map((src) => `<img class="essay-full" src="${src}" alt="Ảnh bài làm">`).join('') : '')
         + '</div>';
     }).join('')
-      + `<div class="flex" style="align-items:flex-end;gap:8px;flex-wrap:wrap">
+      + (meCache && meCache.role === 'viewer' ? '' : `<div class="flex" style="align-items:flex-end;gap:8px;flex-wrap:wrap">
           <div><label for="essayScoreInput">Điểm tự luận (Phần IV)</label>
           <input type="number" id="essayScoreInput" min="0" max="10" step="0.25" value="${typeof s.essayScore === 'number' ? s.essayScore : ''}" placeholder="Chưa chấm" style="max-width:170px"></div>
           <button class="btn small" onclick="gradeEssay('${s.id}')">Lưu điểm tự luận</button>
           ${typeof s.essayScore === 'number' ? `<button class="btn secondary small" onclick="clearEssay('${s.id}')">Xoá điểm</button>` : ''}
-        </div>
-        <p class="muted">${typeof s.essayScore === 'number' ? `Đã chấm${s.essayGradedBy ? ' bởi ' + esc(s.essayGradedBy) : ''}${s.essayGradedAt ? ' lúc ' + new Date(s.essayGradedAt).toLocaleString('vi-VN') : ''} — tổng điểm cuối: <b>${finalOf(s)}</b>` : 'Chưa chấm tự luận — tổng điểm hiện tại chưa gồm Phần IV.'}</p>`;
+        </div>`)
+        + `<p class="muted">${typeof s.essayScore === 'number' ? `Đã chấm${s.essayGradedBy ? ' bởi ' + esc(s.essayGradedBy) : ''}${s.essayGradedAt ? ' lúc ' + new Date(s.essayGradedAt).toLocaleString('vi-VN') : ''} — tổng điểm cuối: <b>${finalOf(s)}</b>` : 'Chưa chấm tự luận — tổng điểm hiện tại chưa gồm Phần IV.'}</p>`;
   }
   $('subDetail').innerHTML = `<h4>Chi tiết bài nộp</h4><pre class="detail">${esc(txt)}</pre>` + essayHtml;
 };

@@ -30,6 +30,9 @@
   </div>
 
   <div id="panel" style="display:none">
+    <div id="viewerBanner" style="display:none;border:1px solid #f59e0b;background:#fffbeb;border-radius:8px;padding:10px 14px;margin-bottom:12px">
+      👁 <b>Chế độ chỉ xem dành cho người chấm:</b> thầy/cô xem được toàn bộ đề, kết quả thi và báo cáo duyệt AI để kiểm chứng, nhưng không sửa, xoá hay thay đổi được dữ liệu.
+    </div>
     <!-- Thanh tab -->
     <div class="tabbar" id="tabBar">
       <button class="tabbtn active" id="tabBtnUpload" onclick="switchTab('upload')">Tải đề lên</button>
@@ -135,6 +138,10 @@
         <input type="text" id="newSchool" placeholder="Trường (vd: THPT Lê Quý Đôn)" style="max-width:260px;margin:0">
         <input type="text" id="newSubject" placeholder="Môn dạy (vd: Toán)" style="max-width:180px;margin:0">
         <input type="text" id="newPassword" placeholder="Mật khẩu (ít nhất 6 ký tự)" style="max-width:220px;margin:0">
+        <select id="newRole" style="max-width:260px;margin:0">
+          <option value="teacher">Giáo viên — quản lý đề của mình</option>
+          <option value="viewer">Người chấm — chỉ xem, không sửa được</option>
+        </select>
         <button class="btn small" id="createUserBtn">Tạo tài khoản</button>
       </div>
       <p id="userMsg"></p>
