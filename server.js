@@ -1943,13 +1943,16 @@ const handler = async (req, res) => {
       // Bản đề trả về gắn cờ preview để trang thi chạy ở chế độ xem trước:
       // nộp thử KHÔNG gọi nộp bài thật, không phát sinh bài nộp nào.
       let preview = false;
+      let previewViewer = false;
       if (exam.active === false || url.searchParams.get('preview') === '1') {
         const s = sessionUser(req);
-        if (s && (s.role === 'admin' || ownerOf(exam) === s.uid)) preview = true;
+        if (s && (s.role === 'admin' || s.role === 'viewer' || ownerOf(exam) === s.uid)) preview = true;
+        if (s && s.role === 'viewer') previewViewer = true;
       }
       if (exam.active === false && !preview) return send(res, 403, { error: 'Đề đang tắt, chưa mở cho học sinh' });
       const pub = publicExam(exam, await teacherInfoFor(exam));
       if (preview) pub.preview = true;
+      if (preview && previewViewer) pub.previewViewer = true;
       return send(res, 200, pub);
     }
     if (req.method === 'POST' && p === '/api/submit') {
@@ -2101,8 +2104,17 @@ const handler = async (req, res) => {
       }
       if (!me) return send(res, 401, { error: 'Tài khoản đã bị khoá hoặc không còn tồn tại' });
       const isAdminRole = me.role === 'admin';
+      // Tài khoản "viewer" (người chấm SKKN): CHỈ XEM mọi đề, bài nộp và
+      // báo cáo AI để kiểm chứng sản phẩm thật — máy chủ chặn MỌI thao tác
+      // ghi (tạo/sửa/xoá đề, đổi cài đặt, chấm tự luận, quản lý tài khoản...)
+      // ngay tại đây, kể cả khi giao diện có lỡ hiện nút.
+      const isViewer = me.role === 'viewer';
+      if (isViewer && req.method !== 'GET')
+        return send(res, 403, { error: 'Tài khoản chỉ xem (người chấm): không sửa, xoá hay thay đổi được dữ liệu' });
       // Giáo viên chỉ quản lý được đề của mình; quản trị quản lý mọi đề.
       const canManage = (exam) => isAdminRole || ownerOf(exam) === me.id;
+      // Quyền XEM: quản trị và người chấm xem mọi đề; giáo viên xem đề của mình.
+      const canView = (exam) => isAdminRole || isViewer || ownerOf(exam) === me.id;
       const subs = await loadSubs();
 
       if (req.method === 'GET' && p === '/api/admin/me')
@@ -2149,7 +2161,7 @@ const handler = async (req, res) => {
 
       if (req.method === 'GET' && p === '/api/admin/exams')
         return send(res, 200, (await loadExams())
-          .filter((e) => canManage(e))
+          .filter((e) => canView(e))
           .map((e) => ({ ...examSummary(e, subs), ownerId: ownerOf(e), aiReview: aiReviewSummary(e) })));
 
       if (req.method === 'POST' && p === '/api/admin/exams') {
@@ -2246,7 +2258,7 @@ const handler = async (req, res) => {
       const contentMatch = p.match(/^\/api\/admin\/exams\/([a-z0-9-]+)\/content$/i);
       if (contentMatch && req.method === 'GET') {
         const exam = (await loadExams()).find((e) => e.id === contentMatch[1]);
-        if (!exam || !canManage(exam)) return send(res, 404, { error: 'Không tìm thấy đề' });
+        if (!exam || !canView(exam)) return send(res, 404, { error: 'Không tìm thấy đề' });
         return send(res, 200, { part1: exam.part1, part2: exam.part2, part3: exam.part3, ...(Array.isArray(exam.part4) && exam.part4.length ? { part4: exam.part4 } : {}) });
       }
       if (contentMatch && req.method === 'POST') {
@@ -2267,7 +2279,7 @@ const handler = async (req, res) => {
       const aiReportMatch = p.match(/^\/api\/admin\/exams\/([a-z0-9-]+)\/ai-review$/i);
       if (aiReportMatch && req.method === 'GET') {
         const exam = (await loadExams()).find((e) => e.id === aiReportMatch[1]);
-        if (!exam || !canManage(exam)) return send(res, 404, { error: 'Không tìm thấy đề' });
+        if (!exam || !canView(exam)) return send(res, 404, { error: 'Không tìm thấy đề' });
         return send(res, 200, { aiReview: exam.aiReview || null });
       }
       const examAdminMatch = p.match(/^\/api\/admin\/exams\/([a-z0-9-]+)$/i);
@@ -2297,7 +2309,7 @@ const handler = async (req, res) => {
       const examsForSubs = await loadExams();
       const examById = new Map(examsForSubs.map((e) => [e.id, e]));
       const subVisible = (s) => {
-        if (isAdminRole) return true;
+        if (isAdminRole || isViewer) return true;
         const exam = examById.get(s.examId);
         return Boolean(exam) && ownerOf(exam) === me.id;
       };
@@ -2395,8 +2407,11 @@ const handler = async (req, res) => {
           if (password.length < 6) return send(res, 400, { error: 'Mật khẩu phải có ít nhất 6 ký tự' });
           if (users.some((u) => String(u.username).toLowerCase() === username))
             return send(res, 400, { error: `Tên đăng nhập "${username}" đã có người dùng, hãy chọn tên khác` });
+          // Loại tài khoản: "teacher" (giáo viên, quản lý đề của mình) hoặc
+          // "viewer" (người chấm SKKN, chỉ xem toàn bộ, không sửa được gì).
+          const role = body.role === 'viewer' ? 'viewer' : 'teacher';
           const user = {
-            id: crypto.randomUUID(), username, displayName, role: 'teacher', school, subject,
+            id: crypto.randomUUID(), username, displayName, role, school, subject,
             passwordHash: hashPassword(password), active: true, createdAt: new Date().toISOString(),
           };
           users.push(user); await saveUsers(users);
@@ -2409,6 +2424,7 @@ const handler = async (req, res) => {
           const user = users.find((u) => u.id === userMatch[1]);
           if (!user) return send(res, 404, { error: 'Không tìm thấy tài khoản' });
           if (typeof body.active === 'boolean') user.active = body.active;
+          if (body.role === 'teacher' || body.role === 'viewer') user.role = body.role;
           if (body.displayName !== undefined) {
             const dn = String(body.displayName || '').trim();
             if (!dn) return send(res, 400, { error: 'Họ tên hiển thị không được để trống' });
