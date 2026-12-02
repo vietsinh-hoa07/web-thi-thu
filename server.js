@@ -1007,7 +1007,10 @@ function validateFormMeta(meta) {
   const idRaw = typeof meta.id === 'string' ? meta.id.trim() : '';
   if (idRaw && !/^[a-z0-9][a-z0-9-]{1,60}$/.test(idRaw))
     return { error: 'ID đề không hợp lệ — chỉ dùng chữ thường, số và dấu - (ví dụ thi-thu-003)' };
-  return { meta: { title, subject, durationMinutes, id: idRaw || null } };
+  // Lớp ở form (không bắt buộc): có nhập thì ghi đè dòng "Lớp:" trong file.
+  const grade = typeof meta.grade === 'string' ? meta.grade.trim() : '';
+  if (grade.length > 30) return { error: 'Lớp quá dài (tối đa 30 ký tự)' };
+  return { meta: { title, subject, durationMinutes, id: idRaw || null, grade: grade || null } };
 }
 
 // ---------- Đọc file Word (.docx) theo file mẫu ----------
@@ -1633,6 +1636,7 @@ function parseDocxExam(buf, formMeta) {
     meta.subject = formMeta.subject;
     meta.durationMinutes = formMeta.durationMinutes;
     if (formMeta.id) meta.id = formMeta.id;
+    if (formMeta.grade) meta.grade = formMeta.grade;
   }
   if (totalImageBytes > MAX_IMAGES_TOTAL)
     fail(`Tổng dung lượng hình trong file đề quá lớn (${(totalImageBytes / 1048576).toFixed(1)} MB — tối đa 15 MB cho cả đề)`);
