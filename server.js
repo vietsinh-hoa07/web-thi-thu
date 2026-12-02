@@ -312,6 +312,34 @@ async function deleteSubsByIds(ids) {
 }
 const loadUsers = () => (USE_REDIS ? redisGetJSON(REDIS_USERS_KEY, []) : Promise.resolve(readJSON(USERS_FILE, [])));
 const saveUsers = (x) => (USE_REDIS ? redisSetJSON(REDIS_USERS_KEY, x) : Promise.resolve(writeJSON(USERS_FILE, x)));
+// Đăng ký tài khoản giáo viên tự phục vụ: mã xác thực 6 số gửi về email
+// qua Brevo (gói miễn phí 300 mail/ngày; cần BREVO_API_KEY và
+// MAIL_FROM_EMAIL — địa chỉ người gửi đã xác thực trong Brevo). Đăng ký
+// chờ duyệt lưu tạm ở kho regcodes (mã chỉ lưu dạng băm, hết hạn 10 phút).
+const BREVO_API_KEY = process.env.BREVO_API_KEY || '';
+const MAIL_FROM_EMAIL = process.env.MAIL_FROM_EMAIL || '';
+const MAIL_FROM_NAME = process.env.MAIL_FROM_NAME || 'Thi thử THPT';
+const MAIL_CONFIGURED = !!(BREVO_API_KEY && MAIL_FROM_EMAIL);
+const REDIS_REGCODES_KEY = 'web-thi-thu:regcodes';
+const REGCODES_FILE = path.join(DATA_DIR, 'regcodes.json');
+const loadRegcodes = () => (USE_REDIS ? redisGetJSON(REDIS_REGCODES_KEY, []) : Promise.resolve(readJSON(REGCODES_FILE, [])));
+const saveRegcodes = (x) => (USE_REDIS ? redisSetJSON(REDIS_REGCODES_KEY, x) : Promise.resolve(writeJSON(REGCODES_FILE, x)));
+// Mã học sinh chống nhập hộ (tuỳ chọn): object { <mã 6 số>: {name,
+// className, ownerId} } do giáo viên nạp danh sách lớp một lần. Đề nào
+// bật requireCode thì học sinh phải nhập mã, họ tên + lớp lấy từ mã.
+const REDIS_STUCODES_KEY = 'web-thi-thu:student-codes';
+const STUCODES_FILE = path.join(DATA_DIR, 'student-codes.json');
+const loadStudentCodes = () => (USE_REDIS ? redisGetJSON(REDIS_STUCODES_KEY, {}) : Promise.resolve(readJSON(STUCODES_FILE, {})));
+const saveStudentCodes = (x) => (USE_REDIS ? redisSetJSON(REDIS_STUCODES_KEY, x) : Promise.resolve(writeJSON(STUCODES_FILE, x)));
+async function sendMail(to, subject, text) {
+  const res = await fetch((process.env.BREVO_API_BASE || 'https://api.brevo.com') + '/v3/smtp/email', {
+    method: 'POST',
+    headers: { 'api-key': BREVO_API_KEY, 'Content-Type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify({ sender: { name: MAIL_FROM_NAME, email: MAIL_FROM_EMAIL }, to: [{ email: to }], subject, textContent: text }),
+    signal: AbortSignal.timeout(20000),
+  });
+  if (!res.ok) throw new Error('Brevo trả mã ' + res.status);
+}
 // Kho hình trích từ file Word: object { <examId>: { <tên file>: {contentType, dataBase64} } }
 const loadExamImages = () => (USE_REDIS ? redisGetJSON(REDIS_IMAGES_KEY, {}) : Promise.resolve(readJSON(IMAGES_FILE, {})));
 const saveExamImages = (x) => (USE_REDIS ? redisSetJSON(REDIS_IMAGES_KEY, x) : Promise.resolve(writeJSON(IMAGES_FILE, x)));
@@ -341,8 +369,8 @@ function verifyPassword(pw, stored) {
 function publicUser(u) {
   return {
     id: u.id, username: u.username, displayName: u.displayName, role: u.role,
-    school: u.school || '', subject: u.subject || '',
-    active: u.active !== false, createdAt: u.createdAt || null,
+    school: u.school || '', subject: u.subject || '', email: u.email || '',
+    active: u.active !== false, pendingApproval: !!u.pendingApproval, createdAt: u.createdAt || null,
   };
 }
 // Chủ sở hữu của một đề: trường ownerId; đề cũ chưa có thì thuộc "admin"
@@ -432,6 +460,7 @@ function publicExam(exam, teacher) {
     id: exam.id, title: exam.title, subject: exam.subject, grade: exam.grade,
     code: exam.code, durationMinutes: exam.durationMinutes, header: exam.header,
     shuffle: exam.shuffle === true,
+    requireCode: exam.requireCode === true,
     ...(teacher ? { teacherName: teacher.teacherName, teacherInfo: teacher.teacherInfo } : {}),
     part1: exam.part1.map((q) => ({ question: q.question, options: q.options, ...(q.image ? { image: q.image } : {}), ...(Array.isArray(q.images) && q.images.length ? { images: q.images } : {}) })),
     part2: exam.part2.map((q) => ({ question: q.question, ...(q.image ? { image: q.image } : {}), ...(Array.isArray(q.images) && q.images.length ? { images: q.images } : {}), items: q.items.map((it) => ({ label: it.label, text: it.text })) })),
@@ -548,6 +577,12 @@ function answerSettings(exam) {
   const at = exam.answersReleaseAt ? String(exam.answersReleaseAt) : null;
   return { showAnswers: mode, answersReleaseAt: at };
 }
+// Tự luận AI chấm tự động ngay khi học sinh nộp (mặc định BẬT cho đề có
+// Phần IV; giáo viên tắt được ở Cài đặt đề -> essayAuto = false thì quay
+// về chấm tay / AI gợi ý khi bấm nút như trước).
+function essayAutoEnabled(exam) {
+  return Array.isArray(exam.part4) && exam.part4.length > 0 && exam.essayAuto !== false;
+}
 function answersReleased(exam, now = new Date()) {
   const { showAnswers, answersReleaseAt } = answerSettings(exam);
   if (showAnswers === 'immediate') return true;
@@ -637,6 +672,9 @@ function examSummary(exam, subs) {
     code: exam.code, durationMinutes: exam.durationMinutes, header: exam.header,
     active: exam.active !== false,
     openAt: exam.openAt || null,
+    part4Count: Array.isArray(exam.part4) ? exam.part4.length : 0,
+    essayAuto: exam.essayAuto !== false,
+    requireCode: exam.requireCode === true,
     showAnswers: settings.showAnswers, answersReleaseAt: settings.answersReleaseAt,
     shuffle: exam.shuffle === true,
     submissionCount: subs ? subs.filter((s) => s.examId === exam.id).length : undefined,
@@ -966,7 +1004,7 @@ Nguyên tắc chấm:
 - Chấm theo ý đúng, mức độ đầy đủ và chính xác của bài làm. Bài viết tay trong ảnh có thể khó đọc — hãy cố hiểu theo ý của học sinh, đừng trừ điểm vì chữ xấu hay lỗi chính tả nhỏ.
 - Câu bỏ trống hoặc lạc đề hẳn: 0 điểm.
 - Cho điểm theo bước 0,25 (ví dụ 3,25; 4,5).
-- Mỗi câu kèm nhận xét ngắn gọn (1–2 câu) chỉ rõ ý đã đúng và ý còn thiếu/sai.
+- Nhận xét từng câu phải CHI TIẾT, rõ ràng — không nhận xét chung chung kiểu "làm tốt". Mỗi nhận xét phải nêu cụ thể: học sinh đã làm đúng những ý nào; còn thiếu hoặc sai ý nào; và vì vậy được bao nhiêu điểm, bị trừ ở đâu. Viết 2–4 câu cho mỗi câu hỏi.
 Chỉ trả về JSON thuần đúng dạng {"questions":[{"num":1,"score":4.5,"comment":"..."}],"comment":"nhận xét chung về cả phần tự luận"} — không thêm bất kỳ chữ nào ngoài JSON.`;
 
 function buildEssayGradeParts(exam, sub) {
@@ -1032,12 +1070,14 @@ function sanitizeEssayGrade(parsed, count, maxEach) {
 // Gọi Gemini chấm tự luận: cùng chính sách thử lại/chuyển model như duyệt
 // đề, nhưng nội dung gửi kèm cả ảnh bài làm (inline_data) và thời gian
 // chờ nới lên 90 giây vì đọc ảnh chậm hơn.
-async function callGeminiGrade(parts, count, maxEach) {
+async function callGeminiGrade(parts, count, maxEach, opts = {}) {
+  const timeoutMs = opts.timeoutMs || 90000;
+  const maxAttempts = opts.attempts || 2;
   const candidates = [...new Set([GEMINI_MODEL, ...GEMINI_FALLBACK_MODELS])];
   let lastStatus = 0;
   let lastWasFormat = false;
   for (const model of candidates) {
-    for (let attempt = 1; attempt <= 2; attempt++) {
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       let res = null;
       try {
         res = await fetch(`${GEMINI_API_BASE}/v1beta/models/${model}:generateContent`, {
@@ -1048,7 +1088,7 @@ async function callGeminiGrade(parts, count, maxEach) {
             contents: [{ role: 'user', parts }],
             generationConfig: { maxOutputTokens: 8192, responseMimeType: 'application/json' },
           }),
-          signal: AbortSignal.timeout(90000),
+          signal: AbortSignal.timeout(timeoutMs),
         });
       } catch { res = null; }
       if (!res) break;
@@ -2014,6 +2054,7 @@ const handler = async (req, res) => {
     // ===== Trang =====
     if (req.method === 'GET' && p === '/') return serveFile(res, path.join(PUBLIC_DIR, 'index.html'));
     if (req.method === 'GET' && p === '/admin') return serveFile(res, path.join(PUBLIC_DIR, 'admin.html'));
+    if (req.method === 'GET' && p === '/register') return serveFile(res, path.join(PUBLIC_DIR, 'register.html'));
     const thiMatch = p.match(/^\/thi\/([a-z0-9-]+)$/i);
     if (req.method === 'GET' && thiMatch) return serveFile(res, path.join(PUBLIC_DIR, 'exam.html'));
     // Trang in đề giấy cho học sinh tải về in / làm lại (chỉ câu hỏi, không
@@ -2027,7 +2068,7 @@ const handler = async (req, res) => {
       if (exam.active === false) return send(res, 200, renderPrintNotice('Đề đang đóng', exam.openAt ? `Đề này sẽ mở lúc ${new Date(exam.openAt).toLocaleString('vi-VN')}. Em quay lại sau giờ đó nhé.` : 'Đề này hiện đang đóng nên chưa tải về được. Em quay lại sau khi giáo viên mở đề nhé.'), 'text/html; charset=utf-8');
       return send(res, 200, renderPrintExam(exam), 'text/html; charset=utf-8');
     }
-    if (req.method === 'GET' && ['/style.css', '/home.js', '/exam.js', '/admin.js', '/favicon.ico', '/favicon.svg', '/apple-touch-icon.png', '/icon-192.png', '/icon-512.png', '/site.webmanifest', '/admin.webmanifest'].includes(p))
+    if (req.method === 'GET' && ['/style.css', '/home.js', '/exam.js', '/admin.js', '/register.js', '/favicon.ico', '/favicon.svg', '/apple-touch-icon.png', '/icon-192.png', '/icon-512.png', '/site.webmanifest', '/admin.webmanifest'].includes(p))
       return serveFile(res, path.join(PUBLIC_DIR, p.slice(1)));
     // Hình minh họa của câu hỏi (public/img/...): chỉ phục vụ file nằm trong
     // thư mục img, chặn mọi đường dẫn leo ra ngoài (../)
@@ -2101,6 +2142,15 @@ const handler = async (req, res) => {
       const exam = (await loadExamsActivated()).find((e) => e.id === body.examId);
       if (!exam) return send(res, 404, { error: 'Không tìm thấy đề' });
       if (exam.active === false) return send(res, 403, { error: 'Đề đang tắt' });
+      // Đề bật mã học sinh: họ tên + lớp lấy từ mã (chống nhập hộ), bỏ qua
+      // họ tên học sinh tự gõ gửi kèm.
+      if (exam.requireCode) {
+        const code = String(body.studentCode || '').trim();
+        const rec = /^\d{6}$/.test(code) ? (await loadStudentCodes())[code] : null;
+        if (!rec) return send(res, 400, { error: 'Mã học sinh không đúng — em kiểm tra lại mã giáo viên đã cấp' });
+        body.name = rec.name;
+        body.className = rec.className;
+      }
       const name = String(body.name || '').trim();
       const className = String(body.className || '').trim();
       if (!name || !className) return send(res, 400, { error: 'Thiếu họ tên hoặc lớp' });
@@ -2142,8 +2192,12 @@ const handler = async (req, res) => {
         scorePart1: graded.scorePart1, scorePart2: graded.scorePart2, scorePart3: graded.scorePart3,
         total: graded.total, submittedAt: new Date().toISOString(),
         // Đề có Phần IV: điểm tự luận khởi đầu là null (chưa chấm); giáo viên
-        // chấm sau ở trang quản lý, điểm tổng cuối = total + essayScore
+        // chấm sau ở trang quản lý, điểm tổng cuối = total + essayScore.
+        // Nếu đề bật chấm tự động: kèm gradeToken (mã bí mật ngẫu nhiên) để
+        // trang thi gọi endpoint chấm AI ngay sau khi nộp — chỉ học sinh
+        // vừa nộp mới có mã này, người ngoài không gọi chấm hộ được.
         ...(hasPart4 ? { essayScore: null } : {}),
+        ...(hasPart4 && essayAutoEnabled(exam) && GEMINI_API_KEY ? { gradeToken: crypto.randomUUID() } : {}),
       };
       // Lưu đúng MỘT bài nộp (HSET một field trên Redis) — không đọc–ghi cả
       // tập hợp nên nhiều học sinh nộp cùng một tích tắc cũng không mất bài.
@@ -2159,6 +2213,7 @@ const handler = async (req, res) => {
         total: graded.total, violations, submissionId: sub.id, submittedAt: sub.submittedAt,
         answersMode: settings.showAnswers, answersReleaseAt: settings.answersReleaseAt, released,
         ...(hasPart4 ? { hasPart4: true, essayPending: true } : {}),
+        ...(sub.gradeToken ? { essayAutoGrade: true, gradeToken: sub.gradeToken } : {}),
       };
       if (released) { result.detail = graded.detail; result.correctAnswers = answerKey(exam); }
       return send(res, 200, result);
@@ -2194,9 +2249,131 @@ const handler = async (req, res) => {
         hasPart4: Array.isArray(exam.part4) && exam.part4.length > 0,
         essayScore: typeof found.essayScore === 'number' ? found.essayScore : null,
         finalTotal: finalTotalOf(found),
+        // Bài chấm tự động bằng AI: học sinh xem lại thấy luôn nhận xét chi
+        // tiết từng câu của AI (điểm số + nhận xét, không có dữ liệu nhạy cảm)
+        aiGrade: found.aiGrade ? { questions: found.aiGrade.questions, totalScore: found.aiGrade.totalScore, comment: found.aiGrade.comment } : null,
       };
       if (!released) return send(res, 200, { ...common, released: false });
       return send(res, 200, { ...common, released: true, review: buildReview(exam, found) });
+    }
+
+    // Tra mã học sinh -> họ tên + lớp (trang thi gọi khi học sinh bắt đầu
+    // làm bài ở đề có bật mã, để tự điền thông tin cho học sinh).
+    if (req.method === 'POST' && p === '/api/student-code/lookup') {
+      const body = await readBody(req);
+      const code = String((body && body.code) || '').trim();
+      const rec = /^\d{6}$/.test(code) ? (await loadStudentCodes())[code] : null;
+      if (!rec) return send(res, 404, { error: 'Mã học sinh không đúng — em kiểm tra lại mã giáo viên đã cấp' });
+      return send(res, 200, { name: rec.name, className: rec.className });
+    }
+    // AI chấm tự luận TỰ ĐỘNG ngay khi học sinh nộp: trang thi gọi endpoint
+    // này ngay sau khi nộp thành công, kèm gradeToken đã cấp trong kết quả
+    // nộp bài. Chấm xong thì LƯU điểm luôn (essayScore + aiGrade chi tiết),
+    // trang thi hiện điểm và nhận xét cho học sinh ngay trong lần chờ này.
+    // Giáo viên vẫn sửa được điểm sau ở trang quản lý như thường.
+    const stuGradeMatch = p.match(/^\/api\/submissions\/([0-9a-f-]+)\/ai-grade$/i);
+    if (stuGradeMatch && req.method === 'POST') {
+      const body = await readBody(req);
+      const subsAll = await loadSubs();
+      const sub = subsAll.find((s) => s.id === stuGradeMatch[1]);
+      if (!sub || !sub.gradeToken || !body || body.gradeToken !== sub.gradeToken)
+        return send(res, 403, { error: 'Mã chấm bài không hợp lệ' });
+      const exam = (await loadExams()).find((e) => e.id === sub.examId);
+      if (!exam || !Array.isArray(exam.part4) || !exam.part4.length)
+        return send(res, 400, { error: 'Đề này không có Phần IV tự luận' });
+      if (typeof sub.essayScore === 'number' && sub.aiGrade)
+        return send(res, 200, { ok: true, essayScore: sub.essayScore, aiGrade: sub.aiGrade, finalTotal: finalTotalOf(sub) });
+      if (!GEMINI_API_KEY) return send(res, 400, { error: 'Chưa cấu hình khoá Gemini nên chưa chấm bằng AI được' });
+      const built = buildEssayGradeParts(exam, sub);
+      try {
+        // Đường học sinh đang chờ: ngân sách thời gian chặt hơn đường quản
+        // trị (mỗi model thử 1 lần, tối đa 45 giây) để không treo trang.
+        const { grade, model } = await callGeminiGrade(built.parts, built.count, built.maxEach, { timeoutMs: 45000, attempts: 1 });
+        sub.essayScore = grade.totalScore;
+        sub.essayGradedBy = `AI (Gemini ${model})`;
+        sub.essayGradedAt = new Date().toISOString();
+        sub.aiGrade = { questions: grade.questions, totalScore: grade.totalScore, comment: grade.comment, model, at: sub.essayGradedAt };
+        await addSub(sub);
+        return send(res, 200, { ok: true, essayScore: sub.essayScore, aiGrade: sub.aiGrade, finalTotal: finalTotalOf(sub) });
+      } catch (e) {
+        return send(res, e.aiStatus || 502, { error: e.message });
+      }
+    }
+
+    // ===== Đăng ký tài khoản giáo viên bằng email (tự phục vụ) =====
+    // Bước 1: gửi form -> máy chủ gửi mã 6 số về email. Bước 2: nhập mã ->
+    // tạo tài khoản ở trạng thái CHỜ DUYỆT (chưa đăng nhập được); quản trị
+    // bấm Kích hoạt trong tab Tài khoản thì mới dùng được.
+    if (req.method === 'GET' && p === '/api/register/status')
+      return send(res, 200, { configured: MAIL_CONFIGURED });
+    if (req.method === 'POST' && p === '/api/register/request') {
+      const body = await readBody(req);
+      if (!MAIL_CONFIGURED) return send(res, 400, { error: 'Tính năng đăng ký bằng email chưa được bật — thầy/cô liên hệ quản trị để được cấp tài khoản.' });
+      const username = String((body && body.username) || '').trim().toLowerCase();
+      const displayName = String((body && body.displayName) || '').trim();
+      const email = String((body && body.email) || '').trim().toLowerCase();
+      const school = String((body && body.school) || '').trim().slice(0, 120);
+      const subject = String((body && body.subject) || '').trim().slice(0, 60);
+      const password = String((body && body.password) || '');
+      if (!/^[a-z0-9._-]{3,30}$/.test(username)) return send(res, 400, { error: 'Tên đăng nhập phải có 3–30 ký tự, chỉ gồm chữ thường, số, dấu . _ -' });
+      if (username === 'admin') return send(res, 400, { error: 'Tên đăng nhập này không dùng được' });
+      if (displayName.length < 2) return send(res, 400, { error: 'Hãy nhập họ tên đầy đủ' });
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return send(res, 400, { error: 'Địa chỉ email chưa đúng định dạng' });
+      if (password.length < 6) return send(res, 400, { error: 'Mật khẩu phải có ít nhất 6 ký tự' });
+      const users = await loadUsers();
+      if (users.some((u) => String(u.username).toLowerCase() === username)) return send(res, 400, { error: 'Tên đăng nhập đã có người dùng — hãy chọn tên khác' });
+      if (users.some((u) => u.email && String(u.email).toLowerCase() === email)) return send(res, 400, { error: 'Email này đã đăng ký tài khoản rồi' });
+      const codes = await loadRegcodes();
+      const prev = codes.find((c) => c.email === email);
+      if (prev && Date.now() - prev.sentAt < 60000) return send(res, 429, { error: 'Mã vừa được gửi — thầy/cô đợi 1 phút rồi hãy xin mã mới' });
+      const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+      const entry = {
+        email, codeHash: crypto.createHash('sha256').update(email + ':' + code).digest('hex'),
+        data: { username, displayName, school, subject, email, passwordHash: hashPassword(password) },
+        expiresAt: Date.now() + 10 * 60000, attempts: 0, sentAt: Date.now(),
+      };
+      const kept = codes.filter((c) => c.email !== email && c.expiresAt > Date.now());
+      kept.push(entry);
+      await saveRegcodes(kept);
+      try {
+        await sendMail(email, 'Mã xác thực đăng ký tài khoản giáo viên — Thi thử THPT',
+          `Xin chào ${displayName},\n\nMã xác thực đăng ký tài khoản giáo viên của thầy/cô là: ${code}\nMã có hiệu lực 10 phút. Nếu thầy/cô không thực hiện đăng ký này, hãy bỏ qua email này.\n\nSau khi xác thực, tài khoản sẽ ở trạng thái chờ quản trị duyệt trước khi đăng nhập được.`);
+      } catch (e) {
+        return send(res, 502, { error: 'Gửi email thất bại — thầy/cô thử lại sau ít phút.' });
+      }
+      return send(res, 200, { ok: true });
+    }
+    if (req.method === 'POST' && p === '/api/register/verify') {
+      const body = await readBody(req);
+      const email = String((body && body.email) || '').trim().toLowerCase();
+      const code = String((body && body.code) || '').trim();
+      const codes = await loadRegcodes();
+      const entry = codes.find((c) => c.email === email);
+      if (!entry) return send(res, 400, { error: 'Chưa có mã xác thực cho email này — hãy bấm gửi mã trước' });
+      if (entry.expiresAt <= Date.now()) {
+        await saveRegcodes(codes.filter((c) => c !== entry));
+        return send(res, 400, { error: 'Mã đã hết hạn (10 phút) — hãy xin mã mới' });
+      }
+      if (entry.attempts >= 5) return send(res, 400, { error: 'Đã nhập sai quá 5 lần — hãy xin mã mới' });
+      const hash = crypto.createHash('sha256').update(email + ':' + code).digest('hex');
+      if (hash !== entry.codeHash) {
+        entry.attempts += 1;
+        await saveRegcodes(codes);
+        return send(res, 400, { error: 'Mã xác thực chưa đúng' });
+      }
+      const users = await loadUsers();
+      if (users.some((u) => String(u.username).toLowerCase() === entry.data.username))
+        return send(res, 400, { error: 'Tên đăng nhập vừa bị người khác đăng ký — hãy đăng ký lại với tên khác' });
+      const user = {
+        id: crypto.randomUUID(), username: entry.data.username, displayName: entry.data.displayName,
+        role: 'teacher', passwordHash: entry.data.passwordHash,
+        school: entry.data.school, subject: entry.data.subject, email: entry.data.email,
+        active: false, pendingApproval: true, selfRegistered: true, createdAt: new Date().toISOString(),
+      };
+      users.push(user);
+      await saveUsers(users);
+      await saveRegcodes(codes.filter((c) => c !== entry));
+      return send(res, 201, { ok: true, pending: true });
     }
 
     // ===== API admin: đăng nhập =====
@@ -2404,6 +2581,84 @@ const handler = async (req, res) => {
         await saveExams(exams);
         return send(res, 200, { ok: true, exam: examSummary(exam, subs) });
       }
+      // Bật/tắt chấm tự luận tự động bằng AI cho đề có Phần IV.
+      const essaySettingsMatch = p.match(/^\/api\/admin\/exams\/([a-z0-9-]+)\/essay-settings$/i);
+      if (essaySettingsMatch && req.method === 'POST') {
+        const body = await readBody(req);
+        const exams = await loadExams(); const exam = exams.find((e) => e.id === essaySettingsMatch[1]);
+        if (!exam || !canManage(exam)) return send(res, 404, { error: 'Không tìm thấy đề' });
+        if (!body || typeof body.essayAuto !== 'boolean')
+          return send(res, 400, { error: 'essayAuto phải là true hoặc false' });
+        exam.essayAuto = body.essayAuto;
+        await saveExams(exams);
+        return send(res, 200, { ok: true, exam: examSummary(exam, subs) });
+      }
+      // Bật/tắt yêu cầu mã học sinh cho một đề.
+      const codeSettingsMatch = p.match(/^\/api\/admin\/exams\/([a-z0-9-]+)\/code-settings$/i);
+      if (codeSettingsMatch && req.method === 'POST') {
+        const body = await readBody(req);
+        const exams = await loadExams(); const exam = exams.find((e) => e.id === codeSettingsMatch[1]);
+        if (!exam || !canManage(exam)) return send(res, 404, { error: 'Không tìm thấy đề' });
+        if (!body || typeof body.requireCode !== 'boolean')
+          return send(res, 400, { error: 'requireCode phải là true hoặc false' });
+        exam.requireCode = body.requireCode;
+        await saveExams(exams);
+        return send(res, 200, { ok: true, exam: examSummary(exam, subs) });
+      }
+      // ===== Mã học sinh chống nhập hộ =====
+      // Giáo viên nạp danh sách lớp một lần (mỗi dòng: Họ tên | Lớp, hoặc
+      // chỉ họ tên kèm lớp mặc định) -> mỗi học sinh nhận một mã 6 số.
+      // Quản trị thấy mọi mã; giáo viên chỉ thấy và xoá được mã của mình.
+      if (p === '/api/admin/student-codes' && req.method === 'GET') {
+        const map = await loadStudentCodes();
+        const items = Object.entries(map)
+          .filter(([, r]) => isAdminRole || r.ownerId === me.id)
+          .map(([code, r]) => ({ code, name: r.name, className: r.className, ownerId: r.ownerId }));
+        items.sort((a, b) => (a.className + a.name).localeCompare(b.className + b.name, 'vi'));
+        return send(res, 200, items);
+      }
+      if (p === '/api/admin/student-codes/import' && req.method === 'POST') {
+        const body = await readBody(req);
+        const defClass = String((body && body.className) || '').trim().slice(0, 30);
+        const lines = String((body && body.text) || '').split(/\r?\n/).slice(0, 600);
+        const map = await loadStudentCodes();
+        const created = [];
+        let skipped = 0;
+        for (const line of lines) {
+          const parts = line.split(/[|\t,;]/).map((s) => s.trim());
+          const nm = (parts[0] || '').slice(0, 80);
+          const cls = (parts[1] || defClass || '').slice(0, 30);
+          if (!nm || !cls) { if (line.trim()) skipped++; continue; }
+          let code = '';
+          for (let tries = 0; tries < 20 && !code; tries++) {
+            const cand = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+            if (!map[cand]) code = cand;
+          }
+          if (!code) { skipped++; continue; }
+          map[code] = { name: nm, className: cls, ownerId: me.id };
+          created.push({ code, name: nm, className: cls });
+        }
+        await saveStudentCodes(map);
+        return send(res, 201, { ok: true, created, skipped });
+      }
+      const stuCodeMatch = p.match(/^\/api\/admin\/student-codes\/(\d{6})$/);
+      if (stuCodeMatch && req.method === 'DELETE') {
+        const map = await loadStudentCodes();
+        const rec = map[stuCodeMatch[1]];
+        if (!rec || (!isAdminRole && rec.ownerId !== me.id)) return send(res, 404, { error: 'Không tìm thấy mã' });
+        delete map[stuCodeMatch[1]];
+        await saveStudentCodes(map);
+        return send(res, 200, { ok: true });
+      }
+      if (p === '/api/admin/student-codes' && req.method === 'DELETE') {
+        const map = await loadStudentCodes();
+        let n = 0;
+        for (const [code, r] of Object.entries(map)) {
+          if (isAdminRole || r.ownerId === me.id) { delete map[code]; n++; }
+        }
+        await saveStudentCodes(map);
+        return send(res, 200, { ok: true, deleted: n });
+      }
       // Giáo viên sửa TRỰC TIẾP nội dung đề ngay trong chế độ xem trước
       // (kiểu Azota — anh Sinh chốt bản A ngày 30/11/2026): GET lấy toàn bộ
       // nội dung kèm đáp án để hiển thị form sửa; POST lưu bản đã sửa.
@@ -2600,7 +2855,7 @@ const handler = async (req, res) => {
           const body = await readBody(req);
           const user = users.find((u) => u.id === userMatch[1]);
           if (!user) return send(res, 404, { error: 'Không tìm thấy tài khoản' });
-          if (typeof body.active === 'boolean') user.active = body.active;
+          if (typeof body.active === 'boolean') { user.active = body.active; if (body.active) user.pendingApproval = false; }
           if (body.displayName !== undefined) {
             const dn = String(body.displayName || '').trim();
             if (!dn) return send(res, 400, { error: 'Họ tên hiển thị không được để trống' });
