@@ -495,6 +495,9 @@ $('uploadBtn').addEventListener('click', async () => {
   // dòng "ID đề:" trong file Word / trường id trong file JSON); để trống
   // thì lấy ID từ chính file như trước.
   const examId = $('upId').value.trim();
+  // Lớp ở form (không bắt buộc): có nhập thì áp cho đề, để trống thì lấy
+  // dòng "Lớp:" trong file Word như trước.
+  const grade = $('upGrade').value.trim();
   if (examId && !/^[a-z0-9][a-z0-9-]{1,60}$/.test(examId)) {
     msg.className = 'err';
     msg.textContent = 'ID đề không hợp lệ — chỉ dùng chữ thường, số và dấu - (ví dụ thi-thu-003).';
@@ -515,7 +518,7 @@ $('uploadBtn').addEventListener('click', async () => {
       if (!base64) throw new Error('Không đọc được nội dung file Word');
       res = await api('/api/admin/exams', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ docxBase64: base64, filename: f.name, meta: { title, subject, durationMinutes, id: examId || undefined } }),
+        body: JSON.stringify({ docxBase64: base64, filename: f.name, meta: { title, subject, durationMinutes, id: examId || undefined, grade: grade || undefined } }),
       });
     } else {
       const exam = JSON.parse(await f.text());
@@ -523,6 +526,7 @@ $('uploadBtn').addEventListener('click', async () => {
       exam.subject = subject;
       exam.durationMinutes = durationMinutes;
       if (examId) exam.id = examId;
+      if (grade) exam.grade = /^lớp/i.test(grade) ? grade : 'Lớp ' + grade;
       res = await api('/api/admin/exams', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(exam) });
     }
     msg.className = 'ok';
@@ -532,6 +536,7 @@ $('uploadBtn').addEventListener('click', async () => {
     $('upTitle').value = '';
     $('upId').value = '';
     $('upSubject').value = '';
+    $('upGrade').value = '';
     $('upDuration').value = '';
     showPanel();
   } catch (e) { msg.className = 'err'; msg.textContent = 'Tải đề thất bại: ' + e.message; }
