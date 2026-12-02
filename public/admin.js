@@ -148,14 +148,33 @@ window.toggleUser = async (id, active) => {
   await api('/api/admin/users/' + id, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ active }) });
   loadUsers();
 };
-window.resetUserPw = async (id, username) => {
-  const pw = prompt(`Mật khẩu mới cho tài khoản "${username}" (ít nhất 6 ký tự):`);
-  if (!pw) return;
-  try {
-    await api('/api/admin/users/' + id, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: pw }) });
-    alert('Đã đặt lại mật khẩu ✔');
-  } catch (e) { alert('Lỗi: ' + e.message); }
+// Đặt lại mật khẩu bằng FORM ngay trong trang (không dùng hộp thoại prompt()
+// của trình duyệt nữa — hộp thoại gốc khó bấm trên điện thoại và trình duyệt
+// tự động không gõ vào được, đã vướng thực tế ngày 02/12/2026).
+let resetPwTarget = null;
+window.resetUserPw = (id, username) => {
+  resetPwTarget = { id, username };
+  $('resetPwUser').textContent = username;
+  $('resetPwInput').value = '';
+  $('resetPwMsg').textContent = '';
+  $('resetPwBox').style.display = 'block';
+  $('resetPwInput').focus();
 };
+$('resetPwCancel').addEventListener('click', () => { $('resetPwBox').style.display = 'none'; resetPwTarget = null; });
+$('resetPwSave').addEventListener('click', async () => {
+  if (!resetPwTarget) return;
+  const pw = $('resetPwInput').value;
+  const msg = $('resetPwMsg');
+  if (pw.length < 6) { msg.className = 'err'; msg.textContent = 'Mật khẩu phải có ít nhất 6 ký tự.'; return; }
+  try {
+    await api('/api/admin/users/' + resetPwTarget.id, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: pw }) });
+    msg.className = 'ok';
+    msg.textContent = `Đã đặt lại mật khẩu cho "${resetPwTarget.username}" ✔`;
+    $('resetPwInput').value = '';
+    resetPwTarget = null;
+    loadUsers();
+  } catch (e) { msg.className = 'err'; msg.textContent = 'Lỗi: ' + e.message; }
+});
 window.deleteUser = async (id, username) => {
   if (!confirm(`Xoá tài khoản "${username}"? Các đề của giáo viên này sẽ chuyển về cho quản trị chính, bài nộp vẫn được giữ.`)) return;
   await api('/api/admin/users/' + id, { method: 'DELETE' });

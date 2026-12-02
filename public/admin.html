@@ -145,6 +145,15 @@
         <button class="btn small" id="createUserBtn">Tạo tài khoản</button>
       </div>
       <p id="userMsg"></p>
+      <div id="resetPwBox" style="display:none;border:1px solid #f59e0b;background:#fffbeb;border-radius:8px;padding:10px 14px;margin:10px 0">
+        <b>Đặt lại mật khẩu cho tài khoản: <span id="resetPwUser"></span></b>
+        <div class="flex" style="margin-top:8px">
+          <input type="password" id="resetPwInput" placeholder="Mật khẩu mới (ít nhất 6 ký tự)" autocomplete="new-password" style="max-width:260px;margin:0">
+          <button class="btn small" id="resetPwSave">Lưu mật khẩu mới</button>
+          <button class="btn secondary small" id="resetPwCancel">Huỷ</button>
+        </div>
+        <p id="resetPwMsg" style="margin:6px 0 0"></p>
+      </div>
       <div id="userList">Đang tải…</div>
     </div>
     </div><!-- /tabUsers -->
