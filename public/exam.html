@@ -19,19 +19,6 @@
   <p id="exam-meta"></p>
 </header>
 <div class="wrap">
-  <div class="card" id="hsTips">
-    <h3>🎓 Dành cho học sinh</h3>
-    <ul class="ticks">
-      <li>Vào làm bài bằng link riêng do giáo viên gửi, không cần tài khoản</li>
-      <li>Chỉ cần nhập họ tên và lớp là bắt đầu làm bài</li>
-      <li>Làm bài trên điện thoại hay máy tính đều được; bài làm được tự lưu, lỡ thoát ra thì vào lại làm tiếp</li>
-      <li>Nộp bài là biết điểm trắc nghiệm ngay; hết giờ hệ thống sẽ tự nộp bài</li>
-      <li>Phần tự luận: gõ bài trực tiếp trên web hoặc viết ra giấy rồi chụp ảnh nộp</li>
-      <li>Xem lại bài đã nộp bằng họ tên và lớp để đối chiếu đáp án khi giáo viên cho phép</li>
-      <li>Sau khi thi xong, tải bản in của đề về để làm lại trên giấy</li>
-    </ul>
-  </div>
-
   <!-- Bước 1: nhập thông tin -->
   <div class="card" id="intro">
     <div id="codeBlock" style="display:none">
@@ -43,13 +30,11 @@
     <input type="text" id="name" placeholder="Ví dụ: Nguyễn Văn A" autocomplete="name">
     <label for="className">Lớp</label>
     <input type="text" id="className" placeholder="Ví dụ: 12A1">
-    <p class="muted">Bấm “Bắt đầu làm bài” thì đồng hồ mới chạy. Hết giờ hệ thống tự nộp bài.</p>
-    <p class="muted"><b>Lưu ý:</b> trong lúc làm bài, em không được rời khỏi tab thi (chuyển tab, mở ứng dụng khác, thu nhỏ cửa sổ…). Rời tab lần 1 sẽ bị cảnh báo và ghi lại; rời tab lần 2 bài thi sẽ <b>tự động nộp ngay</b>.</p>
+
     <button class="btn" id="startBtn">Bắt đầu làm bài</button>
     <p class="err" id="introErr"></p>
     <div id="reviewSection">
     <hr style="border:none;border-top:1px dashed #cbd5e1;margin:18px 0">
-    <h3 style="margin:0 0 6px">Xem lại bài đã nộp</h3>
     <p class="muted">Em đã nộp bài rồi và muốn kiểm tra lại câu sai? Nhập đúng <b>họ tên</b> và <b>lớp</b> đã dùng khi nộp bài (ở hai ô trên) rồi bấm nút dưới đây. Đáp án và hướng dẫn giải chỉ hiện khi giáo viên đã mở xem đáp án cho đề này.</p>
     <button class="btn secondary" id="reviewBtn" type="button">Xem lại bài đã nộp</button>
     <p class="err" id="reviewErr"></p>
@@ -71,6 +56,18 @@
 
   <!-- Xem lại bài đã nộp -->
   <div class="card" id="reviewBox" style="display:none"></div>
+
+  <div class="card" id="hsTips">
+    <h3>🎓 Dành cho học sinh</h3>
+    <ul class="ticks">
+      <li>Chỉ cần nhập họ tên và lớp là bắt đầu làm bài</li>
+      <li>Bài làm được tự lưu, lỡ thoát ra thì vào lại làm tiếp</li>
+      <li>Nộp bài là biết điểm trắc nghiệm ngay; hết giờ hệ thống sẽ tự nộp bài</li>
+      <li>Phần tự luận: gõ bài trực tiếp trên web hoặc viết ra giấy rồi chụp ảnh nộp</li>
+      <li>Xem lại bài đã nộp bằng họ tên và lớp để đối chiếu đáp án khi giáo viên cho phép</li>
+      <li>Sau khi thi xong, tải bản in của đề về để làm lại trên giấy</li>
+    </ul>
+  </div>
 </div>
 
 <!-- Cảnh báo rời tab thi (lần 1) -->
