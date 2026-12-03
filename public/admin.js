@@ -1516,9 +1516,11 @@ async function loadUsageStats() {
     const rows = (d.rows || []).slice().sort((a, b) => b.submissions - a.submissions || b.exams - a.exams);
     const totE = rows.reduce((s, r) => s + r.exams, 0);
     const totS = rows.reduce((s, r) => s + r.submissions, 0);
-    box.innerHTML = '<table><thead><tr><th>Giáo viên</th><th>Số đề đã đưa lên</th><th>Số lượt HS nộp</th></tr></thead><tbody>' +
-      rows.map((r) => `<tr><td>${esc(r.displayName)} (${esc(r.username)})</td><td>${r.exams}</td><td>${r.submissions}</td></tr>`).join('') +
-      `<tr><td><strong>Tổng cộng</strong></td><td><strong>${totE}</strong></td><td><strong>${totS}</strong></td></tr>` +
+    const totSh = rows.reduce((s, r) => s + (r.shuffles || 0), 0);
+    const totMx = rows.reduce((s, r) => s + (r.matrices || 0), 0);
+    box.innerHTML = '<table><thead><tr><th>Giáo viên</th><th>Số đề đã đưa lên</th><th>Số lượt HS nộp</th><th>Số lượt trộn đề</th><th>Số ma trận đã tạo</th></tr></thead><tbody>' +
+      rows.map((r) => `<tr><td>${esc(r.displayName)} (${esc(r.username)})</td><td>${r.exams}</td><td>${r.submissions}</td><td>${r.shuffles || 0}</td><td>${r.matrices || 0}</td></tr>`).join('') +
+      `<tr><td><strong>Tổng cộng</strong></td><td><strong>${totE}</strong></td><td><strong>${totS}</strong></td><td><strong>${totSh}</strong></td><td><strong>${totMx}</strong></td></tr>` +
       '</tbody></table>';
   } catch (e) {
     box.textContent = 'Không tải được thống kê: ' + e.message;
