@@ -2112,6 +2112,14 @@ ${part4}` : ''}
 // GV khai). Kèm hàng tổng câu, tổng điểm và tỉ lệ % theo điểm từng mức
 // độ. Bản đặc tả liệt kê theo từng nội dung x mức độ có câu hỏi.
 const MX_LEVELS = [['NB', 'Nhận biết'], ['TH', 'Thông hiểu'], ['VD', 'Vận dụng'], ['VDC', 'Vận dụng cao']];
+// Yêu cầu cần đạt MẪU theo 4 mức độ, viết chung cho mọi môn: giáo viên
+// để trống ô đặc tả thì bản in/Word tự dùng câu mẫu này, đỡ phải nhập.
+const MX_SPEC_DEFAULTS = {
+  NB: 'Nhận biết được các kiến thức cơ bản về nội dung đã học: nêu, nhận ra, liệt kê được khái niệm, sự kiện, công thức, quy tắc liên quan.',
+  TH: 'Hiểu và giải thích được nội dung kiến thức đã học; phân biệt, so sánh, phân loại được các đối tượng, hiện tượng liên quan.',
+  VD: 'Vận dụng kiến thức đã học để giải quyết các bài tập, vấn đề quen thuộc trong phạm vi nội dung đã học.',
+  VDC: 'Vận dụng linh hoạt, tổng hợp kiến thức đã học để giải quyết các vấn đề mới, phức tạp hoặc gắn với thực tiễn.',
+};
 const MX_PARTS = [['p1', 'Phần I'], ['p2', 'Phần II'], ['p3', 'Phần III'], ['p4', 'Phần IV (tự luận)']];
 function mxPerQ(s, part) {
   const n = Number(s[part]) || 0;
@@ -2160,7 +2168,7 @@ function renderPrintMatrix(m) {
     const lvRows = MX_LEVELS.map(([lv, name]) => {
       const per = PARTS.map(([part, pl]) => cell(r, part, lv) ? `${pl}: ${cell(r, part, lv)} câu` : '').filter(Boolean).join('; ');
       if (!per) return '';
-      return `<tr><td></td><td>${name}</td><td>${escBr(((r.spec || {})[lv]) || '') || '—'}</td><td>${per}</td></tr>`;
+      return `<tr><td></td><td>${name}</td><td>${escBr((((r.spec || {})[lv]) || '').trim() || MX_SPEC_DEFAULTS[lv])}</td><td>${per}</td></tr>`;
     }).filter(Boolean).join('');
     if (!lvRows) return '';
     return `<tr class="unit"><td class="c">${i + 1}</td><td colspan="4">${escBr(r.unit || '')}</td></tr>` + lvRows;
@@ -2199,6 +2207,7 @@ function renderPrintMatrix(m) {
 <td class="hr"><b>Ma trận đề kiểm tra</b><br><b>${esc(m.title || '')}</b></td>
 </tr></table>
 <p class="meta">${[m.subject ? `Môn: ${esc(m.subject)}` : '', m.grade ? esc(m.grade) : '', m.durationMin ? `Thời gian: ${esc(m.durationMin)} phút` : ''].filter(Boolean).join(' &nbsp;•&nbsp; ')}</p>
+<h2>Phần 1. Ma trận đề kiểm tra</h2>
 <table>
 <tr><th class="c" rowspan="2">TT</th><th rowspan="2">Nội dung kiến thức</th>${PARTS.map(([, pl]) => `<th class="c" colspan="4">${pl}</th>`).join('')}<th class="c" rowspan="2">Tổng số câu</th><th class="c" rowspan="2">Tổng điểm</th></tr>
 <tr>${PARTS.map(() => MX_LEVELS.map(([, name]) => `<th class="c">${name}</th>`).join('')).join('')}</tr>
@@ -2207,7 +2216,7 @@ ${bodyRows}
 <tr><td></td><td><b>Tổng điểm</b></td>${footP}<td></td><td class="c"><b>${mxFmt(totP)}</b></td></tr>
 </table>
 <p>Tỉ lệ theo mức độ (theo điểm): ${pctLine}</p>
-<h2>Bản đặc tả đề kiểm tra</h2>
+<h2>Phần 2. Bản đặc tả đề kiểm tra</h2>
 <table>
 <tr><th class="c">TT</th><th>Mức độ</th><th>Yêu cầu cần đạt</th><th>Số câu hỏi</th></tr>
 ${specRows || '<tr><td colspan="4">Chưa có nội dung nào có câu hỏi.</td></tr>'}
@@ -2324,8 +2333,8 @@ function buildMatrixDocx(m) {
     const lvRows = MX_LEVELS.map(([lv, name]) => {
       const per = PARTS.map(([part, pl]) => cell(r, part, lv) ? `${pl}: ${cell(r, part, lv)} câu` : '').filter(Boolean).join('; ');
       if (!per) return '';
-      return '<w:tr>' + wCell('', { w: 480 }) + wCell(name, { w: 1400 })
-        + wCell(((r.spec || {})[lv]) || '—', { w: 8600 }) + wCell(per, { w: 5000 }) + '</w:tr>';
+      return '<w:tr>' + wCell('', { w: 560 }) + wCell(name, { w: 1400 })
+        + wCell((((r.spec || {})[lv]) || '').trim() || MX_SPEC_DEFAULTS[lv], { w: 8520 }) + wCell(per, { w: 5000 }) + '</w:tr>';
     }).filter(Boolean).join('');
     if (!lvRows) return '';
     return '<w:tr>' + wCell(i + 1, { ...C, bold: 1, w: 480 })
@@ -2339,9 +2348,10 @@ function buildMatrixDocx(m) {
       + wCell('MA TRẬN ĐỀ KIỂM TRA\n' + (m.title || ''), { bold: 1, sz: 26, align: 'center', w: 8180 })
       + '</w:tr>', { borders: 'none' })
     + wP(meta, { align: 'center' })
+    + wP('PHẦN 1. MA TRẬN ĐỀ KIỂM TRA', { bold: 1, sz: 28 })
     + wTable(widths, head1 + head2 + bodyRows + footQ + footP)
     + wP(pct, {})
-    + wP('BẢN ĐẶC TẢ ĐỀ KIỂM TRA', { bold: 1, sz: 28 })
+    + wP('PHẦN 2. BẢN ĐẶC TẢ ĐỀ KIỂM TRA', { bold: 1, sz: 28 })
     + wTable(specWidths, specHead + specRows)
     + `<w:sectPr><w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/><w:pgMar w:top="680" w:right="680" w:bottom="680" w:left="680" w:header="0" w:footer="0" w:gutter="0"/></w:sectPr>`
     + '</w:body></w:document>';
