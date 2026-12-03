@@ -1304,9 +1304,11 @@ function mxRenderRows() {
         <button class="btn danger small mx-delrow" data-i="${i}" type="button">Xoá dòng</button>
       </div>
       ${MX_PT.map(([pt, pl]) => `
-      <div class="flex" style="align-items:center;margin-top:8px">
-        <span style="min-width:104px"><b>${pl}</b></span>
-        ${MX_LV.map(([lv, ln]) => `<label style="margin:0;font-weight:normal" title="${ln}">${lv}<input type="number" class="mx-cnt" data-i="${i}" data-p="${pt}" data-lv="${lv}" value="${(r.counts[pt] || {})[lv] || 0}" min="0" max="99" style="width:52px;margin:2px 8px 0 2px"></label>`).join('')}
+      <div style="margin-top:10px">
+        <div><b>${pl}</b></div>
+        <div class="flex" style="flex-wrap:nowrap;gap:6px;margin-top:2px">
+        ${MX_LV.map(([lv, ln]) => `<label style="flex:1;display:flex;align-items:center;gap:4px;margin:0;font-weight:normal" title="${ln}">${lv}<input type="number" class="mx-cnt" data-i="${i}" data-p="${pt}" data-lv="${lv}" value="${(r.counts[pt] || {})[lv] || 0}" min="0" max="99" style="flex:1;min-width:0;margin:0"></label>`).join('')}
+        </div>
       </div>`).join('')}
       <details style="margin-top:8px">
         <summary class="muted" style="cursor:pointer">Câu chữ bản đặc tả của nội dung này</summary>
