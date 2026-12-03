@@ -64,6 +64,19 @@ label { font-weight: 600; }
 .wrong { color: #dc2626; font-weight: 700; }
 table { width: 100%; border-collapse: collapse; font-size: .93rem; }
 th, td { border-bottom: 1px solid #e2e8f0; padding: 8px; text-align: left; }
+
+/* Danh sách bài nộp trên điện thoại: bảng 7 cột không vừa màn hình nên
+   2 cột cuối tràn ra ngoài thẻ. Dưới 680px thì mỗi dòng thành một khối
+   thẻ gọn, nút Xem/Xoá nằm trong khối; màn hình lớn giữ bảng như cũ. */
+@media (max-width: 680px) {
+  #subList table, #subList tbody { display: block; width: 100%; }
+  #subList tr:first-child { display: none; }
+  #subList tr { display: block; border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px 10px; margin-bottom: 8px; background: #fff; }
+  #subList td { display: block; border-bottom: none; padding: 1px 0; text-align: left; }
+  #subList td:nth-child(1) { color: #64748b; font-size: .85rem; }
+  #subList td:nth-child(3) { font-weight: 600; font-size: 1.02rem; }
+  #subList td.flex { display: flex; gap: 8px; margin-top: 6px; }
+}
 .flex { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .muted { color: #64748b; font-size: .9rem; }
 .err { color: #dc2626; }
