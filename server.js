@@ -2203,20 +2203,24 @@ ${specRows || '<tr><td colspan="4">Chưa có nội dung nào có câu hỏi.</td
 </html>`;
 }
 
-// Bản Word (.doc) của ma trận: dùng lại bảng của trang in, gói theo định dạng Word đọc được
+// Bản Word (.doc) của ma trận: trang ngang A4, bảng khóa độ rộng cột cho Word xếp đẹp; không ghi tên giáo viên
 function renderMatrixWord(m) {
   const full = renderPrintMatrix(m);
-  const body = full.slice(full.indexOf('<body>') + 6, full.lastIndexOf('</body>')).replace(/<div class="toolbar">[\s\S]*?<\/div>/, '');
+  let body = full.slice(full.indexOf('<body>') + 6, full.lastIndexOf('</body>')).replace(/<div class="toolbar">[\s\S]*?<\/div>/, '');
+  body = body.replace(/\s*&nbsp;•&nbsp;\s*Giáo viên:[^<]*/, '').replace(/\s*•\s*Giáo viên:[^<]*/, '');
+  const cols = ['<col width="26">', '<col width="150">'].concat(Array(16).fill('<col width="31">'), ['<col width="42">', '<col width="42">']).join('');
+  body = body.replace('<table>', '<table><colgroup>' + cols + '</colgroup>');
   return `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">
 <head><meta charset="utf-8"><title>${esc(m.title || 'Ma tran de kiem tra')}</title>
 <!--[if gte mso 9]><xml><w:WordDocument><w:View>Print</w:View><w:Zoom>100</w:Zoom></w:WordDocument></xml><![endif]-->
 <style>
+@page { size: 29.7cm 21cm; margin: 1.2cm 1cm; mso-page-orientation: landscape; }
 body { font-family: "Times New Roman", Times, serif; font-size: 13pt; color: #000; }
-h1 { font-size: 16pt; text-align: center; text-transform: uppercase; }
-h2 { font-size: 14pt; text-transform: uppercase; }
-.meta { text-align: center; }
-table { border-collapse: collapse; width: 100%; }
-th, td { border: 1px solid #000; padding: 4px 6px; font-size: 12pt; vertical-align: top; }
+h1 { font-size: 16pt; text-align: center; text-transform: uppercase; margin: 6px 0 4px; }
+h2 { font-size: 14pt; text-transform: uppercase; margin: 18px 0 6px; }
+.meta { text-align: center; margin: 2px 0; }
+table { border-collapse: collapse; width: 100%; table-layout: fixed; }
+th, td { border: 1px solid #000; padding: 3px 4px; font-size: 11pt; vertical-align: middle; word-wrap: break-word; }
 td.c, th.c { text-align: center; }
 tr.unit td { background: #eeeeee; font-weight: bold; }
 </style></head><body>${body}</body></html>`;
