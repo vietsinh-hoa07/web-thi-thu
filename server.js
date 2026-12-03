@@ -2368,8 +2368,8 @@ const handler = async (req, res) => {
 
     // ===== Đăng ký tài khoản giáo viên bằng email (tự phục vụ) =====
     // Bước 1: gửi form -> máy chủ gửi mã 6 số về email. Bước 2: nhập mã ->
-    // tạo tài khoản ở trạng thái CHỜ DUYỆT (chưa đăng nhập được); quản trị
-    // bấm Kích hoạt trong tab Tài khoản thì mới dùng được.
+    // tài khoản kích hoạt NGAY (chủ web chốt 03/12/2026: không chờ duyệt,
+    // giáo viên đăng ký xong dùng liền; quản trị vẫn khoá được sau).
     if (req.method === 'GET' && p === '/api/register/status')
       return send(res, 200, { configured: MAIL_CONFIGURED });
     if (req.method === 'POST' && p === '/api/register/request') {
@@ -2434,12 +2434,12 @@ const handler = async (req, res) => {
         id: crypto.randomUUID(), username: entry.data.username, displayName: entry.data.displayName,
         role: 'teacher', passwordHash: entry.data.passwordHash,
         school: entry.data.school, subject: entry.data.subject, email: entry.data.email,
-        active: false, pendingApproval: true, selfRegistered: true, createdAt: new Date().toISOString(),
+        active: true, pendingApproval: false, selfRegistered: true, createdAt: new Date().toISOString(),
       };
       users.push(user);
       await saveUsers(users);
       await saveRegcodes(codes.filter((c) => c !== entry));
-      return send(res, 201, { ok: true, pending: true });
+      return send(res, 201, { ok: true, pending: false });
     }
 
     // ===== API admin: đăng nhập =====
