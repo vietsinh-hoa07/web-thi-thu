@@ -71,11 +71,23 @@ th, td { border-bottom: 1px solid #e2e8f0; padding: 8px; text-align: left; }
 @media (max-width: 680px) {
   #subList table, #subList tbody { display: block; width: 100%; }
   #subList tr:first-child { display: none; }
-  #subList tr { display: block; border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px 10px; margin-bottom: 8px; background: #fff; }
-  #subList td { display: block; border-bottom: none; padding: 1px 0; text-align: left; }
-  #subList td:nth-child(1) { color: #64748b; font-size: .85rem; }
-  #subList td:nth-child(3) { font-weight: 600; font-size: 1.02rem; }
-  #subList td.flex { display: flex; gap: 8px; margin-top: 6px; }
+  #subList tr { display: flex; flex-wrap: wrap; column-gap: 6px; border: 1px solid #e2e8f0; border-radius: 10px; padding: 6px 10px; margin-bottom: 6px; background: #fff; line-height: 1.35; }
+  #subList td { border-bottom: none; padding: 0; text-align: left; font-size: .95rem; }
+  #subList td::before { color: #64748b; font-size: .82rem; font-weight: 600; }
+  #subList td:nth-child(1) { order: 1; font-size: .9rem; }
+  #subList td:nth-child(1)::before { content: "Thời gian: "; }
+  #subList td:nth-child(6) { order: 2; font-size: .9rem; }
+  #subList td:nth-child(6)::before { content: "• Rời tab: "; }
+  #subList td:nth-child(2) { order: 3; flex-basis: 100%; }
+  #subList td:nth-child(2)::before { content: "Đề: "; }
+  #subList td:nth-child(3) { order: 4; font-weight: 600; }
+  #subList td:nth-child(3)::before { content: "Họ tên: "; }
+  #subList td:nth-child(4) { order: 5; }
+  #subList td:nth-child(4)::before { content: "· Lớp: "; }
+  #subList td:nth-child(5) { order: 6; flex-basis: 100%; }
+  #subList td:nth-child(5)::before { content: "Điểm: "; }
+  #subList td.flex { order: 7; flex-basis: 100%; display: flex; gap: 8px; margin-top: 4px; }
+  #subList td.flex button { padding: 5px 16px; }
 }
 .flex { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .muted { color: #64748b; font-size: .9rem; }
