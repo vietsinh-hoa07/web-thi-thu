@@ -82,8 +82,7 @@ window.switchTab = (name) => {
   try { sessionStorage.setItem('adminTab', name); } catch { /* bỏ qua nếu trình duyệt chặn */ }
   if (name === 'matrix') loadMatrixList();
   if (name === 'accounts') loadStudentCodes();
-  if (name === 'shuffle') loadShuffleExams();
-};
+  };
 
 // ----- Quản lý tài khoản giáo viên (chỉ quản trị) -----
 async function loadApprovalSetting() {
@@ -1201,40 +1200,6 @@ $('repCsvBtn').addEventListener('click', () => {
 });
 
 
-// ===== Trộn đề để in giấy (tab Trộn đề) =====
-async function loadShuffleExams() {
-  const sel = document.getElementById('shExam');
-  if (!sel || sel.dataset.done) return;
-  try {
-    const exams = await api('/api/admin/exams');
-    sel.innerHTML = (exams || []).map((e) => `<option value="${esc(e.id)}">${esc(e.title || e.id)} (${esc(e.id)})</option>`).join('') || '<option value="">— Chưa có đề nào —</option>';
-    sel.dataset.done = '1';
-  } catch { sel.innerHTML = '<option value="">— Không tải được danh sách đề —</option>'; }
-}
-async function doShuffleExport() {
-  const sel = document.getElementById('shExam');
-  const msg = document.getElementById('shMsg');
-  const id = sel && sel.value;
-  if (!id) { msg.textContent = 'Chưa có đề nào để trộn. Hãy tải đề lên trước.'; return; }
-  const count = Math.min(24, Math.max(1, parseInt(document.getElementById('shCount').value, 10) || 4));
-  const startCode = Math.min(9999, Math.max(1, parseInt(document.getElementById('shStart').value, 10) || 101));
-  msg.textContent = 'Đang trộn đề, chờ một lát…';
-  try {
-    const r = await fetch(`/api/admin/exams/${encodeURIComponent(id)}/shuffle-export`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ count, startCode }),
-    });
-    if (!r.ok) { const t = await r.json().catch(() => null); throw new Error((t && t.error) || ('HTTP ' + r.status)); }
-    const blob = await r.blob();
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `tron-de-${id}.zip`;
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-    msg.textContent = `Đã tạo ${count} mã đề (${startCode}–${startCode + count - 1}) kèm bảng đáp án. Kiểm tra thư mục tải về của bạn.`;
-  } catch (e) { msg.textContent = 'Không tạo được bộ đề trộn: ' + e.message; }
-}
-
 // ----- Ma trận & bản đặc tả -----
 const MX_LV = [['NB', 'Nhận biết'], ['TH', 'Thông hiểu'], ['VD', 'Vận dụng'], ['VDC', 'Vận dụng cao']];
 const MX_PT = [['p1', 'Phần I'], ['p2', 'Phần II'], ['p3', 'Phần III'], ['p4', 'Phần IV (tự luận)']];
@@ -1456,8 +1421,6 @@ $('mxAddRowBtn').addEventListener('click', () => {
   mxCurrent.rows.push(r);
   mxRenderRows(); mxUpdateSummary();
 });
-$('shGoBtn').addEventListener('click', doShuffleExport);
-
 // Trộn nhanh không lưu đề: đọc file Word ngay trên máy, gửi lên trộn, tải
 // zip về. Máy chủ không lưu đề này vào hệ thống.
 async function doQuickShuffle() {

@@ -147,24 +147,12 @@
     <!-- TAB: Trộn đề -->
     <div id="tabShuffle" style="display:none">
     <div class="card">
-      <h3>🔀 Trộn đề để in giấy</h3>
-      <p class="muted">Chọn một đề đã tải lên, web trộn thành nhiều mã đề khác nhau (đảo thứ tự câu, đảo phương án và ý đúng/sai) rồi đóng gói để tải về: mỗi mã một file Word sạch để phát cho học sinh, kèm một file bảng đáp án tổng hợp để chấm. Phần IV tự luận giữ nguyên thứ tự.</p>
-      <label>Đề gốc
-        <select id="shExam"></select>
-      </label>
-      <div class="row">
-        <label>Số mã đề <input type="number" id="shCount" value="4" min="1" max="24"></label>
-        <label>Mã bắt đầu <input type="number" id="shStart" value="101" min="1" max="9999"></label>
-      </div>
-      <button class="btn" id="shGoBtn">⬇ Tạo và tải bộ đề trộn (.zip)</button>
-      <p class="muted" id="shMsg"></p>
-    </div>
-    <div class="card">
-      <h3>⚡ Trộn nhanh — không lưu đề lên hệ thống</h3>
+      <h3>🔀 Trộn đề — không lưu đề lên hệ thống</h3>
       <p class="muted">Chọn file Word đề ngay trên máy của thầy/cô: web đọc file, trộn rồi trả bộ đề về máy. Đề <strong>không được lưu</strong> lên hệ thống, trộn xong là xong — hợp khi chỉ cần trộn để in mà không muốn đưa đề lên web.</p>
       <label>File Word đề (.docx theo mẫu của hệ thống)
         <input type="file" id="shQFile" accept=".docx">
       </label>
+      <p><a class="btn secondary" href="/mau-de-thi.docx" download>⬇ Tải file Word mẫu</a></p>
       <label>Tên đề (chỉ cần khi file Word chưa ghi tiêu đề)
         <input type="text" id="shQTitle" placeholder="Ví dụ: Đề kiểm tra giữa kì 1 – Hóa học 12">
       </label>
