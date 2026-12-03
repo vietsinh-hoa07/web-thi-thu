@@ -1697,16 +1697,447 @@ function cfbReadStream(buf, wantName) {
     return null;
   }
 }
+// ---------- MTEF v5 (MathType 4.0–7.x, khóa ứng dụng DSMT4–DSMT7) ----------
+// Ngữ pháp bản ghi v5 khác hẳn v3/v4: thẻ bản ghi là cả byte (không nén
+// options vào nibble cao), sau thẻ là byte options riêng; template được
+// đánh số lại (gốc 10, phân số 11, chỉ số dưới/trên là template 27/28/29);
+// ký tự mang MTCode gần như trùng Unicode. Chuyển theo cùng quy ước chữ
+// như bộ chuyển OMML/v3 ở trên. Lỗi cấu trúc nào cũng trả về null.
+const mtef5ToText = (() => {
+
+// MTCode private-use values that have a plain Unicode equivalent
+const MT_PUA_MAP = {
+  0xE901: '⩲', 0xE902: '⩱', 0xE903: '⩦', 0xE904: '⩤', 0xE90B: '⊇', 0xE90C: '⊆',
+  0xE922: '⋚', 0xE92D: '⋛', 0xE932: '≲', 0xE933: '≳', 0xE98F: '·',
+};
+
+const T_END = 0, T_LINE = 1, T_CHAR = 2, T_TMPL = 3, T_PILE = 4, T_MATRIX = 5,
+  T_EMBELL = 6, T_RULER = 7, T_FONT_STYLE_DEF = 8, T_SIZE = 9, T_COLOR = 15,
+  T_COLOR_DEF = 16, T_FONT_DEF = 17, T_EQN_PREFS = 18, T_ENCODING_DEF = 19;
+
+function mtef5ToText(buf) {
+  try {
+    return convert(buf);
+  } catch (e) {
+    return null;
+  }
+}
+
+function convert(buf) {
+  let start = buf.length >= 2 ? buf.readUInt16LE(0) : 0;
+  if (!(start > 0 && start < buf.length) || start + 6 >= buf.length) start = 28;
+  if (buf[start] !== 5) return null;
+  const S = {
+    buf, p: start + 5, nib: -1, budget: 60000,
+    fontDefs: [],    // font names, 1-based by definition order
+    styleFonts: [],  // font name per typeface/style index (from prefs + inline defs)
+    stats: { noMt: 0 },
+  };
+  // application key (null-terminated) + options byte
+  while (S.p < buf.length && buf[S.p] !== 0) S.p++;
+  S.p += 2;
+  if (S.p >= buf.length) return null;
+
+  // Top level: consume definition/setup records until the equation body.
+  let root = null;
+  while (S.p < buf.length) {
+    const tag = u8(S);
+    if (tag === T_END) break;
+    if (tag === T_LINE || tag === T_PILE || tag === T_TMPL || tag === T_CHAR || tag === T_MATRIX) {
+      root = parseRecord(S, tag, true);
+      break;
+    }
+    parseRecord(S, tag, false); // definitions, sizes, colors... consumed
+  }
+  if (!root) return null;
+  const text = renderNode(S, root).replace(/\s+/g, ' ').trim();
+  return text || null;
+}
+
+// ---------- byte stream (nibble-aware, mirrors the MTEF reference reader) ----------
+function u8(S) {
+  if (--S.budget < 0) throw new Error('budget');
+  if (S.p >= S.buf.length) throw new Error('eof');
+  if (S.nib >= 0) {
+    const low = S.nib; S.nib = -1;
+    const high = S.buf[S.p++];
+    return ((high << 4) | low) & 0xFF;
+  }
+  return S.buf[S.p++];
+}
+function i8(S) { const v = u8(S); return v >= 128 ? v - 256 : v; }
+function u16(S) { return u8(S) | (u8(S) << 8); }
+function mtUint(S) {
+  const first = u8(S);
+  if (first < 0xFF) return first;
+  return u8(S) | (u8(S) << 8);
+}
+function nibble(S) {
+  if (S.nib >= 0) { const v = S.nib; S.nib = -1; return v; }
+  if (S.p >= S.buf.length) throw new Error('eof');
+  const b = S.buf[S.p++];
+  S.nib = b & 0x0F;
+  return (b >> 4) & 0x0F;
+}
+function stringz(S) {
+  let out = '';
+  while (S.p < S.buf.length) {
+    const b = u8(S);
+    if (b === 0) break;
+    out += String.fromCharCode(b);
+  }
+  return out;
+}
+function nudge(S) {
+  const dx = i8(S), dy = i8(S);
+  if (dx === -128 && dy === -128) { u16(S); u16(S); }
+}
+function ruler(S) {
+  let n = i8(S);
+  if (n < 0) n = 0;
+  if (n > 40) throw new Error('ruler');
+  for (let i = 0; i < n; i++) { i8(S); u16(S); }
+}
+
+// ---------- record parsing -> node tree ----------
+function parseList(S) {
+  const out = [];
+  while (S.p < S.buf.length) {
+    const tag = u8(S);
+    if (tag === T_END) break;
+    const node = parseRecord(S, tag, false);
+    if (node) out.push(node);
+  }
+  return out;
+}
+
+function parseRecord(S, tag, isTop) {
+  switch (tag) {
+    case T_LINE: {
+      const opts = u8(S);
+      if (opts & 0x08) nudge(S);
+      if (opts & 0x04) u16(S); // line spacing
+      if (opts & 0x02) ruler(S);
+      const items = (opts & 0x01) && !isTop ? [] : parseList(S);
+      return { t: 'line', items };
+    }
+    case T_CHAR: return parseChar(S);
+    case T_TMPL: {
+      const opts = u8(S);
+      if (opts & 0x08) nudge(S);
+      const sel = i8(S);
+      let varCode = u8(S);
+      if (varCode & 0x80) varCode = (varCode & 0x7F) | (u8(S) << 8);
+      u8(S); // template-specific options
+      const items = parseList(S);
+      return { t: 'tmpl', sel, var: varCode, items };
+    }
+    case T_PILE: {
+      const opts = u8(S);
+      if (opts & 0x08) nudge(S);
+      i8(S); i8(S); // halign, valign
+      if (opts & 0x02) ruler(S);
+      return { t: 'pile', items: parseList(S) };
+    }
+    case T_MATRIX: {
+      const opts = u8(S);
+      if (opts & 0x08) nudge(S);
+      i8(S); i8(S); i8(S); // valign, h_just, v_just
+      const rows = Math.max(0, i8(S));
+      const cols = Math.max(0, i8(S));
+      const rb = Math.floor((rows + 4) / 4), cb = Math.floor((cols + 4) / 4);
+      for (let i = 0; i < rb + cb; i++) u8(S);
+      return { t: 'matrix', rows, cols, items: parseList(S) };
+    }
+    case T_EMBELL: {
+      u8(S); // options (unused)
+      return { t: 'embell', code: u8(S) };
+    }
+    case T_RULER: ruler(S); return null;
+    case T_FONT_STYLE_DEF: {
+      const fd = mtUint(S); i8(S);
+      S.styleFonts.push(S.fontDefs[fd - 1] || '');
+      return null;
+    }
+    case T_SIZE: {
+      const sel = i8(S);
+      if (sel === 101) u16(S);
+      else if (sel === 100) { u8(S); u16(S); }
+      else u8(S);
+      return null;
+    }
+    case 10: case 11: case 12: case 13: case 14: return null; // typesize markers
+    case T_COLOR: mtUint(S); return null;
+    case T_COLOR_DEF: {
+      const opts = u8(S);
+      const n = (opts & 0x01) ? 4 : 3;
+      for (let i = 0; i < n; i++) u16(S);
+      if (opts & 0x04) stringz(S);
+      return null;
+    }
+    case T_FONT_DEF: {
+      mtUint(S); // encoding def index
+      S.fontDefs.push(stringz(S));
+      return null;
+    }
+    case T_EQN_PREFS: parseEqnPrefs(S); return null;
+    case T_ENCODING_DEF: stringz(S); return null;
+    default: {
+      if (tag >= 20) { // future / comment records: length-prefixed
+        const len = mtUint(S);
+        for (let i = 0; i < len; i++) u8(S);
+        return null;
+      }
+      throw new Error('unknown tag ' + tag);
+    }
+  }
+}
+
+function parseEqnPrefs(S) {
+  u8(S); // options
+  const nibDim = () => {
+    nibble(S); // unit
+    for (let i = 0; i < 20; i++) { if (nibble(S) === 0xF) break; }
+  };
+  const sizes = Math.min(u8(S), 30);
+  for (let i = 0; i < sizes; i++) nibDim();
+  S.nib = -1;
+  const spaces = Math.min(u8(S), 50);
+  for (let i = 0; i < spaces; i++) nibDim();
+  S.nib = -1;
+  const styles = Math.min(u8(S), 20);
+  for (let i = 0; i < styles; i++) {
+    const fd = u8(S);
+    if (fd !== 0) { u8(S); S.styleFonts.push(S.fontDefs[fd - 1] || ''); }
+    else S.styleFonts.push('');
+  }
+}
+
+function parseChar(S) {
+  const opts = u8(S);
+  if (opts & 0x08) nudge(S);
+  const tf = i8(S) + 128;
+  let mtCode = null, fontPos = null;
+  if (!(opts & 0x20)) mtCode = u16(S);
+  if (opts & 0x04) fontPos = u8(S);
+  else if (opts & 0x10) fontPos = u16(S);
+  let text;
+  if (mtCode !== null) {
+    if (MT_PUA_MAP[mtCode]) text = MT_PUA_MAP[mtCode];
+    else if (mtCode >= 0xEF01 && mtCode <= 0xEF06) text = mtCode === 0xEF01 ? '' : ' ';
+    else if (mtCode >= 0xE000 && mtCode <= 0xF8FF) throw new Error('pua char');
+    else if (mtCode === 0) throw new Error('nul char');
+    else text = String.fromCharCode(mtCode);
+  } else {
+    S.stats.noMt++;
+    if (fontPos === null) throw new Error('no char value');
+    const fontName = S.styleFonts[tf] || '';
+    const style = tf - 128;
+    if (/symbol/i.test(fontName) || style === 6 || style === 4 || style === 5) {
+      const ch = fontPos < 0x100 ? SYMBOL_FONT_MAP[fontPos] : undefined;
+      if (!ch) throw new Error('symbol char unmapped');
+      text = ch;
+    } else if (/extra/i.test(fontName)) {
+      throw new Error('mt extra char');
+    } else if (fontPos >= 0x20 && fontPos < 0x100) {
+      text = String.fromCharCode(fontPos);
+    } else throw new Error('font char unmapped');
+  }
+  const embell = [];
+  if (opts & 0x01) {
+    for (const n of parseList(S)) if (n.t === 'embell') embell.push(n.code);
+  }
+  return { t: 'char', text, embell };
+}
+
+// ---------- rendering ----------
+function slotLines(node) {
+  return node.items.filter((n) => n.t === 'line');
+}
+function slotText(S, node, idx) {
+  const lines = slotLines(node);
+  return lines[idx] ? renderNode(S, lines[idx]) : '';
+}
+function needsParens(s) {
+  return s.length > 3 || /[+\-−=<>≤≥±·×÷/]/.test(s) || s.includes(' ');
+}
+function overEach(text, combining) {
+  return [...text].map((c) => c + combining).join('');
+}
+function firstCharOver(text, combining) {
+  if (!text) return text;
+  const chars = [...text];
+  chars[0] += combining;
+  return chars.join('');
+}
+
+function renderNode(S, node) {
+  switch (node.t) {
+    case 'line': return renderList(S, node.items);
+    case 'pile': return node.items.filter((n) => n.t === 'line').map((n) => renderNode(S, n)).join('; ');
+    case 'matrix': {
+      const cells = node.items.filter((n) => n.t === 'line').map((n) => renderNode(S, n));
+      const rows = [];
+      const cols = Math.max(1, node.cols);
+      for (let i = 0; i < cells.length; i += cols) rows.push(cells.slice(i, i + cols).join(' '));
+      return rows.join('; ');
+    }
+    case 'char': {
+      let out = node.text;
+      for (const code of node.embell) {
+        if (code === 2) out += '\u0307';
+        else if (code === 3) out += '\u0308';
+        else if (code === 5) out += '′';
+        else if (code === 6) out += '″';
+        else if (code === 7) out = '‵' + out;
+        else if (code === 8) out += '\u0303';
+        else if (code === 9) out += '\u0302';
+        else if (code === 11) out += '\u20D7';
+        else if (code === 17) out += '\u0305';
+        else if (code === 18) out += '‴';
+        else if (code === 29) out += '\u0332';
+      }
+      return out;
+    }
+    case 'tmpl': return renderTmpl(S, node);
+    default: return '';
+  }
+}
+
+function renderList(S, items) {
+  const atoms = [];
+  let pendingPre = null; // {sub, sup} waiting to precede the next atom
+  const applyPre = (txt) => {
+    if (!pendingPre) return txt;
+    let pre = '';
+    if (pendingPre.sub) pre += mapScriptChars(pendingPre.sub, SUB_CHARS);
+    if (pendingPre.sup) pre += mapScriptChars(pendingPre.sup, SUP_CHARS);
+    pendingPre = null;
+    return pre + txt;
+  };
+  for (const node of items) {
+    if (node.t === 'tmpl' && (node.sel === 27 || node.sel === 28 || node.sel === 29)) {
+      const sub = node.sel === 28 ? '' : slotText(S, node, 0);
+      const sup = node.sel === 27 ? '' : slotText(S, node, node.sel === 29 ? 1 : 0);
+      if (node.var & 0x0001) { pendingPre = { sub, sup }; continue; }
+      if (!atoms.length) { atoms.push(applyPre('') + mapScriptChars(sub, SUB_CHARS) + mapScriptChars(sup, SUP_CHARS)); continue; }
+      let last = atoms[atoms.length - 1];
+      if (sub) last += mapScriptChars(sub, SUB_CHARS);
+      if (sup) last += mapScriptChars(sup, SUP_CHARS);
+      atoms[atoms.length - 1] = last;
+      continue;
+    }
+    atoms.push(applyPre(renderNode(S, node)));
+  }
+  if (pendingPre) atoms.push(mapScriptChars(pendingPre.sub || '', SUB_CHARS) + mapScriptChars(pendingPre.sup || '', SUP_CHARS));
+  return atoms.join('');
+}
+
+const FENCES = {
+  0: ['⟨', '⟩'], 1: ['(', ')'], 2: ['{', '}'], 3: ['[', ']'], 4: ['|', '|'],
+  5: ['‖', '‖'], 6: ['⌊', '⌋'], 7: ['⌈', '⌉'], 8: ['⟦', '⟧'],
+};
+const BIGOPS = { 15: '∫', 16: '∑', 17: '∏', 18: '∐', 19: '∪', 20: '∩', 21: '∫', 22: '∑' };
+
+function renderTmpl(S, node) {
+  const sel = node.sel, v = node.var;
+  if (sel >= 0 && sel <= 8) {
+    const [l, r] = FENCES[sel];
+    const main = slotText(S, node, 0);
+    const hasL = v & 0x0001, hasR = v & 0x0002;
+    if (hasL && !hasR) return l + main;
+    if (hasR && !hasL) return main + r;
+    return l + main + r;
+  }
+  switch (sel) {
+    case 9: { // interval
+      const kinds = ['(', ')', '[', ']'];
+      const l = kinds[v & 0x3] || '(', r = kinds[(v >> 4) & 0x3] || ']';
+      return l + slotText(S, node, 0) + r;
+    }
+    case 10: { // root: slots [radicand, degree]
+      const rad = slotText(S, node, 0);
+      const deg = slotText(S, node, 1);
+      const wrap = rad.length > 2 || /[+\-−=<> ]/.test(rad);
+      const body = wrap ? '(' + rad + ')' : rad;
+      if (!deg) return '√' + body;
+      if (deg === '3') return '∛' + body;
+      return '√[' + deg + ']' + body;
+    }
+    case 11: { // fraction
+      const num = slotText(S, node, 0), den = slotText(S, node, 1);
+      if (v & 0x0002) return num + '/' + den;
+      return (needsParens(num) || needsParens(den)) ? '(' + num + ')/(' + den + ')' : num + '/' + den;
+    }
+    case 12: return overEach(slotText(S, node, 0), '\u0332');
+    case 13: return overEach(slotText(S, node, 0), '\u0305');
+    case 14: { // arrow with optional label slots
+      const lines = slotLines(node).map((n) => renderNode(S, n)).filter((x) => x !== '');
+      const above = (v & 0x0004) ? (lines[0] || '') : '';
+      const below = (v & 0x0008) ? (lines[lines.length - 1] || '') : '';
+      let arrow;
+      if (v & 0x0002) arrow = '⇌';
+      else if (v & 0x0001) arrow = (v & 0x0010) ? '⇐' : (v & 0x0020) ? '⇒' : '⇔';
+      else arrow = (v & 0x0010) ? '←' : (v & 0x0020) ? '→' : '→';
+      const label = above || below;
+      if (arrow === '⇌') return label ? '⇌(' + label + ')' : '⇌';
+      return label ? '—' + label + arrow : arrow;
+    }
+    case 15: case 16: case 17: case 18: case 19: case 20: case 21: case 22: {
+      let sym = BIGOPS[sel];
+      if (sel === 15) {
+        if (v & 0x0004 || v & 0x0008) sym = '∮';
+        else if ((v & 0x3) === 2) sym = '∬';
+        else if ((v & 0x3) === 3) sym = '∭';
+      }
+      const main = slotText(S, node, 0);
+      const upper = slotText(S, node, 1);
+      const lower = slotText(S, node, 2);
+      let out = sym;
+      if (lower) out += mapScriptChars(lower, SUB_CHARS);
+      if (upper) out += mapScriptChars(upper, SUP_CHARS);
+      return out + main;
+    }
+    case 23: { // limits
+      const main = slotText(S, node, 0);
+      const lower = slotText(S, node, 1);
+      return 'lim' + (lower ? mapScriptChars(lower, SUB_CHARS) : '') + (main ? ' ' + main : '');
+    }
+    case 24: case 25: { // horizontal brace/bracket
+      const main = slotText(S, node, 0);
+      const small = slotText(S, node, 1);
+      return main + (small ? ' (' + small + ')' : '');
+    }
+    case 26: { // long division: [dividend, quotient]
+      const dividend = slotText(S, node, 0), quotient = slotText(S, node, 1);
+      return quotient ? quotient + '⟌' + dividend : dividend;
+    }
+    case 30: { // Dirac bra-ket
+      const left = slotText(S, node, 0), right = slotText(S, node, 1);
+      return '⟨' + left + '|' + right + '⟩';
+    }
+    case 31: return firstCharOver(slotText(S, node, 0), '\u20D7');
+    case 32: return firstCharOver(slotText(S, node, 0), '\u0303');
+    case 33: return firstCharOver(slotText(S, node, 0), '\u0302');
+    case 34: return firstCharOver(slotText(S, node, 0), '\u0361');
+    default: // strike, box, joint status, unknown: keep the contents
+      return slotLines(node).map((n) => renderNode(S, n)).join('');
+  }
+}
+  return mtef5ToText;
+})();
+
 // Chuyển luồng "Equation Native" (header OLE 28 byte + MTEF) thành chữ.
-// Chỉ nhận MTEF v3 (Equation Editor 3.0, MathType 3.5) và v4 (MathType
-// 4/5, cùng ngữ pháp bản ghi); MTEF v5 của MathType 6/7 có ngữ pháp
-// khác hẳn nên trả về null. Mọi lỗi cấu trúc cũng trả về null.
+// Nhận MTEF v3 (Equation Editor 3.0, MathType 3.5) và v4 (cùng ngữ
+// pháp bản ghi); MTEF v5 (MathType 4.0–7.x) do mtef5ToText xử lý.
+// Mọi lỗi cấu trúc đều trả về null.
 function mtefToText(nativeBuf) {
   try {
     if (!nativeBuf || nativeBuf.length < 34) return null;
     const hdrLen = nativeBuf.readUInt16LE(0);
     const start = hdrLen > 0 && hdrLen < nativeBuf.length ? hdrLen : 28;
     const version = nativeBuf[start];
+    if (version === 5) return mtef5ToText(nativeBuf);
     if (version !== 3 && version !== 4) return null;
     if (nativeBuf[start + 1] !== 1) return null; // chỉ xử lý bản Windows
     const buf = nativeBuf;
@@ -2210,9 +2641,7 @@ function parseDocxExam(buf, formMeta) {
         const data = entryName ? entries.get(entryName) : null;
         const ext = entryName ? (entryName.split('.').pop() || '').toLowerCase() : '';
         if (!data || !IMG_TYPES[ext]) {
-          if (/DSMT[67]/.test(fb.progId || ''))
-            fail(`${partName} Câu ${cur.num}: có công thức soạn bằng MathType đời mới (6/7) — web hiện chưa tự chuyển được dạng này. Thầy/cô mở file trong Word có cài MathType, dùng lệnh Convert Equations của MathType để chuyển công thức sang dạng Equation của Word rồi tải lại.`);
-          fail(`${partName} Câu ${cur.num}: có công thức MathType/Equation Editor mà web không tự chuyển được (công thức quá phức tạp hoặc dữ liệu lỗi). Thầy/cô hãy gõ lại phương trình dạng chữ thường (dùng ký tự ⇌, chỉ số Unicode) hoặc chuyển công thức sang Equation Editor của Word rồi tải lại.`);
+          fail(`${partName} Câu ${cur.num}: có công thức MathType/Equation Editor mà web không tự chuyển được (công thức quá phức tạp hoặc dữ liệu lỗi). Thầy/cô mở file trong Word có cài MathType, dùng lệnh Convert Equations chuyển công thức sang dạng Equation của Word rồi tải lại, hoặc gõ lại công thức dạng chữ thường (dùng ký tự ⇌, chỉ số Unicode).`);
         }
       }
     }
@@ -2300,7 +2729,7 @@ function parseDocxExam(buf, formMeta) {
       continue;
     }
     // Bắt đầu câu mới ("Câu 1." / "Câu 1:" — đề tiếng Anh: "Question 1.")
-    if (t && (m = t.match(/^(?:câu|question)\s+(\d+)[.):]\s*(.*)$/i))) {
+    if (t && (m = t.match(/^(?:câu|question)\s+(\d+)\s*[.):]\s*(.*)$/i))) {
       finishQuestion();
       const num = parseInt(m[1], 10);
       if (part === 1) cur = { num, question: m[2], options: {}, marks: {}, explanation: '' };
