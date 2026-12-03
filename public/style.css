@@ -113,4 +113,4 @@ pre.detail { white-space: pre-wrap; background: #f8fafc; padding: 12px; border-r
 .ticks li::before { content: '✓'; position: absolute; left: 2px; top: 4px; color: #16a34a; font-weight: 700; }
 
 /* Chừa chỗ cho thanh nổi Thống kê sử dụng ở đáy trang quản lý */
-body:has(#usageBar) { padding-bottom: 58px; }
+body:has(#usageBar) { padding-bottom: 48px; }
