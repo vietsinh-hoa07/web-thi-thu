@@ -51,7 +51,6 @@
       <button class="tabbtn" id="tabBtnMatrix" onclick="switchTab('matrix')"><span class="tab-ic">🧮</span><span class="tab-tx">Ma trận & đặc tả</span></button>
       <button class="tabbtn" id="tabBtnAccounts" onclick="switchTab('accounts')"><span class="tab-ic">🪪</span><span class="tab-tx">TK GV và HS</span></button>
       <button class="tabbtn" id="tabBtnShuffle" onclick="switchTab('shuffle')"><span class="tab-ic">🔀</span><span class="tab-tx">Trộn đề</span></button>
-      <button class="tabbtn" id="tabBtnUsage" style="display:none" onclick="openUsageModal()"><span class="tab-ic">👥</span><span class="tab-tx">Thống kê sử dụng</span></button>
     </div>
 
     <!-- TAB: Tải đề lên -->
@@ -270,8 +269,9 @@
     <div id="subModalBody"></div>
   </div>
 </div>
-<div id="usageModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:1000;overflow:auto;padding:12px">
-  <div style="background:#fff;border-radius:12px;max-width:760px;margin:24px auto;padding:16px;position:relative">
+<button id="usageBar" class="btn" style="display:none;position:fixed;left:50%;transform:translateX(-50%);bottom:14px;z-index:999;border-radius:999px;padding:11px 24px;box-shadow:0 4px 16px rgba(0,0,0,.35);font-weight:700" onclick="openUsageModal()">📊 Thống kê sử dụng</button>
+<div id="usageModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:1000;flex-direction:column;justify-content:flex-end">
+  <div style="background:#fff;border-radius:16px 16px 0 0;max-width:760px;width:100%;margin:0 auto;padding:16px;position:relative;max-height:82vh;overflow:auto">
     <button class="btn secondary small" id="usageModalClose" style="position:absolute;top:10px;right:10px">✕ Đóng</button>
     <h3 style="margin-top:0">📊 Thống kê sử dụng</h3>
     <p class="muted">Số đề mỗi giáo viên đã đưa lên, số lượt học sinh nộp bài, số lượt trộn đề và số ma trận đã tạo — tự cập nhật mỗi lần mở. Quản trị chỉ xem số liệu này, không xem nội dung đề và bài nộp của giáo viên khác.</p>

@@ -111,3 +111,6 @@ pre.detail { white-space: pre-wrap; background: #f8fafc; padding: 12px; border-r
 .ticks { list-style: none; margin: 8px 0 12px; padding: 0; }
 .ticks li { position: relative; padding: 4px 0 4px 28px; line-height: 1.45; }
 .ticks li::before { content: '✓'; position: absolute; left: 2px; top: 4px; color: #16a34a; font-weight: 700; }
+
+/* Chừa chỗ cho thanh nổi Thống kê sử dụng ở đáy trang quản lý */
+body:has(#usageBar) { padding-bottom: 72px; }

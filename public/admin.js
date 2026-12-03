@@ -52,12 +52,12 @@ async function showPanel() {
   if (meCache.role === 'admin') {
     $('usersCard').style.display = 'block';
     $('userListCard').style.display = 'block';
-    $('tabBtnUsage').style.display = '';
+    $('usageBar').style.display = 'block';
     loadUsers();
   } else {
     $('usersCard').style.display = 'none';
     $('userListCard').style.display = 'none';
-    $('tabBtnUsage').style.display = 'none';
+    $('usageBar').style.display = 'none';
     // Giáo viên thường: bỏ ô tích, hiện luôn form tạo mã cho HS.
     $('scEnableLabel').style.display = 'none';
     $('scBody').style.display = 'block';
@@ -1480,7 +1480,7 @@ document.getElementById('shQGoBtn').addEventListener('click', doQuickShuffle);
 
 // Thống kê sử dụng (chỉ quản trị): hiện trong cửa sổ nổi mở từ ô tab
 // "Thống kê sử dụng"; máy chủ tự tính lại số liệu mỗi lần mở.
-window.openUsageModal = () => { $('usageModal').style.display = 'block'; loadUsageStats(); };
+window.openUsageModal = () => { $('usageModal').style.display = 'flex'; loadUsageStats(); };
 window.closeUsageModal = () => { $('usageModal').style.display = 'none'; };
 $('usageModalClose').addEventListener('click', window.closeUsageModal);
 $('usageModal').addEventListener('click', (e) => { if (e.target === $('usageModal')) window.closeUsageModal(); });
