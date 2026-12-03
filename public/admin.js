@@ -1228,12 +1228,21 @@ const MX_SPEC_PH = {
   VD: 'Vận dụng được… (áp dụng kiến thức vào bài toán quen thuộc)',
   VDC: 'Vận dụng cao… (phân tích, tổng hợp; bài toán mới hoặc gắn thực tiễn)',
 };
+// Yêu cầu cần đạt MẪU theo 4 mức độ, viết chung cho mọi môn: ô đặc tả
+// được điền sẵn câu mẫu này để giáo viên chỉ cần sửa lại cho sát nội
+// dung, đỡ phải gõ từ đầu (giữ giống hệt phía máy chủ khi xuất bản).
+const MX_SPEC_DEFAULTS = {
+  NB: 'Nhận biết được các kiến thức cơ bản về nội dung đã học: nêu, nhận ra, liệt kê được khái niệm, sự kiện, công thức, quy tắc liên quan.',
+  TH: 'Hiểu và giải thích được nội dung kiến thức đã học; phân biệt, so sánh, phân loại được các đối tượng, hiện tượng liên quan.',
+  VD: 'Vận dụng kiến thức đã học để giải quyết các bài tập, vấn đề quen thuộc trong phạm vi nội dung đã học.',
+  VDC: 'Vận dụng linh hoạt, tổng hợp kiến thức đã học để giải quyết các vấn đề mới, phức tạp hoặc gắn với thực tiễn.',
+};
 let mxCurrent = null;
 
 function mxBlankRow() {
   const counts = {};
   for (const [pt] of MX_PT) { counts[pt] = {}; for (const [lv] of MX_LV) counts[pt][lv] = 0; }
-  return { unit: '', counts, spec: { NB: '', TH: '', VD: '', VDC: '' } };
+  return { unit: '', counts, spec: { ...MX_SPEC_DEFAULTS } };
 }
 function mxParts() { return ($('mxHasP4') && $('mxHasP4').checked) ? MX_PT : MX_PT.slice(0, 3); }
 function mxApplyP4() { const on = $('mxHasP4').checked; $('mxP4Wrap').style.display = on ? '' : 'none'; $('mxP4PtsWrap').style.display = on ? '' : 'none'; }
@@ -1327,7 +1336,7 @@ function mxRenderRows() {
       </div>`).join('')}
       <details style="margin-top:8px">
         <summary class="muted" style="cursor:pointer">Câu chữ bản đặc tả của nội dung này</summary>
-        ${MX_LV.map(([lv, ln]) => `<label style="font-weight:normal">${ln}<textarea class="mx-spec" data-i="${i}" data-lv="${lv}" rows="2" placeholder="${esc(MX_SPEC_PH[lv])}">${esc((r.spec || {})[lv] || '')}</textarea></label>`).join('')}
+        ${MX_LV.map(([lv, ln]) => `<label style="font-weight:normal">${ln}<textarea class="mx-spec" data-i="${i}" data-lv="${lv}" rows="2" placeholder="${esc(MX_SPEC_PH[lv])}">${esc(((r.spec || {})[lv] || '').trim() || MX_SPEC_DEFAULTS[lv])}</textarea></label>`).join('')}
       </details>
     </div>`).join('');
 }
