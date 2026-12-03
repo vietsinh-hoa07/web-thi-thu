@@ -1896,9 +1896,11 @@ function parseDocxExam(buf, formMeta) {
   // các dòng "Tiêu đề:/Môn:/Thời gian (phút):" vẫn tải lên được khi form đã
   // cung cấp đủ, và thông tin hiển thị của đề luôn là thông tin ở form.
   if (formMeta) {
-    meta.title = formMeta.title;
-    meta.subject = formMeta.subject;
-    meta.durationMinutes = formMeta.durationMinutes;
+    // Chỉ ghi đè khi form thực sự có giá trị — tránh xoá mất thông tin đã
+    // đọc được từ file khi form để trống trường đó.
+    if (formMeta.title) meta.title = formMeta.title;
+    if (formMeta.subject) meta.subject = formMeta.subject;
+    if (formMeta.durationMinutes) meta.durationMinutes = formMeta.durationMinutes;
     if (formMeta.id) meta.id = formMeta.id;
     if (formMeta.grade) meta.grade = formMeta.grade;
   }
@@ -2687,7 +2689,7 @@ const handler = async (req, res) => {
       let preview = false;
       if (exam.active === false || url.searchParams.get('preview') === '1') {
         const s = sessionUser(req);
-        if (s && (s.role === 'admin' || ownerOf(exam) === s.uid)) preview = true;
+        if (s && ownerOf(exam) === s.uid) preview = true;
       }
       if (exam.active === false && !preview) return send(res, 403, { error: 'Đề đang tắt, chưa mở cho học sinh', ...(exam.openAt ? { openAt: exam.openAt } : {}) });
       const pub = publicExam(exam, await teacherInfoFor(exam));
@@ -2983,7 +2985,10 @@ const handler = async (req, res) => {
       if (!me) return send(res, 401, { error: 'Tài khoản đã bị khoá hoặc không còn tồn tại' });
       const isAdminRole = me.role === 'admin';
       // Giáo viên chỉ quản lý được đề của mình; quản trị quản lý mọi đề.
-      const canManage = (exam) => isAdminRole || ownerOf(exam) === me.id;
+      // Từ 03/12/2026 theo yêu cầu riêng tư: đề của ai người đó quản, quản
+      // trị cũng KHÔNG xem/quản đề và bài nộp của giáo viên khác (quản trị
+      // chỉ quản tài khoản và xem thống kê số lượng ở tab tài khoản).
+      const canManage = (exam) => ownerOf(exam) === me.id;
       const subs = await loadSubs();
 
       if (req.method === 'GET' && p === '/api/admin/me')
@@ -3226,6 +3231,53 @@ const handler = async (req, res) => {
         return send(res, 200, { ok: true, exam: examSummary(exam, subs) });
       }
 
+
+      // Trộn nhanh KHÔNG lưu đề: giáo viên chọn file Word ngay trong tab
+      // Trộn đề, máy chủ đọc file trong bộ nhớ, trộn và trả file zip về;
+      // đề và hình KHÔNG được lưu vào kho (hợp với giáo viên ngại lộ đề).
+      if (p === '/api/admin/shuffle-quick' && req.method === 'POST') {
+        const body = await readBody(req, 32 * 1024 * 1024);
+        if (!body || typeof body.docxBase64 !== 'string' || !body.docxBase64)
+          return send(res, 400, { error: 'Chưa chọn file Word (.docx)' });
+        let examData;
+        try {
+          // File Word kiểu mới không còn phần thông tin đề: nhận thêm tiêu
+          // đề/môn/thời gian giáo viên gõ ngay trong tab trộn nhanh.
+          const fm = { id: 'tron-nhanh' };
+          if (typeof body.title === 'string' && body.title.trim()) fm.title = body.title.trim().slice(0, 200);
+          if (typeof body.subject === 'string' && body.subject.trim()) fm.subject = body.subject.trim().slice(0, 100);
+          if (typeof body.grade === 'string' && body.grade.trim()) fm.grade = body.grade.trim().slice(0, 50);
+          const dur = parseInt(body.durationMinutes, 10);
+          if (dur > 0 && dur <= 600) fm.durationMinutes = dur;
+          examData = parseDocxExam(Buffer.from(body.docxBase64, 'base64'), fm);
+        } catch (e) {
+          return send(res, 400, { error: 'Không đọc được file Word: ' + e.message });
+        }
+        const pendingImages = examData._pendingImages || [];
+        delete examData._pendingImages;
+        const errs = validateExam(examData);
+        if (errs.length) return send(res, 400, { error: errs.join('; ') });
+        // ID tạm chỉ để làm hạt giống trộn và tra hình trong bộ nhớ.
+        examData.id = 'tron-nhanh-' + Math.random().toString(36).slice(2, 10);
+        const bucket = {};
+        for (const im of pendingImages) bucket[im.fileName] = { contentType: im.contentType, dataBase64: im.data.toString('base64') };
+        const imgStore = { [examData.id]: bucket };
+        const count = Math.min(24, Math.max(1, parseInt(body.count, 10) || 4));
+        const start = Math.min(9999, Math.max(1, parseInt(body.startCode, 10) || 101));
+        const variants = [];
+        for (let i = 0; i < count; i++) variants.push(makeVariant(examData, start + i));
+        const files = [];
+        for (const v of variants) files.push({ name: `de-${v.code}.docx`, data: await buildExamDocx(examData, v, imgStore) });
+        files.push({ name: 'bang-dap-an.docx', data: buildKeyDocx(examData, variants) });
+        const zip = zipBuffers(files);
+        res.writeHead(200, {
+          'Content-Type': 'application/zip',
+          'Content-Disposition': 'attachment; filename="tron-de-nhanh.zip"',
+          'Content-Length': zip.length,
+        });
+        return res.end(zip);
+      }
+
       // Trộn đề: sinh bộ mã đề để in giấy từ một đề gốc (tab Trộn đề).
       const shuffleExportMatch = p.match(/^\/api\/admin\/exams\/([a-z0-9-]+)\/shuffle-export$/i);
       if (shuffleExportMatch && req.method === 'POST') {
@@ -3373,12 +3425,11 @@ const handler = async (req, res) => {
         return send(res, 200, { ok: true });
       }
 
-      // Bài nộp: giáo viên chỉ thấy bài nộp thuộc các đề của mình (đề đã bị
-      // xoá thì giáo viên không xem được nữa; quản trị vẫn xem được tất cả).
+      // Bài nộp: mỗi tài khoản (kể cả quản trị) chỉ thấy bài nộp thuộc các
+      // đề của mình; đề đã bị xoá thì không xem được bài nộp nữa.
       const examsForSubs = await loadExams();
       const examById = new Map(examsForSubs.map((e) => [e.id, e]));
       const subVisible = (s) => {
-        if (isAdminRole) return true;
         const exam = examById.get(s.examId);
         return Boolean(exam) && ownerOf(exam) === me.id;
       };
@@ -3478,7 +3529,7 @@ const handler = async (req, res) => {
       }
 
       // ===== Quản lý tài khoản giáo viên (chỉ quản trị) =====
-      if (p === '/api/admin/users' || p.startsWith('/api/admin/users/') || p === '/api/admin/settings') {
+      if (p === '/api/admin/users' || p.startsWith('/api/admin/users/') || p === '/api/admin/settings' || p === '/api/admin/usage-stats') {
         if (!isAdminRole) return send(res, 403, { error: 'Chỉ tài khoản quản trị mới quản lý được tài khoản giáo viên' });
 
         if (p === '/api/admin/settings') {
@@ -3495,6 +3546,24 @@ const handler = async (req, res) => {
 
         if (req.method === 'GET' && p === '/api/admin/users')
           return send(res, 200, users.map(publicUser));
+
+        // Thống kê sử dụng cho quản trị: mỗi giáo viên đã đưa lên bao nhiêu
+        // đề và học sinh đã nộp bao nhiêu lượt trên các đề đó. CHỈ số lượng,
+        // tự tính lại mỗi lần xem; quản trị không xem nội dung đề/bài nộp.
+        if (req.method === 'GET' && p === '/api/admin/usage-stats') {
+          const allExams = await loadExams();
+          const ownerByExam = new Map(allExams.map((e) => [e.id, ownerOf(e)]));
+          const rows = new Map();
+          const rowFor = (id, username, displayName) => {
+            if (!rows.has(id)) rows.set(id, { id, username, displayName, exams: 0, submissions: 0 });
+            return rows.get(id);
+          };
+          rowFor(SUPER_ADMIN.id, SUPER_ADMIN.username, SUPER_ADMIN.displayName);
+          for (const u of users) rowFor(u.id, u.username, u.displayName);
+          for (const e of allExams) { const r = rows.get(ownerOf(e)); if (r) r.exams += 1; }
+          for (const s of subs) { const r = rows.get(ownerByExam.get(s.examId)); if (r) r.submissions += 1; }
+          return send(res, 200, { rows: [...rows.values()] });
+        }
 
         if (req.method === 'POST' && p === '/api/admin/users') {
           const body = await readBody(req);
