@@ -929,6 +929,14 @@ function decorateAnswers() {
   editData.part1.forEach((q, i) => {
     const box = p1[i];
     if (!box) return;
+    if (q.missingAnswer) {
+      const d = document.createElement('div');
+      d.className = 'ans-line';
+      d.style.cssText = 'color:#b45309;font-weight:600';
+      d.textContent = '⚠️ Chưa có đáp án — câu này chưa đánh dấu đáp án đúng khi tải lên (đang tạm để A). Bấm “✏️ Sửa câu này” để chọn đáp án đúng.';
+      box.appendChild(d);
+      return;
+    }
     box.querySelectorAll('label.opt').forEach((lab) => {
       const inp = lab.querySelector('input');
       if (inp && inp.value === q.answer) {
@@ -963,7 +971,12 @@ function decorateAnswers() {
     if (!box) return;
     const d = document.createElement('div');
     d.className = 'ans-line';
-    d.innerHTML = 'Đáp án đúng: <b>' + esc(String(q.answer).replace('.', ',')) + '</b>';
+    if (q.missingAnswer) {
+      d.style.cssText = 'color:#b45309;font-weight:600';
+      d.textContent = '⚠️ Chưa có đáp án — câu này thiếu dòng “Đáp án:” khi tải lên. Bấm “✏️ Sửa câu này” để điền đáp án.';
+    } else {
+      d.innerHTML = 'Đáp án đúng: <b>' + esc(String(q.answer).replace('.', ',')) + '</b>';
+    }
     box.appendChild(d);
   });
 }
@@ -1077,6 +1090,7 @@ window.pvApply = (part, idx) => {
     const sel = document.querySelector('input[name="edans"]:checked');
     if (!sel) return err('Chưa chọn phương án đúng.');
     q.question = question; q.options = options; q.answer = sel.value;
+    delete q.missingAnswer;
   } else if (part === 2) {
     const items = q.items.map((it, j) => {
       const t = document.getElementById('edit_' + j).value.trim();
@@ -1091,6 +1105,7 @@ window.pvApply = (part, idx) => {
     const n = parseFloat(raw);
     if (!Number.isFinite(n)) return err('Đáp án Phần III phải là một số.');
     q.question = question; q.answer = n;
+    delete q.missingAnswer;
   }
   if (explanation.trim()) q.explanation = explanation; else delete q.explanation;
   editDirty = true;

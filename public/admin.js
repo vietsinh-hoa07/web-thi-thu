@@ -686,8 +686,17 @@ $('uploadBtn').addEventListener('click', async () => {
       res = await api('/api/admin/exams', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(exam) });
     }
     msg.className = 'ok';
-    msg.innerHTML = `Đã thêm đề thành công! Link thi để gửi học sinh: <b>${location.origin}${res.link}</b> (bấm “Copy link” ở tab “Cài đặt đề”).` +
+    msg.innerHTML = `<span style="display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:#16a34a;color:#fff;font-weight:700;margin-right:6px;vertical-align:-5px">✓</span>Đã thêm đề thành công! Link thi để gửi học sinh: <b>${location.origin}${res.link}</b> (bấm “Copy link” ở tab “Cài đặt đề”).` +
       (res.aiHint ? ' Đề đang ở trạng thái tắt — bấm nút “Duyệt bằng AI” ngay bên dưới để AI soi trước, xem báo cáo rồi qua tab Cài đặt đề Bật đề khi sẵn sàng.' : '');
+    if (res.warnings && res.warnings.length) {
+      // Đề tải lên được nhưng có câu chưa có đáp án: liệt kê cảnh báo và tự
+      // mở trang sửa đề để giáo viên bổ sung ngay (câu thiếu đáp án có gắn
+      // nhãn ⚠️ ngay trên trang sửa).
+      msg.innerHTML += `<div style="margin-top:8px;padding:10px 12px;border:1px solid #f59e0b;background:#fffbeb;border-radius:8px;color:#92400e;text-align:left">⚠️ <b>Đề đã tải lên, nhưng có ${res.warnings.length} câu chưa có đáp án:</b><ul style="margin:6px 0 6px 18px;padding:0">` +
+        res.warnings.map((w) => `<li>${esc(w)}</li>`).join('') +
+        `</ul>Đang mở trang sửa đề để thầy/cô bổ sung đáp án…</div>`;
+      setTimeout(() => { location.href = res.link + '?preview=1'; }, 2500);
+    }
     showUploadAi(res);
     $('upTitle').value = '';
     $('upId').value = '';
