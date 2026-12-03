@@ -597,6 +597,7 @@ function mergeEditedContent(exam, body) {
       const answer = String(e.answer ?? '').trim().toUpperCase();
       if (!keys.includes(answer)) errs.push(`Phần I câu ${i + 1}: chưa chọn đáp án đúng hợp lệ`);
       const merged = { ...q, question, options, answer };
+      delete merged.missingAnswer; // đã có đáp án hợp lệ sau khi sửa
       applyExpl(merged, e);
       return merged;
     });
@@ -633,6 +634,7 @@ function mergeEditedContent(exam, body) {
       const n = typeof e.answer === 'number' ? e.answer : parseFloat(String(e.answer ?? '').replace(',', '.'));
       if (!Number.isFinite(n)) errs.push(`Phần III câu ${i + 1}: đáp án phải là một số`);
       const merged = { ...q, question, answer: n };
+      delete merged.missingAnswer; // đã có đáp án hợp lệ sau khi sửa
       applyExpl(merged, e);
       return merged;
     });
@@ -1234,7 +1236,9 @@ function validateExam(e) {
     else q.items.forEach((it, j) => { if (it.answer === undefined) errs.push(`part2 câu ${i + 1} ý ${j + 1}: thiếu answer (Đ/S)`); });
   });
   (e.part3 || []).forEach((q, i) => {
-    if (!q.question || Number.isNaN(parseNum(q.answer))) errs.push(`part3 câu ${i + 1}: cần question và answer là số`);
+    // Câu đang chờ giáo viên bổ sung đáp án (cờ missingAnswer từ luồng tải
+    // đề nới lỏng) thì chưa cần answer là số; giáo viên sửa ở trang sửa đề.
+    if (!q.question || (q.missingAnswer !== true && Number.isNaN(parseNum(q.answer)))) errs.push(`part3 câu ${i + 1}: cần question và answer là số`);
   });
   // Phần IV tự luận (không bắt buộc): mỗi câu chỉ cần nội dung câu hỏi —
   // đáp án do học sinh làm bài và giáo viên chấm tay, không có đáp án máy
@@ -3155,7 +3159,7 @@ function spanMarked(para, from, to) {
 }
 // Phân tích file .docx theo mẫu thành object đề (cùng dạng file JSON đề).
 // Ném Error với thông báo tiếng Việt rõ ràng, nêu đúng câu/ý bị lỗi.
-function parseDocxExam(buf, formMeta) {
+function parseDocxExam(buf, formMeta, opts) {
   const entries = docxEntries(buf);
   const imgTargets = docxImageTargets(entries);
   // Bộ chuyển công thức MathType/Equation Editor (OLE) thành chữ, theo
@@ -3179,6 +3183,12 @@ function parseDocxExam(buf, formMeta) {
   };
   const paras = docxParagraphs(entries.get('word/document.xml').toString('utf8'), oleText);
   const fail = (msg) => { throw new Error(msg); };
+  // Chế độ nới lỏng đáp án (chỉ luồng TẢI ĐỀ dùng): câu chưa có đáp án vẫn
+  // cho qua kèm cảnh báo để giáo viên vào trang sửa đề bổ sung, thay vì
+  // chặn cả file. Luồng trộn đề in giấy giữ nghiêm như cũ (bảng đáp án in
+  // ra mà sai thì không sửa được nữa).
+  const allowMissingAnswers = !!(opts && opts.allowMissingAnswers);
+  const warnings = [];
   const meta = {};
   // ID đề lấy từ form phải có NGAY từ đầu: đường dẫn hình /img-upload/<id>/…
   // được ghi vào câu hỏi trong lúc đọc, nếu để cuối mới gán thì file không
@@ -3266,9 +3276,13 @@ function parseDocxExam(buf, formMeta) {
     if (partNums[part]) partNums[part].push(cur.num);
     if (part === 1) {
       const marked = ['A', 'B', 'C', 'D'].filter((k) => cur.marks[k]);
-      if (marked.length === 0) fail(`Phần I Câu ${cur.num}: chưa thấy đáp án được tô đỏ/gạch chân`);
+      if (marked.length === 0 && !allowMissingAnswers) fail(`Phần I Câu ${cur.num}: chưa thấy đáp án được tô đỏ/gạch chân`);
       if (marked.length > 1) fail(`Phần I Câu ${cur.num}: có nhiều phương án cùng được tô đỏ/gạch chân — mỗi câu chỉ đánh dấu đúng một đáp án`);
-      const q = { question: cur.question, options: cur.options, answer: marked[0] };
+      const q = { question: cur.question, options: cur.options, answer: marked.length ? marked[0] : 'A' };
+      if (!marked.length) {
+        q.missingAnswer = true;
+        warnings.push(`Phần I Câu ${cur.num}: chưa đánh dấu đáp án đúng (chưa tô đỏ/gạch chân phương án nào) — đang tạm để đáp án A, hãy sửa lại ở trang sửa đề`);
+      }
       if (cur.explanation) q.explanation = cur.explanation;
       applyImages(q);
       part1.push(q);
@@ -3279,8 +3293,12 @@ function parseDocxExam(buf, formMeta) {
       applyImages(q);
       part2.push(q);
     } else if (part === 3) {
-      if (cur.answer === undefined) fail(`Phần III Câu ${cur.num}: thiếu dòng "Đáp án: ..."`);
-      const q = { question: cur.question, answer: cur.answer };
+      if (cur.answer === undefined && !allowMissingAnswers) fail(`Phần III Câu ${cur.num}: thiếu dòng "Đáp án: ..."`);
+      const q = { question: cur.question, answer: cur.answer === undefined ? '' : cur.answer };
+      if (cur.answer === undefined) {
+        q.missingAnswer = true;
+        warnings.push(`Phần III Câu ${cur.num}: thiếu dòng "Đáp án: ..." — hãy điền đáp án ở trang sửa đề`);
+      }
       if (cur.explanation) q.explanation = cur.explanation;
       applyImages(q);
       part3.push(q);
@@ -3511,6 +3529,7 @@ function parseDocxExam(buf, formMeta) {
   // Dữ liệu hình trích được (nếu có): handler tách trường này ra và lưu vào
   // kho hình sau khi đề được tạo thành công — nó KHÔNG nằm trong đề lưu trữ.
   if (pendingImages.length) examObj._pendingImages = pendingImages;
+  if (warnings.length) examObj._warnings = warnings;
   return examObj;
 }
 
@@ -4708,6 +4727,7 @@ const handler = async (req, res) => {
         // docxBase64, server tự phân tích thành object đề.
         let examData = body;
         let pendingImages = [];
+        let uploadWarnings = [];
         if (body && typeof body.docxBase64 === 'string') {
           // Tên đề / môn / thời gian nhập ở form tải đề (nếu có gửi kèm):
           // kiểm tra hợp lệ trước, rồi truyền vào bộ đọc file Word để áp
@@ -4716,7 +4736,9 @@ const handler = async (req, res) => {
           const fm = validateFormMeta(body.meta);
           if (fm.error) return send(res, 400, { error: fm.error });
           try {
-            examData = parseDocxExam(Buffer.from(body.docxBase64, 'base64'), fm.meta);
+            // Luồng tải đề: câu chưa có đáp án vẫn cho tải kèm cảnh báo để
+            // giáo viên bổ sung ở trang sửa đề (đề mới ở trạng thái tắt).
+            examData = parseDocxExam(Buffer.from(body.docxBase64, 'base64'), fm.meta, { allowMissingAnswers: true });
           } catch (e) {
             return send(res, 400, { error: 'Không đọc được file Word: ' + e.message });
           }
@@ -4724,6 +4746,8 @@ const handler = async (req, res) => {
           // được lưu vào kho SAU khi đề tạo thành công (bên dưới)
           pendingImages = examData._pendingImages || [];
           delete examData._pendingImages;
+          uploadWarnings = examData._warnings || [];
+          delete examData._warnings;
         }
         // Đề gửi dạng JSON trực tiếp: id cũng tự chuyển về dạng hợp lệ.
         if (examData && typeof examData.id === 'string')
@@ -4758,7 +4782,7 @@ const handler = async (req, res) => {
             throw e;
           }
         }
-        return send(res, 201, { ok: true, exam: { ...examSummary(exam, subs), ownerId: exam.ownerId, aiReview: aiReviewSummary(exam) }, link: `/thi/${exam.id}`, ...(AI_CONFIGURED ? { aiHint: true } : {}) });
+        return send(res, 201, { ok: true, exam: { ...examSummary(exam, subs), ownerId: exam.ownerId, aiReview: aiReviewSummary(exam) }, link: `/thi/${exam.id}`, ...(AI_CONFIGURED ? { aiHint: true } : {}), ...(uploadWarnings.length ? { warnings: uploadWarnings } : {}) });
       }
       // Giáo viên chỉnh cài đặt mở đáp án của một đề
       const settingsMatch = p.match(/^\/api\/admin\/exams\/([a-z0-9-]+)\/answer-settings$/i);
