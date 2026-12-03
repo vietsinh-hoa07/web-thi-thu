@@ -3180,6 +3180,12 @@ function parseDocxExam(buf, formMeta) {
   const paras = docxParagraphs(entries.get('word/document.xml').toString('utf8'), oleText);
   const fail = (msg) => { throw new Error(msg); };
   const meta = {};
+  // ID đề lấy từ form phải có NGAY từ đầu: đường dẫn hình /img-upload/<id>/…
+  // được ghi vào câu hỏi trong lúc đọc, nếu để cuối mới gán thì file không
+  // có dòng "ID đề:" sẽ sinh đường dẫn ".../undefined/..." và hình không
+  // hiển thị. Dòng "ID đề:" trong file (nếu có) vẫn ghi đè như cũ vì phần
+  // thông tin luôn nằm trước các câu hỏi.
+  if (formMeta && formMeta.id) meta.id = slugifyId(formMeta.id);
   const part1 = [];
   const part2 = [];
   const part3 = [];
