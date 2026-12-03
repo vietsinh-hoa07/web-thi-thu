@@ -564,6 +564,7 @@ function startAttempt(saved) {
   if (saved) applyDisplayAnswers(decanonicalize(disp, saved.answers));
   attemptActive = true;
   document.getElementById('intro').style.display = 'none';
+  const tips = document.getElementById('hsTips'); if (tips) tips.style.display = 'none';
   document.getElementById('examForm').style.display = 'block';
   if (attemptRestored) showRestoreNotice();
   const timer = document.getElementById('timer');
