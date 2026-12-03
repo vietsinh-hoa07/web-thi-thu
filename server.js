@@ -1306,6 +1306,584 @@ function slugifyId(raw) {
   return s.length >= 2 ? s : '';
 }
 
+// ===== Tự giảm dung lượng hình khi tải đề =====
+// Web chỉ dùng module sẵn của Node (zlib cho PNG) nên bộ giải mã/nén hình
+// viết thuần JS tại đây: giải mã PNG (mọi kiểu màu phổ biến, cả ảnh xen
+// kẽ Adam7) và JPEG baseline, thu nhỏ bằng nội suy song tuyến tính, rồi
+// mã hóa lại thành JPEG baseline chất lượng 85. Hình nào giải mã không
+// được (JPEG progressive, WebP, GIF...) thì trả null để nơi gọi báo lỗi
+// như cũ. Ảnh trong suốt được ghép lên nền trắng khi chuyển sang JPEG.
+
+const IMG_MAX_DIM = 4096;          // quá cỡ này coi như dữ liệu lỗi
+const IMG_MAX_PIXELS = 40 * 1024 * 1024;
+
+// ---------- PNG ----------
+function pngDecode(buf) {
+  if (!buf || buf.length < 8) return null;
+  const sig = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+  for (let i = 0; i < 8; i++) if (buf[i] !== sig[i]) return null;
+  let pos = 8, width = 0, height = 0, bitDepth = 0, colorType = 0, interlace = 0;
+  let palette = null, trns = null;
+  const idat = [];
+  while (pos + 8 <= buf.length) {
+    const len = buf.readUInt32BE(pos);
+    const type = buf.toString('ascii', pos + 4, pos + 8);
+    const dataStart = pos + 8;
+    if (dataStart + len > buf.length) return null;
+    if (type === 'IHDR') {
+      width = buf.readUInt32BE(dataStart);
+      height = buf.readUInt32BE(dataStart + 4);
+      bitDepth = buf[dataStart + 8];
+      colorType = buf[dataStart + 9];
+      interlace = buf[dataStart + 12];
+      if (buf[dataStart + 10] !== 0 || buf[dataStart + 11] !== 0) return null;
+    } else if (type === 'PLTE') {
+      palette = buf.subarray(dataStart, dataStart + len);
+    } else if (type === 'tRNS') {
+      trns = buf.subarray(dataStart, dataStart + len);
+    } else if (type === 'IDAT') {
+      idat.push(buf.subarray(dataStart, dataStart + len));
+    } else if (type === 'IEND') {
+      break;
+    }
+    pos = dataStart + len + 4;
+  }
+  if (!width || !height || width > IMG_MAX_DIM || height > IMG_MAX_DIM) return null;
+  if (width * height > IMG_MAX_PIXELS) return null;
+  const channels = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 }[colorType];
+  if (!channels) return null;
+  if (![1, 2, 4, 8, 16].includes(bitDepth)) return null;
+  if (colorType === 3 && bitDepth === 16) return null;
+  if ((colorType === 2 || colorType === 4 || colorType === 6) && ![8, 16].includes(bitDepth)) return null;
+  let raw;
+  try { raw = zlib.inflateSync(Buffer.concat(idat)); } catch (e) { return null; }
+  const out = Buffer.alloc(width * height * 4);
+  // Đọc một mẫu (sample) tại hàng y, cột x của một pass: trả về mảng kênh
+  // theo thang 0–255 (chưa áp palette).
+  const bitsPerPixel = channels * bitDepth;
+  function passParams(p) {
+    // [xStart, yStart, xStep, yStep] theo Adam7; pass 0 = không xen kẽ
+    const T = [[0, 0, 1, 1], [0, 0, 8, 8], [4, 0, 8, 8], [0, 4, 4, 8], [2, 0, 4, 4], [0, 2, 2, 4], [1, 0, 2, 2], [0, 1, 1, 2]];
+    return T[p];
+  }
+  function decodePass(passIdx, offset) {
+    const [xs, ys, xStep, yStep] = passParams(passIdx);
+    const pw = Math.ceil((width - xs) / xStep);
+    const ph = Math.ceil((height - ys) / yStep);
+    if (pw <= 0 || ph <= 0) return offset;
+    const rowBits = pw * bitsPerPixel;
+    const rowBytes = Math.ceil(rowBits / 8);
+    const bpp = Math.max(1, Math.ceil(bitsPerPixel / 8)); // byte cho bộ lọc
+    let prev = Buffer.alloc(rowBytes);
+    for (let row = 0; row < ph; row++) {
+      if (offset + 1 + rowBytes > raw.length) return -1;
+      const filter = raw[offset];
+      const line = Buffer.from(raw.subarray(offset + 1, offset + 1 + rowBytes));
+      offset += 1 + rowBytes;
+      for (let i = 0; i < rowBytes; i++) {
+        const a = i >= bpp ? line[i - bpp] : 0;
+        const b = prev[i];
+        const c = i >= bpp ? prev[i - bpp] : 0;
+        let v = line[i];
+        if (filter === 1) v = (v + a) & 0xff;
+        else if (filter === 2) v = (v + b) & 0xff;
+        else if (filter === 3) v = (v + ((a + b) >> 1)) & 0xff;
+        else if (filter === 4) {
+          const p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c);
+          v = (v + (pa <= pb && pa <= pc ? a : pb <= pc ? b : c)) & 0xff;
+        } else if (filter !== 0) return -1;
+        line[i] = v;
+      }
+      // Gỡ mẫu khỏi hàng đã bỏ lọc
+      const y = ys + row * yStep;
+      for (let col = 0; col < pw; col++) {
+        const x = xs + col * xStep;
+        const samples = [];
+        if (bitDepth === 8) {
+          for (let ch = 0; ch < channels; ch++) samples.push(line[col * channels + ch]);
+        } else if (bitDepth === 16) {
+          for (let ch = 0; ch < channels; ch++) samples.push(line[col * channels * 2 + ch * 2]);
+        } else {
+          // bitDepth 1/2/4: một kênh (xám hoặc palette)
+          const bitPos = col * bitDepth;
+          const byte = line[bitPos >> 3];
+          const shift = 8 - bitDepth - (bitPos & 7);
+          const v = (byte >> shift) & ((1 << bitDepth) - 1);
+          samples.push(bitDepth === 8 ? v : Math.round(v * 255 / ((1 << bitDepth) - 1)));
+        }
+        const o = (y * width + x) * 4;
+        if (colorType === 6) { out[o] = samples[0]; out[o + 1] = samples[1]; out[o + 2] = samples[2]; out[o + 3] = samples[3]; }
+        else if (colorType === 2) { out[o] = samples[0]; out[o + 1] = samples[1]; out[o + 2] = samples[2]; out[o + 3] = 255; }
+        else if (colorType === 4) { out[o] = out[o + 1] = out[o + 2] = samples[0]; out[o + 3] = samples[1]; }
+        else if (colorType === 0) {
+          let a = 255;
+          if (trns && trns.length >= 2 && bitDepth === 8 && samples[0] === trns.readUInt16BE(0)) a = 0;
+          else if (trns && trns.length >= 2 && bitDepth === 16 && samples[0] === (trns.readUInt16BE(0) >> 8)) a = 0;
+          out[o] = out[o + 1] = out[o + 2] = samples[0]; out[o + 3] = a;
+        } else if (colorType === 3) {
+          const idx = samples[0];
+          if (!palette || idx * 3 + 2 >= palette.length) return -1;
+          out[o] = palette[idx * 3]; out[o + 1] = palette[idx * 3 + 1]; out[o + 2] = palette[idx * 3 + 2];
+          out[o + 3] = trns && idx < trns.length ? trns[idx] : 255;
+        }
+      }
+      prev = line;
+    }
+    return offset;
+  }
+  if (interlace === 0) {
+    if (decodePass(0, 0) < 0) return null;
+  } else if (interlace === 1) {
+    let off = 0;
+    for (let p = 1; p <= 7; p++) { off = decodePass(p, off); if (off < 0) return null; }
+  } else return null;
+  return { width, height, data: out };
+}
+
+// ---------- JPEG: bảng chuẩn (Phụ lục K của đặc tả JPEG) ----------
+const JPG_ZIGZAG = [0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 33, 40, 48, 41, 34, 27, 20, 13, 6, 7, 14, 21, 28, 35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51, 58, 59, 52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63];
+const JPG_Q_LUM = [16, 11, 10, 16, 24, 40, 51, 61, 12, 12, 14, 19, 26, 58, 60, 55, 14, 13, 16, 24, 40, 57, 69, 56, 14, 17, 22, 29, 51, 87, 80, 62, 18, 22, 37, 56, 68, 109, 103, 77, 24, 35, 55, 64, 81, 104, 113, 92, 49, 64, 78, 87, 103, 121, 120, 101, 72, 92, 95, 98, 112, 100, 103, 99];
+const JPG_Q_CHR = [17, 18, 24, 47, 99, 99, 99, 99, 18, 21, 26, 66, 99, 99, 99, 99, 24, 26, 56, 99, 99, 99, 99, 99, 47, 66, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99];
+const JPG_H_DC_L_BITS = [0, 1, 5, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0];
+const JPG_H_DC_L_VALS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+const JPG_H_DC_C_BITS = [0, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0];
+const JPG_H_DC_C_VALS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+const JPG_H_AC_L_BITS = [0, 2, 1, 3, 3, 2, 4, 3, 5, 5, 4, 4, 0, 0, 1, 0x7d];
+const JPG_H_AC_L_VALS = [0x01, 0x02, 0x03, 0x00, 0x04, 0x11, 0x05, 0x12, 0x21, 0x31, 0x41, 0x06, 0x13, 0x51, 0x61, 0x07, 0x22, 0x71, 0x14, 0x32, 0x81, 0x91, 0xa1, 0x08, 0x23, 0x42, 0xb1, 0xc1, 0x15, 0x52, 0xd1, 0xf0, 0x24, 0x33, 0x62, 0x72, 0x82, 0x09, 0x0a, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x25, 0x26, 0x27, 0x28, 0x29, 0x2a, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3a, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49, 0x4a, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5a, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68, 0x69, 0x6a, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7a, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88, 0x89, 0x8a, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x98, 0x99, 0x9a, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xa7, 0xa8, 0xa9, 0xaa, 0xb2, 0xb3, 0xb4, 0xb5, 0xb6, 0xb7, 0xb8, 0xb9, 0xba, 0xc2, 0xc3, 0xc4, 0xc5, 0xc6, 0xc7, 0xc8, 0xc9, 0xca, 0xd2, 0xd3, 0xd4, 0xd5, 0xd6, 0xd7, 0xd8, 0xd9, 0xda, 0xe1, 0xe2, 0xe3, 0xe4, 0xe5, 0xe6, 0xe7, 0xe8, 0xe9, 0xea, 0xf1, 0xf2, 0xf3, 0xf4, 0xf5, 0xf6, 0xf7, 0xf8, 0xf9, 0xfa];
+const JPG_H_AC_C_BITS = [0, 2, 1, 2, 4, 4, 3, 4, 7, 5, 4, 4, 0, 1, 2, 0x77];
+const JPG_H_AC_C_VALS = [0x00, 0x01, 0x02, 0x03, 0x11, 0x04, 0x05, 0x21, 0x31, 0x06, 0x12, 0x41, 0x51, 0x07, 0x61, 0x71, 0x13, 0x22, 0x32, 0x81, 0x08, 0x14, 0x42, 0x91, 0xa1, 0xb1, 0xc1, 0x09, 0x23, 0x33, 0x52, 0xf0, 0x15, 0x62, 0x72, 0xd1, 0x0a, 0x16, 0x24, 0x34, 0xe1, 0x25, 0xf1, 0x17, 0x18, 0x19, 0x1a, 0x26, 0x27, 0x28, 0x29, 0x2a, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3a, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49, 0x4a, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5a, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68, 0x69, 0x6a, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7a, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88, 0x89, 0x8a, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x98, 0x99, 0x9a, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xa7, 0xa8, 0xa9, 0xaa, 0xb2, 0xb3, 0xb4, 0xb5, 0xb6, 0xb7, 0xb8, 0xb9, 0xba, 0xc2, 0xc3, 0xc4, 0xc5, 0xc6, 0xc7, 0xc8, 0xc9, 0xca, 0xd2, 0xd3, 0xd4, 0xd5, 0xd6, 0xd7, 0xd8, 0xd9, 0xda, 0xe2, 0xe3, 0xe4, 0xe5, 0xe6, 0xe7, 0xe8, 0xe9, 0xea, 0xf2, 0xf3, 0xf4, 0xf5, 0xf6, 0xf7, 0xf8, 0xf9, 0xfa];
+
+function jpgBuildCodes(bits, vals) {
+  // Trả về Map: symbol -> {code, len}
+  const map = new Map();
+  let code = 0, k = 0;
+  for (let len = 1; len <= 16; len++) {
+    for (let i = 0; i < bits[len - 1]; i++) { map.set(vals[k++], { code, len }); code++; }
+    code <<= 1;
+  }
+  return map;
+}
+function jpgScaledQuant(base, quality) {
+  let q = Math.max(1, Math.min(100, quality | 0));
+  const scale = q < 50 ? 5000 / q : 200 - q * 2;
+  return base.map((v) => Math.max(1, Math.min(255, Math.floor((v * scale + 50) / 100))));
+}
+// FDCT 8x8 (số thực, theo đúng định nghĩa) trên mảng 64 phần tử hàng-chính,
+// ghi kết quả đã lượng tử hóa vào out (thứ tự zigzag).
+const JPG_COS = [];
+for (let i = 0; i < 8; i++) { JPG_COS.push([]); for (let x = 0; x < 8; x++) JPG_COS[i].push(Math.cos((2 * x + 1) * i * Math.PI / 16)); }
+const JPG_ZZ_INV = new Array(64);
+JPG_ZIGZAG.forEach((raster, zz) => { JPG_ZZ_INV[raster] = zz; });
+function jpgFdctQuant(block, quant, out) {
+  const tmp = new Float64Array(64);
+  for (let y = 0; y < 8; y++) {
+    for (let u = 0; u < 8; u++) {
+      let s = 0;
+      for (let x = 0; x < 8; x++) s += block[y * 8 + x] * JPG_COS[u][x];
+      tmp[y * 8 + u] = s;
+    }
+  }
+  for (let v = 0; v < 8; v++) {
+    for (let u = 0; u < 8; u++) {
+      let s = 0;
+      for (let y = 0; y < 8; y++) s += tmp[y * 8 + u] * JPG_COS[v][y];
+      const cu = u === 0 ? Math.SQRT1_2 : 1, cv = v === 0 ? Math.SQRT1_2 : 1;
+      const coef = 0.25 * cu * cv * s;
+      const rasterIdx = v * 8 + u;
+      out[JPG_ZZ_INV[rasterIdx]] = Math.round(coef / quant[rasterIdx]);
+    }
+  }
+}
+function jpegEncode(img, quality) {
+  const { width, height, data } = img;
+  if (!width || !height || width > IMG_MAX_DIM || height > IMG_MAX_DIM) return null;
+  const qLum = jpgScaledQuant(JPG_Q_LUM, quality);
+  const qChr = jpgScaledQuant(JPG_Q_CHR, quality);
+  const dcL = jpgBuildCodes(JPG_H_DC_L_BITS, JPG_H_DC_L_VALS);
+  const dcC = jpgBuildCodes(JPG_H_DC_C_BITS, JPG_H_DC_C_VALS);
+  const acL = jpgBuildCodes(JPG_H_AC_L_BITS, JPG_H_AC_L_VALS);
+  const acC = jpgBuildCodes(JPG_H_AC_C_BITS, JPG_H_AC_C_VALS);
+  const bytes = [];
+  const push16 = (v) => { bytes.push((v >> 8) & 255, v & 255); };
+  const marker = (m) => { bytes.push(0xff, m); };
+  marker(0xd8); // SOI
+  marker(0xe0); push16(16); // APP0 JFIF
+  bytes.push(0x4a, 0x46, 0x49, 0x46, 0x00, 1, 1, 0, 0, 1, 0, 1, 0, 0);
+  const writeDqt = (id, q) => { marker(0xdb); push16(3 + 64); bytes.push(id); for (let i = 0; i < 64; i++) bytes.push(q[JPG_ZIGZAG[i]]); };
+  writeDqt(0, qLum); writeDqt(1, qChr);
+  marker(0xc0); push16(8 + 3 * 3); bytes.push(8); push16(height); push16(width); bytes.push(3);
+  bytes.push(1, 0x11, 0, 2, 0x11, 1, 3, 0x11, 1); // SOF0: 3 thành phần, lấy mẫu 4:4:4
+  const writeDht = (cls, id, bits, vals) => {
+    marker(0xc4); push16(3 + 16 + vals.length); bytes.push((cls << 4) | id);
+    for (const b of bits) bytes.push(b);
+    for (const v of vals) bytes.push(v);
+  };
+  writeDht(0, 0, JPG_H_DC_L_BITS, JPG_H_DC_L_VALS);
+  writeDht(1, 0, JPG_H_AC_L_BITS, JPG_H_AC_L_VALS);
+  writeDht(0, 1, JPG_H_DC_C_BITS, JPG_H_DC_C_VALS);
+  writeDht(1, 1, JPG_H_AC_C_BITS, JPG_H_AC_C_VALS);
+  marker(0xda); push16(6 + 2 * 3); bytes.push(3);
+  bytes.push(1, 0x00, 2, 0x11, 3, 0x11); bytes.push(0, 63, 0); // SOS
+  // --- dữ liệu quét ---
+  let bitBuf = 0, bitCnt = 0;
+  const scan = [];
+  function putBits(code, len) {
+    code &= (1 << len) - 1;
+    bitBuf = (bitBuf << len) | code; bitCnt += len;
+    while (bitCnt >= 8) {
+      const b = (bitBuf >> (bitCnt - 8)) & 255;
+      scan.push(b); if (b === 0xff) scan.push(0);
+      bitCnt -= 8; bitBuf &= (1 << bitCnt) - 1;
+    }
+  }
+  function putVal(v, len) { if (len) putBits(v, len); }
+  function encodeBlock(coefs, prevDc, dcTab, acTab) {
+    const diff = coefs[0] - prevDc;
+    let size = 0; { let t = Math.abs(diff); while (t) { size++; t >>= 1; } }
+    const dcE = dcTab.get(size); putBits(dcE.code, dcE.len);
+    if (size) putVal(diff >= 0 ? diff : diff - 1, size);
+    let run = 0;
+    for (let i = 1; i < 64; i++) {
+      if (coefs[i] === 0) { run++; continue; }
+      while (run > 15) { const e = acTab.get(0xf0); putBits(e.code, e.len); run -= 16; }
+      let sz = 0; { let t = Math.abs(coefs[i]); while (t) { sz++; t >>= 1; } }
+      const e = acTab.get((run << 4) | sz); putBits(e.code, e.len);
+      putVal(coefs[i] >= 0 ? coefs[i] : coefs[i] - 1, sz);
+      run = 0;
+    }
+    if (run) { const e = acTab.get(0); putBits(e.code, e.len); }
+    return coefs[0];
+  }
+  let prevY = 0, prevCb = 0, prevCr = 0;
+  const blk = new Float64Array(64);
+  const coef = new Int32Array(64);
+  for (let by = 0; by < height; by += 8) {
+    for (let bx = 0; bx < width; bx += 8) {
+      for (let comp = 0; comp < 3; comp++) {
+        for (let y = 0; y < 8; y++) {
+          for (let x = 0; x < 8; x++) {
+            const px = Math.min(bx + x, width - 1), py = Math.min(by + y, height - 1);
+            const o = (py * width + px) * 4;
+            const a = data[o + 3] / 255;
+            const r = data[o] * a + 255 * (1 - a);
+            const g = data[o + 1] * a + 255 * (1 - a);
+            const b = data[o + 2] * a + 255 * (1 - a);
+            let v;
+            if (comp === 0) v = 0.299 * r + 0.587 * g + 0.114 * b;
+            else if (comp === 1) v = -0.16873589 * r - 0.33126411 * g + 0.5 * b + 128;
+            else v = 0.5 * r - 0.41868759 * g - 0.08131241 * b + 128;
+            blk[y * 8 + x] = v - 128;
+          }
+        }
+        jpgFdctQuant(blk, comp === 0 ? qLum : qChr, coef);
+        if (comp === 0) prevY = encodeBlock(coef, prevY, dcL, acL);
+        else if (comp === 1) prevCb = encodeBlock(coef, prevCb, dcC, acC);
+        else prevCr = encodeBlock(coef, prevCr, dcC, acC);
+      }
+    }
+  }
+  if (bitCnt) putBits((1 << (8 - bitCnt)) - 1, 8 - bitCnt); // đệm bit 1
+  const out = Buffer.concat([Buffer.from(bytes), Buffer.from(scan), Buffer.from([0xff, 0xd9])]);
+  return out;
+}
+
+// ---------- JPEG giải mã (baseline, Huffman, có restart marker) ----------
+function jpgHuffTable(bits, vals) {
+  // Bảng tra: khóa (len<<16)|code -> symbol; và maxCode theo len
+  const map = new Map(); const maxCode = new Array(17).fill(-1); const valPtr = new Array(17).fill(0);
+  let code = 0, k = 0;
+  for (let len = 1; len <= 16; len++) {
+    if (bits[len - 1]) { valPtr[len] = k; }
+    for (let i = 0; i < bits[len - 1]; i++) { map.set((len << 20) | code, vals[k++]); code++; }
+    if (bits[len - 1]) maxCode[len] = code - 1;
+    code <<= 1;
+  }
+  return { map, maxCode, valPtr, bits, vals };
+}
+function jpegDecode(buf) {
+  if (!buf || buf.length < 4 || buf[0] !== 0xff || buf[1] !== 0xd8) return null;
+  let pos = 2;
+  const quantTables = {};
+  const dcTables = {}, acTables = {};
+  let frame = null;
+  let restartInterval = 0;
+  let scanData = null;
+  const read16 = (p) => (buf[p] << 8) | buf[p + 1];
+  while (pos + 1 < buf.length) {
+    if (buf[pos] !== 0xff) return null;
+    let m = buf[pos + 1];
+    while (m === 0xff) { pos++; m = buf[pos + 1]; } // byte đệm
+    if (m === 0xd8) { pos += 2; continue; }
+    if (m === 0xd9) break;
+    if (m >= 0xd0 && m <= 0xd7) { pos += 2; continue; }
+    if (m === 0x01) { pos += 2; continue; }
+    const segLen = read16(pos + 2);
+    if (segLen < 2 || pos + 2 + segLen > buf.length) return null;
+    const seg = pos + 4;
+    if (m === 0xdb) { // DQT
+      let p = seg; const end = seg + segLen - 2;
+      while (p < end) {
+        const pq = buf[p] >> 4, tq = buf[p] & 15; p++;
+        const table = new Float64Array(64);
+        if (pq === 0) { for (let i = 0; i < 64; i++) table[JPG_ZIGZAG[i]] = buf[p++]; }
+        else { for (let i = 0; i < 64; i++) { table[JPG_ZIGZAG[i]] = (buf[p] << 8) | buf[p + 1]; p += 2; } }
+        quantTables[tq] = table;
+      }
+    } else if (m === 0xc4) { // DHT
+      let p = seg; const end = seg + segLen - 2;
+      while (p < end) {
+        const cls = buf[p] >> 4, id = buf[p] & 15; p++;
+        const bits = Array.from(buf.subarray(p, p + 16)); p += 16;
+        const total = bits.reduce((a, b) => a + b, 0);
+        const vals = Array.from(buf.subarray(p, p + total)); p += total;
+        const tab = jpgHuffTable(bits, vals);
+        if (cls === 0) dcTables[id] = tab; else acTables[id] = tab;
+      }
+    } else if (m === 0xc0 || m === 0xc1) { // SOF0 / SOF1
+      const prec = buf[seg];
+      if (prec !== 8) return null;
+      const height = read16(seg + 1), width = read16(seg + 3);
+      if (!width || !height || width > IMG_MAX_DIM || height > IMG_MAX_DIM || width * height > IMG_MAX_PIXELS) return null;
+      const n = buf[seg + 5];
+      const comps = [];
+      for (let i = 0; i < n; i++) {
+        const o = seg + 6 + i * 3;
+        comps.push({ id: buf[o], h: buf[o + 1] >> 4, v: buf[o + 1] & 15, tq: buf[o + 2] });
+      }
+      frame = { width, height, comps };
+    } else if (m === 0xc2 || m === 0xc3 || m === 0xc5 || m === 0xc6 || m === 0xc7 || m === 0xc9 || m === 0xca || m === 0xcb || m === 0xcd || m === 0xce || m === 0xcf) {
+      return null; // progressive / lossless / 12-bit... — chưa hỗ trợ
+    } else if (m === 0xdd) { // DRI
+      restartInterval = read16(seg);
+    } else if (m === 0xda) { // SOS
+      const ns = buf[seg];
+      const scanComps = [];
+      for (let i = 0; i < ns; i++) {
+        const o = seg + 1 + i * 2;
+        scanComps.push({ id: buf[o], td: buf[o + 1] >> 4, ta: buf[o + 1] & 15 });
+      }
+      scanData = { comps: scanComps, start: pos + 2 + segLen };
+      break;
+    }
+    pos += 2 + segLen;
+  }
+  if (!frame || !scanData) return null;
+  if (frame.comps.length !== 1 && frame.comps.length !== 3 && frame.comps.length !== 4) return null;
+  const comps = frame.comps.map((c) => {
+    const sc = scanData.comps.find((s) => s.id === c.id);
+    if (!sc) return null;
+    return { ...c, dc: dcTables[sc.td], ac: acTables[sc.ta], q: quantTables[c.tq], predDc: 0 };
+  });
+  if (comps.some((c) => !c || !c.dc || !c.ac || !c.q)) return null;
+  const maxH = Math.max(...comps.map((c) => c.h));
+  const maxV = Math.max(...comps.map((c) => c.v));
+  const mcux = Math.ceil(frame.width / (8 * maxH));
+  const mcuy = Math.ceil(frame.height / (8 * maxV));
+  // Bộ đọc bit trên dữ liệu quét (xử lý 0xff00 và marker restart)
+  let bp = scanData.start, bitBuf = 0, bitCnt = 0;
+  function fill() {
+    while (bitCnt <= 24 && bp < buf.length) {
+      let b = buf[bp];
+      if (b === 0xff) {
+        const nb = buf[bp + 1];
+        if (nb === 0x00) { bp += 2; }
+        else break; // marker — dừng nạp
+      } else bp++;
+      bitBuf = (bitBuf << 8) | b; bitCnt += 8;
+    }
+  }
+  function getBits(n) {
+    if (!n) return 0;
+    fill();
+    if (bitCnt < n) return -1;
+    const v = (bitBuf >> (bitCnt - n)) & ((1 << n) - 1);
+    bitCnt -= n; bitBuf &= (1 << bitCnt) - 1;
+    return v;
+  }
+  function huffDecode(tab) {
+    let code = 0;
+    for (let len = 1; len <= 16; len++) {
+      const bit = getBits(1);
+      if (bit < 0) return -1;
+      code = (code << 1) | bit;
+      const sym = tab.map.get((len << 20) | code);
+      if (sym !== undefined) return sym;
+    }
+    return -1;
+  }
+  function receiveExtend(n) {
+    if (!n) return 0;
+    const v = getBits(n);
+    if (v < 0) return null;
+    return v < (1 << (n - 1)) ? v - ((1 << n) - 1) : v;
+  }
+  const coef = new Float64Array(64);
+  function decodeBlock(comp, out) {
+    const dcSym = huffDecode(comp.dc);
+    if (dcSym < 0) return false;
+    const diff = receiveExtend(dcSym);
+    if (diff === null) return false;
+    comp.predDc += diff;
+    out[JPG_ZIGZAG[0]] = comp.predDc * comp.q[0];
+    for (let i = 1; i < 64; i++) out[JPG_ZIGZAG[i]] = 0;
+    let k = 1;
+    while (k < 64) {
+      const sym = huffDecode(comp.ac);
+      if (sym < 0) return false;
+      const run = sym >> 4, size = sym & 15;
+      if (size === 0) {
+        if (run !== 15) break; // EOB
+        k += 16; continue;
+      }
+      k += run;
+      if (k >= 64) return false;
+      const v = receiveExtend(size);
+      if (v === null) return false;
+      const raster = JPG_ZIGZAG[k];
+      out[raster] = v * comp.q[raster];
+      k++;
+    }
+    return true;
+  }
+  function idctBlock(inp, outArr, stride, ox, oy, cw, chh) {
+    // IDCT số thực, ghi vào mặt phẳng outArr (stride = chiều rộng mặt phẳng)
+    const tmp = new Float64Array(64);
+    for (let y = 0; y < 8; y++) {
+      for (let x = 0; x < 8; x++) {
+        let s = 0;
+        for (let u = 0; u < 8; u++) s += (u === 0 ? Math.SQRT1_2 : 1) * inp[y * 8 + u] * JPG_COS[u][x];
+        tmp[y * 8 + x] = s * 0.5;
+      }
+    }
+    for (let y = 0; y < 8; y++) {
+      for (let x = 0; x < 8; x++) {
+        let s = 0;
+        for (let v = 0; v < 8; v++) s += (v === 0 ? Math.SQRT1_2 : 1) * tmp[v * 8 + x] * JPG_COS[v][y];
+        const val = s * 0.5 + 128;
+        const px = ox + x, py = oy + y;
+        if (px < cw && py < chh) outArr[py * stride + px] = val;
+      }
+    }
+  }
+  // Mặt phẳng từng thành phần (kích thước theo lấy mẫu của chính nó)
+  for (const c of comps) {
+    c.planeW = Math.ceil(frame.width * c.h / maxH);
+    c.planeH = Math.ceil(frame.height * c.v / maxV);
+    c.plane = new Float64Array(Math.ceil(c.planeW / 8) * 8 * Math.ceil(c.planeH / 8) * 8);
+    c.stride = Math.ceil(c.planeW / 8) * 8;
+  }
+  let restartsLeft = restartInterval;
+  const block = new Float64Array(64);
+  for (let my = 0; my < mcuy; my++) {
+    for (let mx = 0; mx < mcux; mx++) {
+      if (restartInterval && restartsLeft === 0) {
+        // Bỏ qua marker restart tại vị trí hiện tại
+        while (bp + 1 < buf.length && !(buf[bp] === 0xff && buf[bp + 1] >= 0xd0 && buf[bp + 1] <= 0xd7)) bp++;
+        if (bp + 1 >= buf.length) return null;
+        bp += 2; bitBuf = 0; bitCnt = 0;
+        for (const c of comps) c.predDc = 0;
+        restartsLeft = restartInterval;
+      }
+      for (const c of comps) {
+        for (let byy = 0; byy < c.v; byy++) {
+          for (let bxx = 0; bxx < c.h; bxx++) {
+            if (!decodeBlock(c, block)) return null;
+            idctBlock(block, c.plane, c.stride, (mx * c.h + bxx) * 8, (my * c.v + byy) * 8, c.planeW, c.planeH);
+          }
+        }
+      }
+      if (restartInterval) restartsLeft--;
+    }
+  }
+  // Ghép thành RGBA (lấy mẫu lên bằng nội suy song tuyến tính đơn giản:
+  // ánh xạ tọa độ tỉ lệ về mặt phẳng của thành phần)
+  const out = Buffer.alloc(frame.width * frame.height * 4);
+  function sampleAt(c, x, y) {
+    const sx = (x + 0.5) * c.planeW / frame.width - 0.5;
+    const sy = (y + 0.5) * c.planeH / frame.height - 0.5;
+    const x0 = Math.floor(sx), y0 = Math.floor(sy);
+    const fx = sx - x0, fy = sy - y0;
+    function px(xx, yy) {
+      xx = Math.max(0, Math.min(c.planeW - 1, xx)); yy = Math.max(0, Math.min(c.planeH - 1, yy));
+      return c.plane[yy * c.stride + xx];
+    }
+    return px(x0, y0) * (1 - fx) * (1 - fy) + px(x0 + 1, y0) * fx * (1 - fy) + px(x0, y0 + 1) * (1 - fx) * fy + px(x0 + 1, y0 + 1) * fx * fy;
+  }
+  const clamp = (v) => Math.max(0, Math.min(255, Math.round(v)));
+  for (let y = 0; y < frame.height; y++) {
+    for (let x = 0; x < frame.width; x++) {
+      const o = (y * frame.width + x) * 4;
+      if (comps.length === 1) {
+        const g = clamp(sampleAt(comps[0], x, y));
+        out[o] = out[o + 1] = out[o + 2] = g; out[o + 3] = 255;
+      } else if (comps.length === 3) {
+        const yy = sampleAt(comps[0], x, y);
+        const cb = sampleAt(comps[1], x, y) - 128;
+        const cr = sampleAt(comps[2], x, y) - 128;
+        out[o] = clamp(yy + 1.402 * cr);
+        out[o + 1] = clamp(yy - 0.344136286 * cb - 0.714136286 * cr);
+        out[o + 2] = clamp(yy + 1.772 * cb);
+        out[o + 3] = 255;
+      } else {
+        // CMYK Adobe: đảo ngược
+        const c0 = 255 - sampleAt(comps[0], x, y), c1 = 255 - sampleAt(comps[1], x, y);
+        const c2 = 255 - sampleAt(comps[2], x, y), k = 255 - sampleAt(comps[3], x, y);
+        out[o] = clamp(255 - Math.min(255, c0 + k));
+        out[o + 1] = clamp(255 - Math.min(255, c1 + k));
+        out[o + 2] = clamp(255 - Math.min(255, c2 + k));
+        out[o + 3] = 255;
+      }
+    }
+  }
+  return { width: frame.width, height: frame.height, data: out };
+}
+
+// ---------- Thu nhỏ + hàm gộp ----------
+function imgResize(img, newW, newH) {
+  const { width, height, data } = img;
+  const out = Buffer.alloc(newW * newH * 4);
+  const xRatio = width / newW, yRatio = height / newH;
+  for (let y = 0; y < newH; y++) {
+    const sy = (y + 0.5) * yRatio - 0.5;
+    const y0 = Math.floor(sy), fy = sy - y0;
+    for (let x = 0; x < newW; x++) {
+      const sx = (x + 0.5) * xRatio - 0.5;
+      const x0 = Math.floor(sx), fx = sx - x0;
+      const o = (y * newW + x) * 4;
+      for (let ch = 0; ch < 4; ch++) {
+        function px(xx, yy) {
+          xx = Math.max(0, Math.min(width - 1, xx)); yy = Math.max(0, Math.min(height - 1, yy));
+          return data[(yy * width + xx) * 4 + ch];
+        }
+        out[o + ch] = Math.round(px(x0, y0) * (1 - fx) * (1 - fy) + px(x0 + 1, y0) * fx * (1 - fy) + px(x0, y0 + 1) * (1 - fx) * fy + px(x0 + 1, y0 + 1) * fx * fy);
+      }
+    }
+  }
+  return { width: newW, height: newH, data: out };
+}
+// Tự giảm dung lượng một hình về tối đa maxBytes: giải mã (PNG/JPEG),
+// mã lại JPEG q85; nếu vẫn lớn thì thu nhỏ dần (x0,8 mỗi vòng, tối thiểu
+// 480px chiều rộng). Trả {data, ext:'jpg'} hoặc null nếu không xử lý được.
+function shrinkImage(data, ext, maxBytes) {
+  const e = (ext || '').toLowerCase();
+  let img = null;
+  if (e === 'png') img = pngDecode(data);
+  else if (e === 'jpg' || e === 'jpeg') img = jpegDecode(data);
+  if (!img) return null;
+  let cur = img;
+  for (let round = 0; round < 8; round++) {
+    const enc = jpegEncode(cur, 85);
+    if (!enc) return null;
+    if (enc.length <= maxBytes) return { data: enc, ext: 'jpg' };
+    if (cur.width <= 480) break;
+    const nw = Math.max(480, Math.floor(cur.width * 0.8));
+    const nh = Math.max(1, Math.floor(cur.height * nw / cur.width));
+    cur = imgResize(cur, nw, nh);
+  }
+  const enc = jpegEncode(cur, 85);
+  return enc && enc.length <= maxBytes ? { data: enc, ext: 'jpg' } : null;
+}
+
 // ---------- Đọc file Word (.docx) theo file mẫu ----------
 // Giáo viên soạn đề trong file Word mẫu (mau-de-thi.docx): đáp án đúng được
 // TÔ ĐỎ hoặc GẠCH CHÂN. Riêng Phần II: ý ĐÚNG thì tô đỏ/gạch chân ngay trên
@@ -2652,9 +3230,16 @@ function parseDocxExam(buf, formMeta) {
       if (!data) continue; // quan hệ không trỏ tới file hình trong gói — bỏ qua
       const ext = (entryName.split('.').pop() || '').toLowerCase();
       if (!IMG_TYPES[ext]) fail(`${partName} Câu ${cur.num}: định dạng file hình ".${ext}" không được hỗ trợ — chỉ nhận png, jpg, jpeg, gif, webp`);
-      if (data.length > MAX_IMAGE_BYTES) fail(`${partName} Câu ${cur.num}: file hình quá lớn (${(data.length / 1048576).toFixed(1)} MB — tối đa 2 MB cho mỗi hình)`);
-      totalImageBytes += data.length;
-      (cur._imgs = cur._imgs || []).push({ data, ext });
+      let imgData = data, imgExt = ext;
+      if (data.length > MAX_IMAGE_BYTES) {
+        // Hình quá lớn: web tự giảm dung lượng (giải mã PNG/JPEG rồi nén
+        // lại thành JPEG, thu nhỏ dần nếu cần) thay vì bắt giáo viên tự nén.
+        const shrunk = shrinkImage(data, ext, MAX_IMAGE_BYTES);
+        if (!shrunk) fail(`${partName} Câu ${cur.num}: file hình quá lớn (${(data.length / 1048576).toFixed(1)} MB — tối đa 2 MB cho mỗi hình) và web chưa tự giảm được định dạng này. Thầy/cô giảm dung lượng hình trước khi chèn vào file Word rồi tải lại.`);
+        imgData = shrunk.data; imgExt = shrunk.ext;
+      }
+      totalImageBytes += imgData.length;
+      (cur._imgs = cur._imgs || []).push({ data: imgData, ext: imgExt });
     }
   }
   // Khi chốt một câu: sinh đường dẫn /img-upload/<id đề>/p<phần>-cau<n>-<k>
@@ -4650,6 +5235,10 @@ module.exports.parseDocxExam = parseDocxExam;
 module.exports.validateExam = validateExam;
 module.exports.cfbReadStream = cfbReadStream;
 module.exports.mtefToText = mtefToText;
+module.exports.shrinkImage = shrinkImage;
+module.exports.pngDecode = pngDecode;
+module.exports.jpegDecode = jpegDecode;
+module.exports.jpegEncode = jpegEncode;
 
 // Chỉ tự lắng nghe khi chạy trực tiếp bằng `node server.js` / `npm start`
 // (Render, VPS, máy nhà). Khi được require() bởi serverless thì không listen.
