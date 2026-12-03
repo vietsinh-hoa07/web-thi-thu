@@ -349,6 +349,22 @@ const REDIS_MATRICES_KEY = 'web-thi-thu:matrices';
 const MATRICES_FILE = path.join(DATA_DIR, 'matrices.json');
 const loadMatrices = () => (USE_REDIS ? redisGetJSON(REDIS_MATRICES_KEY, []) : Promise.resolve(readJSON(MATRICES_FILE, [])));
 const saveMatrices = (x) => (USE_REDIS ? redisSetJSON(REDIS_MATRICES_KEY, x) : Promise.resolve(writeJSON(MATRICES_FILE, x)));
+// Bộ đếm sử dụng cho thống kê của quản trị: { [userId]: { shuffles } }.
+// Trộn đề không lưu lại gì nên số lượt trộn phải đếm riêng tại thời điểm
+// trộn; lỗi đếm không bao giờ được làm hỏng thao tác chính.
+const REDIS_USAGE_KEY = 'web-thi-thu:usage-counters';
+const USAGE_FILE = path.join(DATA_DIR, 'usage-counters.json');
+const loadUsageCounters = () => (USE_REDIS ? redisGetJSON(REDIS_USAGE_KEY, {}) : Promise.resolve(readJSON(USAGE_FILE, {})));
+const saveUsageCounters = (x) => (USE_REDIS ? redisSetJSON(REDIS_USAGE_KEY, x) : Promise.resolve(writeJSON(USAGE_FILE, x)));
+async function bumpUsage(userId, field) {
+  try {
+    const c = await loadUsageCounters();
+    const row = c[userId] || {};
+    row[field] = (row[field] || 0) + 1;
+    c[userId] = row;
+    await saveUsageCounters(c);
+  } catch (e) { /* bỏ qua: thống kê là phụ */ }
+}
 // SMTP client tối thiểu (AUTH LOGIN) — đủ cho Gmail smtp.gmail.com:465.
 function smtpSend({ host, port, secure, user, pass, from, to, subject, text }) {
   const net = require('net');
@@ -3270,6 +3286,7 @@ const handler = async (req, res) => {
         for (const v of variants) files.push({ name: `de-${v.code}.docx`, data: await buildExamDocx(examData, v, imgStore) });
         files.push({ name: 'bang-dap-an.docx', data: buildKeyDocx(examData, variants) });
         const zip = zipBuffers(files);
+        await bumpUsage(me.id, 'shuffles');
         res.writeHead(200, {
           'Content-Type': 'application/zip',
           'Content-Disposition': 'attachment; filename="tron-de-nhanh.zip"',
@@ -3293,6 +3310,7 @@ const handler = async (req, res) => {
         for (const v of variants) files.push({ name: `de-${v.code}.docx`, data: await buildExamDocx(exam, v, imgStore) });
         files.push({ name: 'bang-dap-an.docx', data: buildKeyDocx(exam, variants) });
         const zip = zipBuffers(files);
+        await bumpUsage(me.id, 'shuffles');
         res.writeHead(200, {
           'Content-Type': 'application/zip',
           'Content-Disposition': `attachment; filename="tron-de-${exam.id}.zip"`,
@@ -3562,6 +3580,11 @@ const handler = async (req, res) => {
           for (const u of users) rowFor(u.id, u.username, u.displayName);
           for (const e of allExams) { const r = rows.get(ownerOf(e)); if (r) r.exams += 1; }
           for (const s of subs) { const r = rows.get(ownerByExam.get(s.examId)); if (r) r.submissions += 1; }
+          const allMatrices = await loadMatrices();
+          for (const m of allMatrices) { const r = rows.get(m.ownerId); if (r) r.matrices = (r.matrices || 0) + 1; }
+          const counters = await loadUsageCounters();
+          for (const r of rows.values()) r.shuffles = (counters[r.id] && counters[r.id].shuffles) || 0;
+          for (const r of rows.values()) if (r.matrices === undefined) r.matrices = 0;
           return send(res, 200, { rows: [...rows.values()] });
         }
 
