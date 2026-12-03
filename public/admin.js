@@ -1188,7 +1188,20 @@ $('repCsvBtn').addEventListener('click', () => {
 
 // ----- Ma trận & bản đặc tả -----
 const MX_LV = [['NB', 'Nhận biết'], ['TH', 'Thông hiểu'], ['VD', 'Vận dụng'], ['VDC', 'Vận dụng cao']];
-const MX_PT = [['p1', 'Phần I'], ['p2', 'Phần II'], ['p3', 'Phần III']];
+const MX_PT = [['p1', 'Phần I'], ['p2', 'Phần II'], ['p3', 'Phần III'], ['p4', 'Phần IV (tự luận)']];
+const MX_CHAPTERS = {
+  '10': ['Chương 1. Cấu tạo nguyên tử', 'Chương 2. Bảng tuần hoàn các nguyên tố hóa học và định luật tuần hoàn', 'Chương 3. Liên kết hóa học', 'Chương 4. Phản ứng oxi hóa – khử', 'Chương 5. Năng lượng hóa học', 'Chương 6. Tốc độ phản ứng', 'Chương 7. Nguyên tố nhóm VIIA (halogen)'],
+  '11': ['Chương 1. Cân bằng hóa học', 'Chương 2. Nitrogen – Sulfur', 'Chương 3. Đại cương về hóa học hữu cơ', 'Chương 4. Hydrocarbon', 'Chương 5. Dẫn xuất halogen – Alcohol – Phenol', 'Chương 6. Hợp chất carbonyl – Carboxylic acid'],
+  '12': ['Chương 1. Ester – Lipid', 'Chương 2. Carbohydrate', 'Chương 3. Hợp chất chứa nitrogen', 'Chương 4. Polymer', 'Chương 5. Pin điện và điện phân', 'Chương 6. Đại cương về kim loại', 'Chương 7. Nguyên tố nhóm IA và nhóm IIA', 'Chương 8. Sơ lược về dãy kim loại chuyển tiếp thứ nhất và phức chất'],
+};
+function mxChaptersFor() {
+  const subj = ($('mxSubject').value || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd');
+  const g = (($('mxGrade').value || '').match(/1[012]/) || [])[0];
+  if (!g || !subj.includes('hoa')) return null;
+  return { grade: g, list: MX_CHAPTERS[g] };
+}
+function mxBlankCounts() { const c = {}; for (const [p] of MX_PT) { c[p] = {}; for (const [lv] of MX_LV) c[p][lv] = 0; } return c; }
+function mxBlankSpec() { const s = {}; for (const [lv] of MX_LV) s[lv] = ''; return s; }
 const MX_SPEC_PH = {
   NB: 'Nhận biết được… (nêu được, nhận ra được kiến thức cơ bản)',
   TH: 'Hiểu được… (giải thích được, phân biệt được, so sánh được)',
@@ -1204,8 +1217,8 @@ function mxBlankRow() {
 }
 function mxStructureFromForm() {
   return {
-    p1: +$('mxP1').value || 0, p2: +$('mxP2').value || 0, p3: +$('mxP3').value || 0,
-    p1Points: +$('mxP1Pts').value || 0, p2Points: +$('mxP2Pts').value || 0, p3Points: +$('mxP3Pts').value || 0,
+    p1: +$('mxP1').value || 0, p2: +$('mxP2').value || 0, p3: +$('mxP3').value || 0, p4: +$('mxP4').value || 0,
+    p1Points: +$('mxP1Pts').value || 0, p2Points: +$('mxP2Pts').value || 0, p3Points: +$('mxP3Pts').value || 0, p4Points: +$('mxP4Pts').value || 0,
   };
 }
 function mxPerQ(s, pt) { return s[pt] > 0 ? (s[pt + 'Points'] || 0) / s[pt] : 0; }
@@ -1251,8 +1264,9 @@ function mxFillEditor(m) {
   $('mxGrade').value = m.grade || '';
   $('mxDuration').value = m.durationMin || '';
   const s = m.structure || {};
-  $('mxP1').value = s.p1 ?? 18; $('mxP2').value = s.p2 ?? 4; $('mxP3').value = s.p3 ?? 6;
-  $('mxP1Pts').value = s.p1Points ?? 4.5; $('mxP2Pts').value = s.p2Points ?? 4; $('mxP3Pts').value = s.p3Points ?? 1.5;
+  $('mxP1').value = s.p1 ?? 18; $('mxP2').value = s.p2 ?? 4; $('mxP3').value = s.p3 ?? 6; $('mxP4').value = s.p4 ?? 0;
+  $('mxP1Pts').value = s.p1Points ?? 4.5; $('mxP2Pts').value = s.p2Points ?? 4; $('mxP3Pts').value = s.p3Points ?? 1.5; $('mxP4Pts').value = s.p4Points ?? 0;
+  if (!m.id) { const ch = mxChaptersFor(); if (ch) m.rows = ch.list.map((u) => { const r = mxBlankRow(); r.unit = u; return r; }); }
   mxRenderRows();
   mxUpdateSummary();
   $('mxMsg').textContent = '';
@@ -1305,7 +1319,7 @@ function mxUpdateSummary() {
   if (!mxCurrent) return;
   const data = mxCollect();
   const s = data.structure;
-  const perPart = { p1: 0, p2: 0, p3: 0 };
+  const perPart = {}; for (const [p] of MX_PT) perPart[p] = 0;
   const lvP = { NB: 0, TH: 0, VD: 0, VDC: 0 };
   let totQ = 0, totP = 0;
   for (const r of data.rows) for (const [pt] of MX_PT) for (const [lv] of MX_LV) {
@@ -1326,7 +1340,15 @@ $('mxRows').addEventListener('click', (e) => {
   mxCurrent.rows.splice(+del.dataset.i, 1);
   mxRenderRows(); mxUpdateSummary();
 });
-for (const id of ['mxP1', 'mxP2', 'mxP3', 'mxP1Pts', 'mxP2Pts', 'mxP3Pts']) $(id).addEventListener('input', mxUpdateSummary);
+for (const id of ['mxP1', 'mxP2', 'mxP3', 'mxP4', 'mxP1Pts', 'mxP2Pts', 'mxP3Pts', 'mxP4Pts']) $(id).addEventListener('input', mxUpdateSummary);
+$('mxChaptersBtn').addEventListener('click', () => {
+  const ch = mxChaptersFor();
+  if (!ch) { alert('Hãy ghi môn là Hóa học và lớp 10, 11 hoặc 12 trước đã.'); return; }
+  mxCollect();
+  ch.list.forEach((u, i) => { if (mxCurrent.rows[i]) mxCurrent.rows[i].unit = u; else { const r = mxBlankRow(); r.unit = u; mxCurrent.rows.push(r); } });
+  mxRenderRows(); mxUpdateSummary();
+  $('mxMsg').textContent = 'Đã điền tên ' + ch.list.length + ' chương Hóa ' + ch.grade + ' (SGK Kết nối tri thức).';
+});
 $('mxAddRowBtn').addEventListener('click', () => {
   mxCurrent.rows = mxCollect().rows;
   mxCurrent.rows.push(mxBlankRow());
