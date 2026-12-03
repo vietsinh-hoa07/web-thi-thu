@@ -1214,7 +1214,7 @@ async function doShuffleExport() {
   const id = sel && sel.value;
   if (!id) { msg.textContent = 'Chưa có đề nào để trộn. Hãy tải đề lên trước.'; return; }
   const count = Math.min(24, Math.max(1, parseInt(document.getElementById('shCount').value, 10) || 4));
-  const startCode = Math.min(989, Math.max(1, parseInt(document.getElementById('shStart').value, 10) || 101));
+  const startCode = Math.min(9999, Math.max(1, parseInt(document.getElementById('shStart').value, 10) || 101));
   msg.textContent = 'Đang trộn đề, chờ một lát…';
   try {
     const r = await fetch(`/api/admin/exams/${encodeURIComponent(id)}/shuffle-export`, {
