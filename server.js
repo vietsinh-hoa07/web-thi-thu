@@ -2303,8 +2303,8 @@ function parseDocxExam(buf, formMeta) {
     // tiếp nối — kể cả đoạn chỉ có hình mà không có chữ nào)
     attachImages(para);
     if (!t) continue;
-    // Dòng hướng dẫn giải (cả 3 phần)
-    if ((m = t.match(/^lời giải\s*:\s*(.*)$/i))) {
+    // Dòng hướng dẫn giải (cả 3 phần; đề tiếng Anh: "Explanation:" / "Solution:")
+    if ((m = t.match(/^(?:lời giải|explanation|solution)\s*:\s*(.*)$/i))) {
       cur.explanation = m[1];
       sink = 'explanation';
       continue;
@@ -2327,7 +2327,7 @@ function parseDocxExam(buf, formMeta) {
     if (part === 2 && (m = t.match(/^([a-d])[.):]\s*/))) {
       const label = m[1].toLowerCase();
       const rest = t.slice(m[0].length);
-      const zone = rest.match(/(đúng|sai)\s*\/\s*(đúng|sai)\s*$/i);
+      const zone = rest.match(/(đúng|sai|true|false)\s*\/\s*(đúng|sai|true|false)\s*$/i);
       if (zone) {
         // Cách cũ: đáp án là chữ Đúng/Sai được đánh dấu ở cuối ý
         const itemText = rest.slice(0, zone.index).replace(/[\s—–-]+$/, '').trim();
@@ -2341,7 +2341,7 @@ function parseDocxExam(buf, formMeta) {
         if (w1Marked && w2Marked) fail(`Phần II Câu ${cur.num} ý ${label}: cả Đúng và Sai đều được tô đỏ/gạch chân — chỉ đánh dấu một đáp án`);
         if (!w1Marked && !w2Marked) fail(`Phần II Câu ${cur.num} ý ${label}: chưa thấy đáp án được tô đỏ/gạch chân (hãy tô đỏ hoặc gạch chân chữ Đúng hoặc Sai đúng với đáp án)`);
         const correctWord = w1Marked ? w1 : w2;
-        curItem = { label, text: itemText, answer: /đúng/i.test(correctWord) ? 'Đ' : 'S' };
+        curItem = { label, text: itemText, answer: /đúng|true/i.test(correctWord) ? 'Đ' : 'S' };
       } else {
         // Cách mới: nội dung ý có đoạn được tô đỏ/gạch chân ⇔ ý đó ĐÚNG;
         // không có đánh dấu nào ⇔ ý đó SAI. Cờ _marked (xoá khi chốt câu)
@@ -2355,7 +2355,7 @@ function parseDocxExam(buf, formMeta) {
     }
     // Phần III: dòng đáp án — giá trị bắt buộc phải có và phải là một số
     // (chấp nhận thập phân dấu phẩy hoặc dấu chấm, có thể có dấu +/-).
-    if (part === 3 && (m = t.match(/^đáp án\s*:\s*(.*)$/i))) {
+    if (part === 3 && (m = t.match(/^(?:đáp án|answer)\s*:\s*(.*)$/i))) {
       const raw = m[1].trim();
       if (!raw) fail(`Phần III Câu ${cur.num}: dòng "Đáp án:" chưa ghi giá trị đáp án`);
       if (!/^[+-]?\d+([.,]\d+)?$/.test(raw.replace(/\s/g, '')))
