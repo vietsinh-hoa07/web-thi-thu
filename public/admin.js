@@ -1243,6 +1243,7 @@ async function loadMatrixList() {
         <span><b>${esc(m.title)}</b> <span class="muted">${esc([m.subject, m.grade].filter(Boolean).join(' • '))} — ${m.rows} nội dung — sửa ${m.updatedAt ? new Date(m.updatedAt).toLocaleDateString('vi-VN') : ''}</span></span>
         <span class="flex">
           <button class="btn secondary small" data-mx-open="${m.id}">Mở</button>
+          <button class="btn secondary small" data-mx-word="${m.id}">⬇ Word</button>
           <button class="btn secondary small" data-mx-print="${m.id}">🖨 In</button>
           <button class="btn danger small" data-mx-del="${m.id}">Xoá</button>
         </span>
@@ -1252,9 +1253,11 @@ async function loadMatrixList() {
 $('matrixList').addEventListener('click', (e) => {
   const open = e.target.closest('[data-mx-open]');
   const print = e.target.closest('[data-mx-print]');
+  const word = e.target.closest('[data-mx-word]');
   const del = e.target.closest('[data-mx-del]');
   if (open) mxOpenEditor(open.dataset.mxOpen);
   if (print) window.open('/print-matrix/' + print.dataset.mxPrint, '_blank');
+  if (word) window.open('/api/admin/matrices/' + word.dataset.mxWord + '/word', '_blank');
   if (del) mxDeleteMatrix(del.dataset.mxDel);
 });
 async function mxDeleteMatrix(id) {
@@ -1374,20 +1377,16 @@ $('mxRows').addEventListener('change', (e) => {
   const c = document.querySelector(`.mx-unit-custom[data-i="${sel.dataset.i}"]`);
   if (c) c.style.display = sel.value === '__custom' ? 'block' : 'none';
 });
-$('mxChaptersBtn').addEventListener('click', () => {
-  const ch = mxChaptersFor();
-  if (!ch) { alert('Hãy ghi môn là Hóa học và lớp 10, 11 hoặc 12 trước đã.'); return; }
-  const old = mxCollect().rows || [];
-  const allChapterNames = new Set(Object.values(MX_CHAPTERS).flat());
-  const rows = ch.list.map((u, i) => { const r = old[i] || mxBlankRow(); r.unit = u; return r; });
-  for (let i = ch.list.length; i < old.length; i++) { const u = (old[i].unit || '').trim(); if (u && !allChapterNames.has(u)) rows.push(old[i]); }
-  mxCurrent.rows = rows;
-  mxRenderRows(); mxUpdateSummary();
-  $('mxMsg').textContent = 'Đã điền tên ' + ch.list.length + ' chương Hóa ' + ch.grade + ' (SGK Kết nối tri thức).';
-});
 $('mxAddRowBtn').addEventListener('click', () => {
   mxCurrent.rows = mxCollect().rows;
-  mxCurrent.rows.push(mxBlankRow());
+  const r = mxBlankRow();
+  const ch = mxChaptersFor();
+  if (ch) {
+    const used = new Set(mxCurrent.rows.map((x) => x.unit));
+    const next = ch.list.find((c) => !used.has(c));
+    if (next) r.unit = next;
+  }
+  mxCurrent.rows.push(r);
   mxRenderRows(); mxUpdateSummary();
 });
 $('mxNewBtn').addEventListener('click', () => {
@@ -1413,6 +1412,20 @@ $('mxSaveBtn').addEventListener('click', async () => {
 $('mxPrintBtn').addEventListener('click', () => {
   if (!mxCurrent || !mxCurrent.id) { $('mxMsg').className = 'err'; $('mxMsg').textContent = 'Hãy bấm Lưu ma trận trước rồi mới in.'; return; }
   window.open('/print-matrix/' + mxCurrent.id, '_blank');
+});
+$('mxWordBtn').addEventListener('click', async () => {
+  const msg = $('mxMsg');
+  try {
+    const saved = await api('/api/admin/matrices', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(mxCollect()),
+    });
+    mxCurrent = saved;
+    $('mxEditorTitle').textContent = 'Sửa ma trận: ' + saved.title;
+    msg.className = 'ok'; msg.textContent = 'Đã lưu — đang tải file Word…';
+    loadMatrixList();
+    window.open('/api/admin/matrices/' + saved.id + '/word', '_blank');
+  } catch (e) { msg.className = 'err'; msg.textContent = 'Xuất Word thất bại: ' + e.message; }
 });
 $('mxDeleteBtn').addEventListener('click', () => {
   if (!mxCurrent || !mxCurrent.id) { $('mxEditor').style.display = 'none'; mxCurrent = null; return; }
