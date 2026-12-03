@@ -621,6 +621,16 @@ $('examFile').addEventListener('change', () => {
   $('fileDrop').classList.toggle('has-file', !!f);
 });
 
+// Tự chuyển ID đề giáo viên gõ thành dạng hợp lệ cho link thi (giống hệt
+// phía máy chủ): chữ thường không dấu, số và dấu gạch ngang.
+function slugifyIdClient(raw) {
+  let s = String(raw || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  s = s.replace(/[đĐ]/g, 'd').toLowerCase();
+  s = s.replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  if (s.length > 61) s = s.slice(0, 61).replace(/-+$/g, '');
+  return s.length >= 2 ? s : '';
+}
+
 $('uploadBtn').addEventListener('click', async () => {
   const f = $('examFile').files[0];
   const msg = $('uploadMsg');
@@ -639,13 +649,14 @@ $('uploadBtn').addEventListener('click', async () => {
   // ID đề ở form (không bắt buộc): có nhập thì dùng ID này cho đề (ghi đè
   // dòng "ID đề:" trong file Word / trường id trong file JSON); để trống
   // thì lấy ID từ chính file như trước.
-  const examId = $('upId').value.trim();
+  const examIdRaw = $('upId').value.trim();
+  const examId = examIdRaw ? slugifyIdClient(examIdRaw) : '';
   // Lớp ở form (không bắt buộc): có nhập thì áp cho đề, để trống thì lấy
   // dòng "Lớp:" trong file Word như trước.
   const grade = $('upGrade').value.trim();
-  if (examId && !/^[a-z0-9][a-z0-9-]{1,60}$/.test(examId)) {
+  if (examIdRaw && !examId) {
     msg.className = 'err';
-    msg.textContent = 'ID đề không hợp lệ — chỉ dùng chữ thường, số và dấu - (ví dụ thi-thu-003).';
+    msg.textContent = 'ID đề không dùng được — hãy gõ ID có chữ hoặc số (ví dụ de-ly-10); web tự chuyển thành dạng hợp lệ cho link thi.';
     return;
   }
   try {
