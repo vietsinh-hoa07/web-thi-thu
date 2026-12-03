@@ -341,6 +341,14 @@ const REDIS_SETTINGS_KEY = 'web-thi-thu:settings';
 const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
 const loadSettings = () => (USE_REDIS ? redisGetJSON(REDIS_SETTINGS_KEY, {}) : Promise.resolve(readJSON(SETTINGS_FILE, {})));
 const saveSettings = (x) => (USE_REDIS ? redisSetJSON(REDIS_SETTINGS_KEY, x) : Promise.resolve(writeJSON(SETTINGS_FILE, x)));
+// Ma trận & bản đặc tả đề kiểm tra do giáo viên soạn trong tab riêng:
+// mỗi ma trận thuộc về một giáo viên (ownerId), gồm thông tin đề, cấu
+// trúc số câu/điểm từng phần và các dòng nội dung với số câu theo
+// 3 phần x 4 mức độ (NB/TH/VD/VDC) + câu chữ đặc tả từng mức độ.
+const REDIS_MATRICES_KEY = 'web-thi-thu:matrices';
+const MATRICES_FILE = path.join(DATA_DIR, 'matrices.json');
+const loadMatrices = () => (USE_REDIS ? redisGetJSON(REDIS_MATRICES_KEY, []) : Promise.resolve(readJSON(MATRICES_FILE, [])));
+const saveMatrices = (x) => (USE_REDIS ? redisSetJSON(REDIS_MATRICES_KEY, x) : Promise.resolve(writeJSON(MATRICES_FILE, x)));
 // SMTP client tối thiểu (AUTH LOGIN) — đủ cho Gmail smtp.gmail.com:465.
 function smtpSend({ host, port, secure, user, pass, from, to, subject, text }) {
   const net = require('net');
@@ -2097,6 +2105,104 @@ ${part4}` : ''}
 </body>
 </html>`;
 }
+// ---------- Trang in ma trận & bản đặc tả (/print-matrix/<id>) ----------
+// Chỉ chủ ma trận (đã đăng nhập) mở được. Bảng ma trận: hàng = nội dung,
+// cột = 3 phần x 4 mức độ; điểm từng ô = số câu x điểm/câu của phần đó
+// (Phần I và III mặc định 0,25đ/câu, Phần II 1đ/câu — lấy theo cấu trúc
+// GV khai). Kèm hàng tổng câu, tổng điểm và tỉ lệ % theo điểm từng mức
+// độ. Bản đặc tả liệt kê theo từng nội dung x mức độ có câu hỏi.
+const MX_LEVELS = [['NB', 'Nhận biết'], ['TH', 'Thông hiểu'], ['VD', 'Vận dụng'], ['VDC', 'Vận dụng cao']];
+const MX_PARTS = [['p1', 'Phần I'], ['p2', 'Phần II'], ['p3', 'Phần III']];
+function mxPerQ(s, part) {
+  const n = Number(s[part]) || 0;
+  const pts = Number(s[part + 'Points']) || 0;
+  return n > 0 ? pts / n : 0;
+}
+function mxFmt(x) {
+  const v = Math.round((Number(x) || 0) * 100) / 100;
+  return String(v).replace('.', ',');
+}
+function renderPrintMatrix(m) {
+  const s = m.structure || {};
+  const rows = Array.isArray(m.rows) ? m.rows : [];
+  const cell = (r, part, lv) => Number((((r.counts || {})[part]) || {})[lv]) || 0;
+  const levelQ = { NB: 0, TH: 0, VD: 0, VDC: 0 };
+  const levelP = { NB: 0, TH: 0, VD: 0, VDC: 0 };
+  let totQ = 0, totP = 0;
+  const bodyRows = rows.map((r, i) => {
+    let rq = 0, rp = 0;
+    const tds = MX_PARTS.map(([part]) => MX_LEVELS.map(([lv]) => {
+      const c = cell(r, part, lv);
+      rq += c; rp += c * mxPerQ(s, part);
+      levelQ[lv] += c; levelP[lv] += c * mxPerQ(s, part);
+      return `<td class="c">${c || ''}</td>`;
+    }).join('')).join('');
+    totQ += rq; totP += rp;
+    return `<tr><td class="c">${i + 1}</td><td>${escBr(r.unit || '')}</td>${tds}<td class="c"><b>${rq || ''}</b></td><td class="c"><b>${mxFmt(rp)}</b></td></tr>`;
+  }).join('');
+  const footQ = MX_PARTS.map(([part]) => MX_LEVELS.map(([lv]) => {
+    const t = rows.reduce((a, r) => a + cell(r, part, lv), 0);
+    return `<td class="c"><b>${t || ''}</b></td>`;
+  }).join('')).join('');
+  const footP = MX_PARTS.map(([part]) => MX_LEVELS.map(([lv]) => {
+    const t = rows.reduce((a, r) => a + cell(r, part, lv) * mxPerQ(s, part), 0);
+    return `<td class="c"><b>${mxFmt(t)}</b></td>`;
+  }).join('')).join('');
+  const pctLine = MX_LEVELS.map(([lv, name]) => `${name}: ${totP > 0 ? mxFmt(levelP[lv] / totP * 100) : 0}%`).join(' &nbsp;•&nbsp; ');
+  const specRows = rows.map((r, i) => {
+    const lvRows = MX_LEVELS.map(([lv, name]) => {
+      const per = MX_PARTS.map(([part, pl]) => cell(r, part, lv) ? `${pl}: ${cell(r, part, lv)} câu` : '').filter(Boolean).join('; ');
+      if (!per) return '';
+      return `<tr><td></td><td>${name}</td><td>${escBr(((r.spec || {})[lv]) || '') || '—'}</td><td>${per}</td></tr>`;
+    }).filter(Boolean).join('');
+    if (!lvRows) return '';
+    return `<tr class="unit"><td class="c">${i + 1}</td><td colspan="4">${escBr(r.unit || '')}</td></tr>` + lvRows;
+  }).join('');
+  return `<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ma trận & đặc tả — ${esc(m.title || '')}</title>
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<style>
+  body { font-family: "Times New Roman", Times, serif; font-size: 13pt; color: #000; margin: 24px auto; max-width: 900px; padding: 0 16px; }
+  h1 { font-size: 16pt; text-align: center; margin: 8px 0 4px; text-transform: uppercase; }
+  h2 { font-size: 14pt; margin: 22px 0 8px; text-transform: uppercase; }
+  .meta { text-align: center; margin: 2px 0; }
+  table { border-collapse: collapse; width: 100%; margin: 8px 0; }
+  th, td { border: 1px solid #000; padding: 4px 6px; vertical-align: top; font-size: 12pt; }
+  td.c, th.c { text-align: center; }
+  tr.unit td { background: #eee; font-weight: bold; }
+  .toolbar { text-align: right; margin-bottom: 8px; }
+  @page { margin: 16mm 14mm; }
+  @media print { body { margin: 0; max-width: none; padding: 0; } .toolbar { display: none; } }
+</style>
+</head>
+<body>
+<div class="toolbar"><button type="button" onclick="window.print()">🖨 In / Lưu PDF</button></div>
+<h1>Ma trận đề kiểm tra</h1>
+<p class="meta"><b>${esc(m.title || '')}</b></p>
+<p class="meta">${[m.subject ? `Môn: ${esc(m.subject)}` : '', m.grade ? esc(m.grade) : '', m.durationMin ? `Thời gian: ${esc(m.durationMin)} phút` : '', m.ownerName ? `Giáo viên: ${esc(m.ownerName)}` : ''].filter(Boolean).join(' &nbsp;•&nbsp; ')}</p>
+<table>
+<tr><th class="c" rowspan="2">TT</th><th rowspan="2">Nội dung kiến thức</th>${MX_PARTS.map(([, pl]) => `<th class="c" colspan="4">${pl}</th>`).join('')}<th class="c" rowspan="2">Tổng số câu</th><th class="c" rowspan="2">Tổng điểm</th></tr>
+<tr>${MX_PARTS.map(() => MX_LEVELS.map(([, name]) => `<th class="c">${name}</th>`).join('')).join('')}</tr>
+${bodyRows}
+<tr><td></td><td><b>Tổng số câu</b></td>${footQ}<td class="c"><b>${totQ}</b></td><td></td></tr>
+<tr><td></td><td><b>Tổng điểm</b></td>${footP}<td></td><td class="c"><b>${mxFmt(totP)}</b></td></tr>
+</table>
+<p>Tỉ lệ theo mức độ (theo điểm): ${pctLine}</p>
+<h2>Bản đặc tả đề kiểm tra</h2>
+<table>
+<tr><th class="c">TT</th><th>Mức độ</th><th>Yêu cầu cần đạt</th><th>Số câu hỏi</th></tr>
+${specRows || '<tr><td colspan="4">Chưa có nội dung nào có câu hỏi.</td></tr>'}
+</table>
+</body>
+</html>`;
+}
+
 // Trang thông báo đơn giản cho trang in (đề không tồn tại / đề đang đóng)
 function renderPrintNotice(title, msg) {
   return `<!DOCTYPE html>
@@ -2135,6 +2241,20 @@ const handler = async (req, res) => {
     // đáp án — xem renderPrintExam). Đề không tồn tại -> 404; đề đang tắt
     // (active === false) -> HTTP 200 kèm trang thông báo "Đề đang đóng" để
     // học sinh theo đường dẫn vẫn đọc được lý do, không thấy nội dung đề.
+    // Trang in ma trận & đặc tả: chỉ chủ ma trận đã đăng nhập mở được.
+    const printMxMatch = p.match(/^\/print-matrix\/([a-z0-9-]+)$/i);
+    if (req.method === 'GET' && printMxMatch) {
+      const session = sessionUser(req);
+      if (!session) return send(res, 401, renderPrintNotice('Cần đăng nhập', 'Hãy đăng nhập trang quản lý rồi mở lại trang in này.'), 'text/html; charset=utf-8');
+      const users = await loadUsers();
+      let meMx = null;
+      if (session.uid === 'admin') meMx = SUPER_ADMIN;
+      else { const f = users.find((u) => u.id === session.uid); if (f && f.active !== false) meMx = f; }
+      if (!meMx) return send(res, 401, renderPrintNotice('Cần đăng nhập', 'Phiên đăng nhập đã hết hoặc tài khoản bị khoá.'), 'text/html; charset=utf-8');
+      const m = (await loadMatrices()).find((x) => x.id === printMxMatch[1]);
+      if (!m || m.ownerId !== meMx.id) return send(res, 404, renderPrintNotice('Không tìm thấy ma trận', 'Ma trận này không tồn tại hoặc không thuộc tài khoản của bạn.'), 'text/html; charset=utf-8');
+      return send(res, 200, renderPrintMatrix(m), 'text/html; charset=utf-8');
+    }
     const printMatch = p.match(/^\/print\/([a-z0-9-]+)$/i);
     if (req.method === 'GET' && printMatch) {
       const exam = (await loadExamsActivated()).find((e) => e.id === printMatch[1]);
@@ -2503,6 +2623,61 @@ const handler = async (req, res) => {
 
       if (req.method === 'GET' && p === '/api/admin/me')
         return send(res, 200, { id: me.id, username: me.username, displayName: me.displayName, role: me.role, school: me.id === SUPER_ADMIN.id ? "Trường THPT Cư M'gar, Đắk Lắk" : (me.school || '') });
+
+      // ===== Ma trận & bản đặc tả (mỗi giáo viên quản lý của mình) =====
+      if (p === '/api/admin/matrices' || p.startsWith('/api/admin/matrices/')) {
+        const matrices = await loadMatrices();
+        const own = matrices.filter((m) => m.ownerId === me.id);
+        if (req.method === 'GET' && p === '/api/admin/matrices')
+          return send(res, 200, own.map((m) => ({ id: m.id, title: m.title, subject: m.subject, grade: m.grade, updatedAt: m.updatedAt, rows: (m.rows || []).length })));
+        const mxGet = p.match(/^\/api\/admin\/matrices\/([a-z0-9-]+)$/i);
+        if (req.method === 'GET' && mxGet) {
+          const m = own.find((x) => x.id === mxGet[1]);
+          if (!m) return send(res, 404, { error: 'Không tìm thấy ma trận' });
+          return send(res, 200, m);
+        }
+        if (req.method === 'DELETE' && mxGet) {
+          if (!own.some((x) => x.id === mxGet[1])) return send(res, 404, { error: 'Không tìm thấy ma trận' });
+          await saveMatrices(matrices.filter((x) => x.id !== mxGet[1]));
+          return send(res, 200, { ok: true });
+        }
+        if (req.method === 'POST' && p === '/api/admin/matrices') {
+          const body = await readBody(req);
+          const num = (v, d, max) => { const n = Number(v); return Number.isFinite(n) && n >= 0 && n <= max ? n : d; };
+          const cnt = (v) => Math.min(99, Math.max(0, Math.round(Number(v) || 0)));
+          const structure = {
+            p1: cnt((body.structure || {}).p1 ?? 18), p2: cnt((body.structure || {}).p2 ?? 4), p3: cnt((body.structure || {}).p3 ?? 6),
+            p1Points: num((body.structure || {}).p1Points, 4.5, 10), p2Points: num((body.structure || {}).p2Points, 4, 10), p3Points: num((body.structure || {}).p3Points, 1.5, 10),
+          };
+          const rows = (Array.isArray(body.rows) ? body.rows : []).slice(0, 40).map((r) => {
+            const counts = {}, spec = {};
+            for (const part of ['p1', 'p2', 'p3']) {
+              counts[part] = {};
+              for (const lv of ['NB', 'TH', 'VD', 'VDC']) counts[part][lv] = cnt(((r.counts || {})[part] || {})[lv]);
+            }
+            for (const lv of ['NB', 'TH', 'VD', 'VDC']) spec[lv] = String(((r.spec || {})[lv]) || '').slice(0, 2000);
+            return { unit: String(r.unit || '').slice(0, 500), counts, spec };
+          });
+          const base = {
+            title: String(body.title || '').trim().slice(0, 200) || 'Ma trận chưa đặt tên',
+            subject: String(body.subject || '').trim().slice(0, 60),
+            grade: String(body.grade || '').trim().slice(0, 60),
+            durationMin: cnt(body.durationMin) || '',
+            structure, rows, ownerName: me.displayName || '',
+            updatedAt: new Date().toISOString(),
+          };
+          if (body.id && own.some((x) => x.id === body.id)) {
+            const ix = matrices.findIndex((x) => x.id === body.id);
+            matrices[ix] = { ...matrices[ix], ...base };
+            await saveMatrices(matrices);
+            return send(res, 200, matrices[ix]);
+          }
+          const created = { id: 'mtx-' + crypto.randomUUID().slice(0, 8), ownerId: me.id, createdAt: new Date().toISOString(), ...base };
+          matrices.push(created);
+          await saveMatrices(matrices);
+          return send(res, 201, created);
+        }
+      }
 
       // ===== AI duyệt đề (Gemini) — chỉ hoạt động khi đã cấu hình khoá =====
       if (req.method === 'GET' && p === '/api/admin/ai-status')
