@@ -1279,7 +1279,7 @@ function mxFillEditor(m) {
   const s = m.structure || {};
   $('mxP1').value = s.p1 ?? 18; $('mxP2').value = s.p2 ?? 4; $('mxP3').value = s.p3 ?? 6; $('mxP4').value = s.p4 ?? 0;
   $('mxP1Pts').value = s.p1Points ?? 4.5; $('mxP2Pts').value = s.p2Points ?? 4; $('mxP3Pts').value = s.p3Points ?? 1.5; $('mxP4Pts').value = s.p4Points ?? 0;
-  if (!m.id) { const ch = mxChaptersFor(); if (ch) m.rows = ch.list.map((u) => { const r = mxBlankRow(); r.unit = u; return r; }); }
+  if (!m.id) { const ch = mxChaptersFor(); if (ch && m.rows && m.rows[0]) m.rows[0].unit = ch.list[0]; }
   mxRenderRows();
   mxUpdateSummary();
   $('mxMsg').textContent = '';
@@ -1305,7 +1305,7 @@ function mxRenderRows() {
       </div>
       ${MX_PT.map(([pt, pl]) => `
       <div style="margin-top:10px">
-        <div><b>${pl}</b></div>
+        <div><b>${pl} — số câu</b></div>
         <div class="flex" style="flex-wrap:nowrap;gap:6px;margin-top:2px">
         ${MX_LV.map(([lv, ln]) => `<label style="flex:1;display:flex;align-items:center;gap:4px;margin:0;font-weight:normal" title="${ln}">${lv}<input type="number" class="mx-cnt" data-i="${i}" data-p="${pt}" data-lv="${lv}" value="${(r.counts[pt] || {})[lv] || 0}" min="0" max="99" style="flex:1;min-width:0;margin:0"></label>`).join('')}
         </div>
