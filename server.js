@@ -1285,12 +1285,25 @@ function validateFormMeta(meta) {
   // ID đề ở form (không bắt buộc): có nhập thì ghi đè dòng "ID đề:" trong
   // file Word; để trống thì lấy ID từ file như trước.
   const idRaw = typeof meta.id === 'string' ? meta.id.trim() : '';
-  if (idRaw && !/^[a-z0-9][a-z0-9-]{1,60}$/.test(idRaw))
-    return { error: 'ID đề không hợp lệ — chỉ dùng chữ thường, số và dấu - (ví dụ thi-thu-003)' };
+  const idSlug = idRaw ? slugifyId(idRaw) : '';
+  if (idRaw && !idSlug)
+    return { error: 'ID đề không dùng được — hãy gõ ID có chữ hoặc số (ví dụ de-ly-10); web tự chuyển thành dạng hợp lệ cho link thi' };
   // Lớp ở form (không bắt buộc): có nhập thì ghi đè dòng "Lớp:" trong file.
   const grade = typeof meta.grade === 'string' ? meta.grade.trim() : '';
   if (grade.length > 30) return { error: 'Lớp quá dài (tối đa 30 ký tự)' };
-  return { meta: { title, subject, durationMinutes, id: idRaw || null, grade: grade || null } };
+  return { meta: { title, subject, durationMinutes, id: idSlug || null, grade: grade || null } };
+}
+
+// Tự chuyển ID đề giáo viên gõ thành dạng hợp lệ cho link thi: chữ thường
+// không dấu, số và dấu gạch ngang — giáo viên gõ sao cũng được, ví dụ
+// "Đề Lý 10" -> "de-ly-10", "Hóa 12 (mã 101)" -> "hoa-12-ma-101". Trả ''
+// nếu không còn ký tự chữ/số nào dùng được.
+function slugifyId(raw) {
+  let s = String(raw || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  s = s.replace(/[đĐ]/g, 'd').toLowerCase();
+  s = s.replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  if (s.length > 61) s = s.slice(0, 61).replace(/-+$/g, '');
+  return s.length >= 2 ? s : '';
 }
 
 // ---------- Đọc file Word (.docx) theo file mẫu ----------
@@ -2283,7 +2296,7 @@ function parseDocxExam(buf, formMeta) {
       else if ((m = t.match(/^lớp\s*:\s*(.+)$/i))) meta.grade = m[1].trim();
       else if ((m = t.match(/^mã đề\s*:\s*(.+)$/i))) meta.code = m[1].trim();
       else if ((m = t.match(/^thời gian\s*\(phút\)\s*:\s*(\d+)/i))) meta.durationMinutes = parseInt(m[1], 10);
-      else if ((m = t.match(/^id đề\s*:\s*(\S+)/i))) meta.id = m[1].trim();
+      else if ((m = t.match(/^id đề\s*:\s*(.+)$/i))) meta.id = m[1].trim();
       continue;
     }
     // Bắt đầu câu mới ("Câu 1." / "Câu 1:" — đề tiếng Anh: "Question 1.")
@@ -2420,6 +2433,9 @@ function parseDocxExam(buf, formMeta) {
     if (formMeta.id) meta.id = formMeta.id;
     if (formMeta.grade) meta.grade = formMeta.grade;
   }
+  // ID lấy từ form hay từ file đều tự chuyển về dạng hợp lệ của link thi
+  // (chữ thường không dấu, số, dấu -) — giáo viên gõ sao cũng được.
+  if (meta.id) meta.id = slugifyId(meta.id);
   if (totalImageBytes > MAX_IMAGES_TOTAL)
     fail(`Tổng dung lượng hình trong file đề quá lớn (${(totalImageBytes / 1048576).toFixed(1)} MB — tối đa 15 MB cho cả đề)`);
   if (!meta.id) fail('thiếu ID đề — hãy nhập ID đề ở form tải đề, hoặc ghi dòng "ID đề: ..." trong phần thông tin của file Word');
@@ -3650,6 +3666,9 @@ const handler = async (req, res) => {
           pendingImages = examData._pendingImages || [];
           delete examData._pendingImages;
         }
+        // Đề gửi dạng JSON trực tiếp: id cũng tự chuyển về dạng hợp lệ.
+        if (examData && typeof examData.id === 'string')
+          examData.id = slugifyId(examData.id) || examData.id;
         const errs = validateExam(examData);
         if (errs.length) return send(res, 400, { error: errs.join('; ') });
         const exams = await loadExams();
