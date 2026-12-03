@@ -129,8 +129,8 @@
       <label for="mxTitle">Tên bài kiểm tra</label>
       <input type="text" id="mxTitle" placeholder="Ví dụ: Kiểm tra giữa kì 1 — Hoá học 12">
       <div class="flex">
-        <div style="flex:1;min-width:140px"><label for="mxSubject">Môn</label><input type="text" id="mxSubject" placeholder="Hoá học" style="margin:0"></div>
-        <div style="flex:1;min-width:120px"><label for="mxGrade">Lớp</label><input type="text" id="mxGrade" placeholder="Lớp 12" style="margin:0"></div>
+        <div style="flex:1;min-width:140px"><label for="mxSubjectSel">Môn</label><select id="mxSubjectSel" style="margin:0"><option value="">— Chọn môn —</option><option>Toán học</option><option>Vật lý</option><option>Hóa học</option><option>Sinh học</option><option>Ngữ văn</option><option>Lịch sử</option><option>Địa lý</option><option>Tiếng Anh</option><option>Giáo dục kinh tế và pháp luật</option><option>Tin học</option><option>Công nghệ</option><option>Giáo dục thể chất</option><option>Giáo dục quốc phòng và an ninh</option><option>Hoạt động trải nghiệm, hướng nghiệp</option><option value="__custom">Khác (tự nhập)…</option></select><input type="text" id="mxSubjectCustom" placeholder="Nhập tên môn" style="margin:6px 0 0;display:none"></div>
+        <div style="flex:1;min-width:120px"><label for="mxGradeSel">Lớp</label><select id="mxGradeSel" style="margin:0"><option value="">— Chọn lớp —</option><option>Lớp 10</option><option>Lớp 11</option><option>Lớp 12</option><option value="__custom">Khác (tự nhập)…</option></select><input type="text" id="mxGradeCustom" placeholder="Nhập lớp" style="margin:6px 0 0;display:none"></div>
         <div style="flex:1;min-width:120px"><label for="mxDuration">Thời gian (phút)</label><input type="number" id="mxDuration" min="1" max="300" placeholder="45" style="margin:0"></div>
       </div>
       <p class="muted" style="margin:10px 0 4px"><b>Cấu trúc đề</b> (số câu và tổng điểm từng phần):</p>
@@ -144,6 +144,7 @@
         <div style="flex:1;min-width:130px"><label for="mxP4">Phần IV (tự luận) — số câu</label><input type="number" id="mxP4" min="0" max="100" style="margin:0"></div>
         <div style="flex:1;min-width:130px"><label for="mxP4Pts">Phần IV — điểm</label><input type="number" id="mxP4Pts" min="0" max="10" step="0.25" style="margin:0"></div>
       </div>
+      <datalist id="mxChapterList"></datalist>
       <div id="mxRows" style="margin-top:12px"></div>
       <button class="btn secondary small" id="mxAddRowBtn" type="button">+ Thêm nội dung</button>
       <button class="btn secondary small" id="mxChaptersBtn" type="button">📚 Điền tên chương Hóa theo lớp</button>

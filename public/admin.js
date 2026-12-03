@@ -1194,12 +1194,22 @@ const MX_CHAPTERS = {
   '11': ['Chương 1. Cân bằng hóa học', 'Chương 2. Nitrogen – Sulfur', 'Chương 3. Đại cương về hóa học hữu cơ', 'Chương 4. Hydrocarbon', 'Chương 5. Dẫn xuất halogen – Alcohol – Phenol', 'Chương 6. Hợp chất carbonyl – Carboxylic acid'],
   '12': ['Chương 1. Ester – Lipid', 'Chương 2. Carbohydrate', 'Chương 3. Hợp chất chứa nitrogen', 'Chương 4. Polymer', 'Chương 5. Pin điện và điện phân', 'Chương 6. Đại cương về kim loại', 'Chương 7. Nguyên tố nhóm IA và nhóm IIA', 'Chương 8. Sơ lược về dãy kim loại chuyển tiếp thứ nhất và phức chất'],
 };
+function mxSubjectValue() { const s = $('mxSubjectSel'); return s.value === '__custom' ? $('mxSubjectCustom').value.trim() : s.value; }
+function mxGradeValue() { const s = $('mxGradeSel'); return s.value === '__custom' ? $('mxGradeCustom').value.trim() : s.value; }
+function mxSetPick(selId, customId, v) {
+  const sel = $(selId); v = v || '';
+  const vals = [...sel.options].map((o) => o.value);
+  if (v && vals.includes(v)) { sel.value = v; $(customId).style.display = 'none'; }
+  else if (v) { sel.value = '__custom'; $(customId).value = v; $(customId).style.display = 'block'; }
+  else { sel.value = ''; $(customId).style.display = 'none'; }
+}
 function mxChaptersFor() {
-  const subj = ($('mxSubject').value || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd');
-  const g = (($('mxGrade').value || '').match(/1[012]/) || [])[0];
+  const subj = mxSubjectValue().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd');
+  const g = (mxGradeValue().match(/1[012]/) || [])[0];
   if (!g || !subj.includes('hoa')) return null;
   return { grade: g, list: MX_CHAPTERS[g] };
 }
+function mxRefreshChapterList() { const ch = mxChaptersFor(); $('mxChapterList').innerHTML = ch ? ch.list.map((u) => `<option value="${esc(u)}"></option>`).join('') : ''; }
 function mxBlankCounts() { const c = {}; for (const [p] of MX_PT) { c[p] = {}; for (const [lv] of MX_LV) c[p][lv] = 0; } return c; }
 function mxBlankSpec() { const s = {}; for (const [lv] of MX_LV) s[lv] = ''; return s; }
 const MX_SPEC_PH = {
@@ -1260,8 +1270,9 @@ function mxFillEditor(m) {
   $('mxEditor').style.display = 'block';
   $('mxEditorTitle').textContent = m.id ? 'Sửa ma trận: ' + m.title : 'Soạn ma trận mới';
   $('mxTitle').value = m.title || '';
-  $('mxSubject').value = m.subject || '';
-  $('mxGrade').value = m.grade || '';
+  mxSetPick('mxSubjectSel', 'mxSubjectCustom', m.subject || '');
+  mxSetPick('mxGradeSel', 'mxGradeCustom', m.grade || '');
+  mxRefreshChapterList();
   $('mxDuration').value = m.durationMin || '';
   const s = m.structure || {};
   $('mxP1').value = s.p1 ?? 18; $('mxP2').value = s.p2 ?? 4; $('mxP3').value = s.p3 ?? 6; $('mxP4').value = s.p4 ?? 0;
@@ -1276,13 +1287,13 @@ function mxRenderRows() {
   $('mxRows').innerHTML = (mxCurrent.rows || []).map((r, i) => `
     <div class="mxrow" style="border:1px solid #e2e8f0;border-radius:10px;padding:10px;margin-bottom:10px">
       <div class="flex">
-        <input type="text" class="mx-unit" data-i="${i}" value="${esc(r.unit || '')}" placeholder="Nội dung ${i + 1} (chương/bài)…" style="flex:1;margin:0">
+        <input type="text" class="mx-unit" data-i="${i}" list="mxChapterList" value="${esc(r.unit || '')}" placeholder="Nội dung ${i + 1} (chương/bài)…" style="flex:1;margin:0">
         <button class="btn danger small mx-delrow" data-i="${i}" type="button">Xoá dòng</button>
       </div>
       ${MX_PT.map(([pt, pl]) => `
       <div class="flex" style="align-items:center;margin-top:8px">
-        <span style="min-width:64px"><b>${pl}</b></span>
-        ${MX_LV.map(([lv, ln]) => `<label style="margin:0;font-weight:normal">${ln}<input type="number" class="mx-cnt" data-i="${i}" data-p="${pt}" data-lv="${lv}" value="${(r.counts[pt] || {})[lv] || 0}" min="0" max="99" style="width:64px;margin:2px 10px 0 0"></label>`).join('')}
+        <span style="min-width:104px"><b>${pl}</b></span>
+        ${MX_LV.map(([lv, ln]) => `<label style="margin:0;font-weight:normal" title="${ln}">${lv}<input type="number" class="mx-cnt" data-i="${i}" data-p="${pt}" data-lv="${lv}" value="${(r.counts[pt] || {})[lv] || 0}" min="0" max="99" style="width:52px;margin:2px 8px 0 2px"></label>`).join('')}
       </div>`).join('')}
       <details style="margin-top:8px">
         <summary class="muted" style="cursor:pointer">Câu chữ bản đặc tả của nội dung này</summary>
@@ -1310,8 +1321,8 @@ function mxCollect() {
   });
   return {
     id: mxCurrent.id || undefined,
-    title: $('mxTitle').value.trim(), subject: $('mxSubject').value.trim(),
-    grade: $('mxGrade').value.trim(), durationMin: +$('mxDuration').value || '',
+    title: $('mxTitle').value.trim(), subject: mxSubjectValue(),
+    grade: mxGradeValue(), durationMin: +$('mxDuration').value || '',
     structure: mxStructureFromForm(), rows,
   };
 }
@@ -1341,6 +1352,10 @@ $('mxRows').addEventListener('click', (e) => {
   mxRenderRows(); mxUpdateSummary();
 });
 for (const id of ['mxP1', 'mxP2', 'mxP3', 'mxP4', 'mxP1Pts', 'mxP2Pts', 'mxP3Pts', 'mxP4Pts']) $(id).addEventListener('input', mxUpdateSummary);
+for (const [selId, customId] of [['mxSubjectSel', 'mxSubjectCustom'], ['mxGradeSel', 'mxGradeCustom']]) {
+  $(selId).addEventListener('change', () => { $(customId).style.display = $(selId).value === '__custom' ? 'block' : 'none'; mxRefreshChapterList(); });
+  $(customId).addEventListener('input', mxRefreshChapterList);
+}
 $('mxChaptersBtn').addEventListener('click', () => {
   const ch = mxChaptersFor();
   if (!ch) { alert('Hãy ghi môn là Hóa học và lớp 10, 11 hoặc 12 trước đã.'); return; }
