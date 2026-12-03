@@ -23,7 +23,7 @@
 <div class="wrap">
   <div class="card" id="step1">
     <h3>Đăng ký tài khoản giáo viên</h3>
-    <p class="muted">Điền thông tin, hệ thống sẽ gửi <b>mã xác thực 6 số</b> về email của thầy/cô. Xác thực xong là <b>đăng nhập dùng ngay</b>, không cần chờ duyệt.</p>
+    <p class="muted" id="rgNote">Điền thông tin, hệ thống sẽ gửi <b>mã xác thực 6 số</b> về email của thầy/cô. Xác thực xong là <b>đăng nhập dùng ngay</b>, không cần chờ duyệt.</p>
     <label for="rgName">Họ tên</label>
     <input type="text" id="rgName" placeholder="Ví dụ: Nguyễn Văn A" autocomplete="name">
     <label for="rgSchool">Trường</label>
@@ -53,7 +53,7 @@
 
   <div class="card" id="step3" style="display:none">
     <h3>Đăng ký thành công 🎉</h3>
-    <p>Tài khoản của thầy/cô đã sẵn sàng. Thầy/cô đăng nhập ngay tại <a href="/admin">trang quản lý</a> bằng tên đăng nhập và mật khẩu vừa đăng ký.</p>
+    <p id="rgDoneText">Tài khoản của thầy/cô đã sẵn sàng. Thầy/cô đăng nhập ngay tại <a href="/admin">trang quản lý</a> bằng tên đăng nhập và mật khẩu vừa đăng ký.</p>
   </div>
 </div>
 <script src="/register.js"></script>

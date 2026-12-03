@@ -97,7 +97,27 @@ function renderShareList() {
 }
 
 // ----- Quản lý tài khoản giáo viên (chỉ quản trị) -----
+async function loadApprovalSetting() {
+  try {
+    const s = await api('/api/admin/settings');
+    $('requireApprovalToggle').checked = !!s.requireApproval;
+  } catch (e) { /* bỏ qua nếu chưa tải được */ }
+}
+$('requireApprovalToggle').addEventListener('change', async (e) => {
+  const msg = $('approvalMsg');
+  try {
+    const s = await api('/api/admin/settings', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ requireApproval: e.target.checked }),
+    });
+    msg.className = 'ok';
+    msg.textContent = s.requireApproval
+      ? 'Đã BẬT duyệt: giáo viên đăng ký mới sẽ ở trạng thái Chờ duyệt ✔'
+      : 'Đã TẮT duyệt: giáo viên đăng ký xong dùng ngay ✔';
+  } catch (err) { msg.className = 'err'; msg.textContent = 'Đổi cài đặt thất bại: ' + err.message; }
+});
 async function loadUsers() {
+  loadApprovalSetting();
   const list = await api('/api/admin/users');
   $('userList').innerHTML = list.length ? `
     <table><tr><th>Tên đăng nhập</th><th>Họ tên</th><th>Trạng thái</th><th>Ngày tạo</th><th></th></tr>

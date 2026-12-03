@@ -27,7 +27,7 @@
     <input type="password" id="pw" placeholder="Nhập mật khẩu" autocomplete="current-password">
     <button class="btn" id="loginBtn">Đăng nhập</button>
     <p class="err" id="loginErr"></p>
-    <p class="muted">Giáo viên chưa có tài khoản? <a href="/register">Đăng ký bằng email</a> (đăng ký xong dùng ngay).</p>
+    <p class="muted">Giáo viên chưa có tài khoản? <a href="/register">Đăng ký bằng email</a>.</p>
     <h3>👩‍🏫 Nền tảng này giúp giáo viên</h3>
     <ul class="ticks">
       <li>Ra đề thẳng từ file Word theo mẫu thông thường</li>
@@ -38,7 +38,7 @@
       <li>Xem trước đề như học sinh thấy, sửa trực tiếp từng câu</li>
       <li>Theo dõi bài nộp theo lớp, xuất điểm ra Excel, báo cáo chuyên cần và tiến bộ</li>
       <li>Đối chiếu 2 đề để biết học sinh nào đã làm, học sinh nào chưa làm</li>
-      <li>Mỗi giáo viên một tài khoản riêng; tự đăng ký bằng email là dùng ngay</li>
+      <li>Mỗi giáo viên một tài khoản riêng; tự đăng ký bằng email</li>
     </ul>
   </div>
 
@@ -175,6 +175,8 @@
     <div class="card" id="usersCard" style="display:none">
       <h3>👥 Tài khoản giáo viên</h3>
       <p class="muted">Mỗi giáo viên có một tài khoản riêng, chỉ quản lý được đề và bài nộp của mình. Tạo tài khoản rồi gửi tên đăng nhập + mật khẩu cho giáo viên đó.</p>
+      <p class="muted"><label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" id="requireApprovalToggle" style="width:auto;margin:2px 0 0"> <span><b>Duyệt tài khoản đăng ký mới</b> — bật thì giáo viên tự đăng ký bằng email phải chờ bạn bấm <b>Kích hoạt</b> mới đăng nhập được; tắt (mặc định) thì đăng ký xong dùng ngay.</span></label></p>
+      <p id="approvalMsg"></p>
       <div class="flex">
         <input type="text" id="newUsername" placeholder="Tên đăng nhập (vd: gv.hoa)" style="max-width:220px;margin:0">
         <input type="text" id="newDisplayName" placeholder="Họ tên hiển thị (vd: Cô Trần Thị B)" style="max-width:280px;margin:0">
