@@ -2372,6 +2372,202 @@ function buildMatrixDocx(m) {
   ]);
 }
 
+
+// ===== Trộn đề (tab Trộn đề): từ 1 đề gốc sinh nhiều mã đề để IN GIẤY =====
+// GV Đắk Lắk được yêu cầu trộn đề bằng SMAS Test nhưng phần mềm đó phức
+// tạp; tab này làm cùng việc nhẹ hơn nhiều: chọn đề đã tải lên, chọn số
+// mã, tải về một file zip gồm mỗi mã một file Word sạch (không đáp án,
+// đúng thứ tự đã trộn) + 1 file bảng đáp án tổng hợp Câu × Mã để chấm.
+// Trộn có hạt giống theo (id đề + mã) nên tải lại cùng thông số ra đúng
+// bộ cũ. Phần I: đảo thứ tự câu + đảo phương án. Phần II: đảo câu + đảo
+// ý a–d. Phần III: đảo thứ tự câu. Phần IV tự luận: giữ nguyên.
+function shHash(str) { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+function shRnd(seed) { let a = seed >>> 0; return function () { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+function shPerm(n, rnd) { const a = Array.from({ length: n }, (_, i) => i); for (let i = n - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); const t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
+const SH_LETTERS = ['A', 'B', 'C', 'D'];
+function shImagesOf(q) { const list = []; if (q.image) list.push(q.image); if (Array.isArray(q.images)) list.push(...q.images); return list.filter((s) => typeof s === 'string' && s); }
+function makeVariant(exam, code) {
+  const rnd = shRnd(shHash(exam.id + '|' + code));
+  const p1src = Array.isArray(exam.part1) ? exam.part1 : [];
+  const part1 = shPerm(p1src.length, rnd).map((qi) => {
+    const q = p1src[qi];
+    const texts = SH_LETTERS.map((L) => (q.options || {})[L] ?? '');
+    const perm = shPerm(4, rnd);
+    const correctOld = Math.max(0, SH_LETTERS.indexOf(q.answer));
+    return { question: q.question, options: perm.map((oi) => texts[oi]), answer: SH_LETTERS[perm.indexOf(correctOld)], images: shImagesOf(q) };
+  });
+  const p2src = Array.isArray(exam.part2) ? exam.part2 : [];
+  const part2 = shPerm(p2src.length, rnd).map((qi) => {
+    const q = p2src[qi];
+    const items = Array.isArray(q.items) ? q.items : [];
+    const perm = shPerm(items.length, rnd);
+    return { question: q.question, items: perm.map((ii) => ({ text: items[ii].text, answer: items[ii].answer })), images: shImagesOf(q) };
+  });
+  const p3src = Array.isArray(exam.part3) ? exam.part3 : [];
+  const part3 = shPerm(p3src.length, rnd).map((qi) => { const q = p3src[qi]; return { question: q.question, answer: q.answer, images: shImagesOf(q) }; });
+  const part4 = (Array.isArray(exam.part4) ? exam.part4 : []).map((q) => ({ question: q.question, images: shImagesOf(q) }));
+  return { code, part1, part2, part3, part4 };
+}
+function imgDims(buf, contentType) {
+  try {
+    if (contentType.includes('png') && buf.length > 24) return { w: buf.readUInt32BE(16), h: buf.readUInt32BE(20) };
+    if (contentType.includes('gif') && buf.length > 10) return { w: buf.readUInt16LE(6), h: buf.readUInt16LE(8) };
+    if (contentType.includes('jp')) {
+      let i = 2;
+      while (i + 9 < buf.length) {
+        if (buf[i] !== 0xFF) { i++; continue; }
+        const marker = buf[i + 1];
+        if (marker >= 0xC0 && marker <= 0xCF && marker !== 0xC4 && marker !== 0xC8 && marker !== 0xCC) return { h: buf.readUInt16BE(i + 5), w: buf.readUInt16BE(i + 7) };
+        i += 2 + buf.readUInt16BE(i + 2);
+      }
+    }
+  } catch { /* không đọc được kích thước thì dùng khung mặc định */ }
+  return null;
+}
+async function resolveExamImage(exam, ref, imgStore) {
+  const up = String(ref).match(/^\/img-upload\/[a-z0-9-]+\/([a-z0-9-]+\.(?:png|jpe?g|gif|webp))$/i);
+  if (up) {
+    const rec = imgStore && imgStore[exam.id] && imgStore[exam.id][up[1]];
+    if (rec && rec.dataBase64) return { buf: Buffer.from(rec.dataBase64, 'base64'), contentType: rec.contentType || 'image/png' };
+    return null;
+  }
+  if (String(ref).startsWith('/img/')) {
+    const imgRoot = path.resolve(PUBLIC_DIR, 'img');
+    const full = path.resolve(imgRoot, '.' + decodeURIComponent(String(ref).slice(4)));
+    if (full.startsWith(imgRoot + path.sep) && fs.existsSync(full)) {
+      const ext = path.extname(full).toLowerCase();
+      const ct = ext === '.png' ? 'image/png' : ext === '.gif' ? 'image/gif' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
+      return { buf: fs.readFileSync(full), contentType: ct };
+    }
+  }
+  return null;
+}
+const DOCX_STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman"/><w:sz w:val="26"/><w:szCs w:val="26"/></w:rPr></w:rPrDefault></w:docDefaults></w:styles>`;
+async function buildExamDocx(exam, variant, imgStore) {
+  const media = [], rels = [];
+  let rid = 2;
+  async function imgPara(ref) {
+    const got = await resolveExamImage(exam, ref, imgStore);
+    if (!got) return '';
+    const ext = got.contentType.includes('png') ? 'png' : got.contentType.includes('gif') ? 'gif' : got.contentType.includes('webp') ? 'webp' : 'jpg';
+    const name = `image${media.length + 1}.${ext}`;
+    media.push({ name, data: got.buf });
+    const id = 'rId' + (rid++);
+    rels.push(`<Relationship Id="${id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${name}"/>`);
+    const dims = imgDims(got.buf, got.contentType);
+    let cx = 1980000, cy = 1485000;
+    if (dims && dims.w > 0 && dims.h > 0) { const sc = Math.min(1, cx / (dims.w * 9525)); cx = Math.round(dims.w * 9525 * sc); cy = Math.round(dims.h * 9525 * sc); }
+    const n = media.length;
+    return `<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${n}" name="${name}"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${n}" name="${name}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="${id}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></w:drawing></w:r></w:p>`;
+  }
+  const head = exam.header || {};
+  const soLine = head.so ? String(head.so).toUpperCase() : 'SỞ GD&ĐT ..............................';
+  const schoolLine = head.school ? String(head.school).toUpperCase() : 'TRƯỜNG ..............................';
+  let body = '';
+  body += wTable([4700, 5166], '<w:tr>' + wCell(soLine + '\n' + schoolLine, { w: 4700, sz: 26 }) + wCell('MÃ ĐỀ: ' + variant.code, { bold: 1, sz: 30, align: 'center', w: 5166 }) + '</w:tr>', { borders: 'none' });
+  body += wP(String(exam.title || 'ĐỀ KIỂM TRA').replace(/\s*[–—-]\s*Mã đề\s*\d+\s*$/i, ''), { bold: 1, sz: 32, align: 'center' });
+  body += wP([exam.subject ? 'Môn: ' + exam.subject : '', exam.grade || '', exam.durationMinutes ? 'Thời gian làm bài: ' + exam.durationMinutes + ' phút' : ''].filter(Boolean).join('   •   '), { align: 'center', sz: 26 });
+  if (variant.part1.length) {
+    body += wP('PHẦN I. TRẮC NGHIỆM NHIỀU LỰA CHỌN', { bold: 1, sz: 28 });
+    for (let i = 0; i < variant.part1.length; i++) {
+      const q = variant.part1[i];
+      body += wP(`Câu ${i + 1}. ${q.question}`, { sz: 26 });
+      for (const im of q.images) body += await imgPara(im);
+      q.options.forEach((t, oi) => { body += wP(`${SH_LETTERS[oi]}. ${t}`, { sz: 26 }); });
+    }
+  }
+  if (variant.part2.length) {
+    body += wP('PHẦN II. TRẮC NGHIỆM ĐÚNG – SAI', { bold: 1, sz: 28 });
+    for (let i = 0; i < variant.part2.length; i++) {
+      const q = variant.part2[i];
+      body += wP(`Câu ${i + 1}. ${q.question}`, { sz: 26 });
+      for (const im of q.images) body += await imgPara(im);
+      q.items.forEach((it, ii) => { body += wP(`${'abcd'[ii]}) ${it.text}`, { sz: 26 }); });
+    }
+  }
+  if (variant.part3.length) {
+    body += wP('PHẦN III. TRẢ LỜI NGẮN', { bold: 1, sz: 28 });
+    for (let i = 0; i < variant.part3.length; i++) {
+      const q = variant.part3[i];
+      body += wP(`Câu ${i + 1}. ${q.question}`, { sz: 26 });
+      for (const im of q.images) body += await imgPara(im);
+    }
+  }
+  if (variant.part4.length) {
+    body += wP('PHẦN IV. TỰ LUẬN', { bold: 1, sz: 28 });
+    for (let i = 0; i < variant.part4.length; i++) {
+      const q = variant.part4[i];
+      body += wP(`Câu ${i + 1}. ${q.question}`, { sz: 26 });
+      for (const im of q.images) body += await imgPara(im);
+    }
+  }
+  body += wP('— HẾT —', { align: 'center', sz: 26 });
+  const sectPr = `<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1020" w:right="1020" w:bottom="1020" w:left="1020" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>`;
+  const doc = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${body}${sectPr}</w:body></w:document>`;
+  const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="jpg" ContentType="image/jpeg"/><Default Extension="jpeg" ContentType="image/jpeg"/><Default Extension="gif" ContentType="image/gif"/><Default Extension="webp" ContentType="image/webp"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>`;
+  const pkgRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`;
+  const docRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>${rels.join('')}</Relationships>`;
+  return zipBuffers([
+    { name: '[Content_Types].xml', data: contentTypes },
+    { name: '_rels/.rels', data: pkgRels },
+    { name: 'word/document.xml', data: doc },
+    { name: 'word/styles.xml', data: DOCX_STYLES },
+    { name: 'word/_rels/document.xml.rels', data: docRels },
+    ...media.map((mm) => ({ name: 'word/media/' + mm.name, data: mm.data })),
+  ]);
+}
+function buildKeyDocx(exam, variants) {
+  const codes = variants.map((v) => v.code);
+  const firstW = 900;
+  const colW = Math.max(700, Math.floor((15480 - firstW) / Math.max(1, codes.length)));
+  const widths = [firstW, ...codes.map(() => colW)];
+  const C = { align: 'center' };
+  let rows = '<w:tr>' + wCell('Câu', { bold: 1, ...C, w: firstW }) + codes.map((c) => wCell('Mã ' + c, { bold: 1, ...C, w: colW })).join('') + '</w:tr>';
+  const section = (label) => '<w:tr>' + wCell(label, { bold: 1, shade: 'EDEDED', span: codes.length + 1, w: firstW }) + '</w:tr>';
+  const maxP1 = Math.max(0, ...variants.map((v) => v.part1.length));
+  if (maxP1) {
+    rows += section('PHẦN I');
+    for (let i = 0; i < maxP1; i++) rows += '<w:tr>' + wCell(String(i + 1), { ...C, w: firstW }) + variants.map((v) => wCell(v.part1[i] ? v.part1[i].answer : '', { ...C, w: colW })).join('') + '</w:tr>';
+  }
+  const maxP2 = Math.max(0, ...variants.map((v) => v.part2.length));
+  if (maxP2) {
+    rows += section('PHẦN II');
+    for (let i = 0; i < maxP2; i++) rows += '<w:tr>' + wCell(String(i + 1), { ...C, w: firstW }) + variants.map((v) => wCell(v.part2[i] ? v.part2[i].items.map((it) => it.answer).join(' ') : '', { ...C, w: colW })).join('') + '</w:tr>';
+  }
+  const maxP3 = Math.max(0, ...variants.map((v) => v.part3.length));
+  if (maxP3) {
+    rows += section('PHẦN III');
+    for (let i = 0; i < maxP3; i++) rows += '<w:tr>' + wCell(String(i + 1), { ...C, w: firstW }) + variants.map((v) => wCell(v.part3[i] ? String(v.part3[i].answer) : '', { ...C, w: colW })).join('') + '</w:tr>';
+  }
+  let body = '';
+  body += wP('BẢNG ĐÁP ÁN', { bold: 1, sz: 32, align: 'center' });
+  body += wP(String(exam.title || '').replace(/\s*[–—-]\s*Mã đề\s*\d+\s*$/i, ''), { bold: 1, sz: 26, align: 'center' });
+  body += wP([exam.subject ? 'Môn: ' + exam.subject : '', exam.grade || ''].filter(Boolean).join('   •   '), { align: 'center', sz: 26 });
+  body += wTable(widths, rows);
+  if (variants.some((v) => v.part4.length)) body += wP('Phần IV (tự luận): giáo viên tự chấm theo đáp án và thang điểm của đề gốc.', { sz: 26 });
+  const sectPr = `<w:sectPr><w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/><w:pgMar w:top="680" w:right="680" w:bottom="680" w:left="680" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>`;
+  const doc = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${body}${sectPr}</w:body></w:document>`;
+  const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>`;
+  const pkgRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`;
+  const docRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`;
+  return zipBuffers([
+    { name: '[Content_Types].xml', data: contentTypes },
+    { name: '_rels/.rels', data: pkgRels },
+    { name: 'word/document.xml', data: doc },
+    { name: 'word/styles.xml', data: DOCX_STYLES },
+    { name: 'word/_rels/document.xml.rels', data: docRels },
+  ]);
+}
+
 // Trang thông báo đơn giản cho trang in (đề không tồn tại / đề đang đóng)
 function renderPrintNotice(title, msg) {
   return `<!DOCTYPE html>
@@ -3028,6 +3224,29 @@ const handler = async (req, res) => {
         exam.essayAuto = body.essayAuto;
         await saveExams(exams);
         return send(res, 200, { ok: true, exam: examSummary(exam, subs) });
+      }
+
+      // Trộn đề: sinh bộ mã đề để in giấy từ một đề gốc (tab Trộn đề).
+      const shuffleExportMatch = p.match(/^\/api\/admin\/exams\/([a-z0-9-]+)\/shuffle-export$/i);
+      if (shuffleExportMatch && req.method === 'POST') {
+        const body = await readBody(req);
+        const exams = await loadExams(); const exam = exams.find((e) => e.id === shuffleExportMatch[1]);
+        if (!exam || !canManage(exam)) return send(res, 404, { error: 'Không tìm thấy đề' });
+        const count = Math.min(24, Math.max(1, parseInt(body && body.count, 10) || 4));
+        const start = Math.min(989, Math.max(1, parseInt(body && body.startCode, 10) || 101));
+        const variants = [];
+        for (let i = 0; i < count; i++) variants.push(makeVariant(exam, start + i));
+        const imgStore = await loadExamImages().catch(() => ({}));
+        const files = [];
+        for (const v of variants) files.push({ name: `de-${v.code}.docx`, data: await buildExamDocx(exam, v, imgStore) });
+        files.push({ name: 'bang-dap-an.docx', data: buildKeyDocx(exam, variants) });
+        const zip = zipBuffers(files);
+        res.writeHead(200, {
+          'Content-Type': 'application/zip',
+          'Content-Disposition': `attachment; filename="tron-de-${exam.id}.zip"`,
+          'Content-Length': zip.length,
+        });
+        return res.end(zip);
       }
       // Bật/tắt yêu cầu mã học sinh cho một đề.
       const codeSettingsMatch = p.match(/^\/api\/admin\/exams\/([a-z0-9-]+)\/code-settings$/i);
