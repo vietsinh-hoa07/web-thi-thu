@@ -52,13 +52,12 @@ async function showPanel() {
   if (meCache.role === 'admin') {
     $('usersCard').style.display = 'block';
     $('userListCard').style.display = 'block';
-    $('usageCard').style.display = 'block';
+    $('tabBtnUsage').style.display = '';
     loadUsers();
-    loadUsageStats();
   } else {
     $('usersCard').style.display = 'none';
     $('userListCard').style.display = 'none';
-    $('usageCard').style.display = 'none';
+    $('tabBtnUsage').style.display = 'none';
     // Giáo viên thường: bỏ ô tích, hiện luôn form tạo mã cho HS.
     $('scEnableLabel').style.display = 'none';
     $('scBody').style.display = 'block';
@@ -1479,8 +1478,12 @@ async function doQuickShuffle() {
 }
 document.getElementById('shQGoBtn').addEventListener('click', doQuickShuffle);
 
-// Thống kê sử dụng (chỉ quản trị): số đề đã đưa lên + số lượt HS nộp theo
-// từng giáo viên, máy chủ tự tính lại mỗi lần mở tab.
+// Thống kê sử dụng (chỉ quản trị): hiện trong cửa sổ nổi mở từ ô tab
+// "Thống kê sử dụng"; máy chủ tự tính lại số liệu mỗi lần mở.
+window.openUsageModal = () => { $('usageModal').style.display = 'block'; loadUsageStats(); };
+window.closeUsageModal = () => { $('usageModal').style.display = 'none'; };
+$('usageModalClose').addEventListener('click', window.closeUsageModal);
+$('usageModal').addEventListener('click', (e) => { if (e.target === $('usageModal')) window.closeUsageModal(); });
 async function loadUsageStats() {
   const box = document.getElementById('usageStats');
   if (!box) return;

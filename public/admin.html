@@ -51,6 +51,7 @@
       <button class="tabbtn" id="tabBtnMatrix" onclick="switchTab('matrix')"><span class="tab-ic">🧮</span><span class="tab-tx">Ma trận & đặc tả</span></button>
       <button class="tabbtn" id="tabBtnAccounts" onclick="switchTab('accounts')"><span class="tab-ic">🪪</span><span class="tab-tx">TK GV và HS</span></button>
       <button class="tabbtn" id="tabBtnShuffle" onclick="switchTab('shuffle')"><span class="tab-ic">🔀</span><span class="tab-tx">Trộn đề</span></button>
+      <button class="tabbtn" id="tabBtnUsage" style="display:none" onclick="openUsageModal()"><span class="tab-ic">👥</span><span class="tab-tx">Thống kê sử dụng</span></button>
     </div>
 
     <!-- TAB: Tải đề lên -->
@@ -135,11 +136,6 @@
     <div class="card" id="userListCard" style="display:none">
       <h3>📋 Danh sách tài khoản giáo viên</h3>
       <div id="userList">Đang tải…</div>
-    </div>
-    <div class="card" id="usageCard" style="display:none">
-      <h3>📊 Thống kê sử dụng</h3>
-      <p class="muted">Số đề mỗi giáo viên đã đưa lên và số lượt học sinh nộp bài trên các đề đó, tự cập nhật mỗi lần mở. Quản trị chỉ xem số liệu này, không xem nội dung đề và bài nộp của giáo viên khác.</p>
-      <div id="usageStats">Đang tải…</div>
     </div>
     </div><!-- /tabAccounts -->
 
@@ -272,6 +268,14 @@
   <div style="background:#fff;border-radius:12px;max-width:760px;margin:24px auto;padding:16px;position:relative">
     <button class="btn secondary small" id="subModalClose" style="position:absolute;top:10px;right:10px">✕ Đóng</button>
     <div id="subModalBody"></div>
+  </div>
+</div>
+<div id="usageModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:1000;overflow:auto;padding:12px">
+  <div style="background:#fff;border-radius:12px;max-width:760px;margin:24px auto;padding:16px;position:relative">
+    <button class="btn secondary small" id="usageModalClose" style="position:absolute;top:10px;right:10px">✕ Đóng</button>
+    <h3 style="margin-top:0">📊 Thống kê sử dụng</h3>
+    <p class="muted">Số đề mỗi giáo viên đã đưa lên, số lượt học sinh nộp bài, số lượt trộn đề và số ma trận đã tạo — tự cập nhật mỗi lần mở. Quản trị chỉ xem số liệu này, không xem nội dung đề và bài nộp của giáo viên khác.</p>
+    <div id="usageStats">Đang tải…</div>
   </div>
 </div>
 <script src="/admin.js"></script>
