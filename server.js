@@ -2459,7 +2459,7 @@ async function buildExamDocx(exam, variant, imgStore) {
     let cx = 1980000, cy = 1485000;
     if (dims && dims.w > 0 && dims.h > 0) { const sc = Math.min(1, cx / (dims.w * 9525)); cx = Math.round(dims.w * 9525 * sc); cy = Math.round(dims.h * 9525 * sc); }
     const n = media.length;
-    return `<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${n}" name="${name}"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${n}" name="${name}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="${id}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></w:drawing></w:r></w:p>`;
+    return `<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${n}" name="${name}"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${n}" name="${name}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="${id}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`;
   }
   const head = exam.header || {};
   const soLine = head.so ? String(head.so).toUpperCase() : 'SỞ GD&ĐT ..............................';
@@ -3233,7 +3233,7 @@ const handler = async (req, res) => {
         const exams = await loadExams(); const exam = exams.find((e) => e.id === shuffleExportMatch[1]);
         if (!exam || !canManage(exam)) return send(res, 404, { error: 'Không tìm thấy đề' });
         const count = Math.min(24, Math.max(1, parseInt(body && body.count, 10) || 4));
-        const start = Math.min(989, Math.max(1, parseInt(body && body.startCode, 10) || 101));
+        const start = Math.min(9999, Math.max(1, parseInt(body && body.startCode, 10) || 101));
         const variants = [];
         for (let i = 0; i < count; i++) variants.push(makeVariant(exam, start + i));
         const imgStore = await loadExamImages().catch(() => ({}));
