@@ -133,7 +133,8 @@
         <div style="flex:1;min-width:120px"><label for="mxGradeSel">Lớp</label><select id="mxGradeSel" style="margin:0"><option value="">— Chọn lớp —</option><option>Lớp 10</option><option>Lớp 11</option><option>Lớp 12</option><option value="__custom">Khác (tự nhập)…</option></select><input type="text" id="mxGradeCustom" placeholder="Nhập lớp" style="margin:6px 0 0;display:none"></div>
         <div style="flex:1;min-width:120px"><label for="mxDuration">Thời gian (phút)</label><input type="number" id="mxDuration" min="1" max="300" placeholder="45" style="margin:0"></div>
       </div>
-      <p class="muted" style="margin:10px 0 4px"><b>Cấu trúc đề</b> (số câu và tổng điểm từng phần):</p>
+      <p style="margin:10px 0 2px"><label style="font-weight:normal"><input type="checkbox" id="mxHasP4" style="width:auto;margin:0 6px 0 0">Đề có Phần IV (tự luận)</label></p>
+      <p class="muted" style="margin:4px 0"><b>Cấu trúc đề</b> (số câu và tổng điểm từng phần):</p>
       <div class="flex">
         <div style="flex:1;min-width:130px"><label for="mxP1">Phần I — số câu</label><input type="number" id="mxP1" min="0" max="100" style="margin:0"></div>
         <div style="flex:1;min-width:130px"><label for="mxP1Pts">Phần I — điểm</label><input type="number" id="mxP1Pts" min="0" max="10" step="0.25" style="margin:0"></div>
@@ -141,8 +142,8 @@
         <div style="flex:1;min-width:130px"><label for="mxP2Pts">Phần II — điểm</label><input type="number" id="mxP2Pts" min="0" max="10" step="0.25" style="margin:0"></div>
         <div style="flex:1;min-width:130px"><label for="mxP3">Phần III — số câu</label><input type="number" id="mxP3" min="0" max="100" style="margin:0"></div>
         <div style="flex:1;min-width:130px"><label for="mxP3Pts">Phần III — điểm</label><input type="number" id="mxP3Pts" min="0" max="10" step="0.25" style="margin:0"></div>
-        <div style="flex:1;min-width:130px"><label for="mxP4">Phần IV (tự luận) — số câu</label><input type="number" id="mxP4" min="0" max="100" style="margin:0"></div>
-        <div style="flex:1;min-width:130px"><label for="mxP4Pts">Phần IV — điểm</label><input type="number" id="mxP4Pts" min="0" max="10" step="0.25" style="margin:0"></div>
+        <div id="mxP4Wrap" style="flex:1;min-width:130px"><label for="mxP4">Phần IV (tự luận) — số câu</label><input type="number" id="mxP4" min="0" max="100" style="margin:0"></div>
+        <div id="mxP4PtsWrap" style="flex:1;min-width:130px"><label for="mxP4Pts">Phần IV — điểm</label><input type="number" id="mxP4Pts" min="0" max="10" step="0.25" style="margin:0"></div>
       </div>
       <div id="mxRows" style="margin-top:12px"></div>
       <button class="btn secondary small" id="mxAddRowBtn" type="button">+ Thêm nội dung</button>

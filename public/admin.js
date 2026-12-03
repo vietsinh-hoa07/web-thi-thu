@@ -1225,10 +1225,13 @@ function mxBlankRow() {
   for (const [pt] of MX_PT) { counts[pt] = {}; for (const [lv] of MX_LV) counts[pt][lv] = 0; }
   return { unit: '', counts, spec: { NB: '', TH: '', VD: '', VDC: '' } };
 }
+function mxParts() { return ($('mxHasP4') && $('mxHasP4').checked) ? MX_PT : MX_PT.slice(0, 3); }
+function mxApplyP4() { const on = $('mxHasP4').checked; $('mxP4Wrap').style.display = on ? '' : 'none'; $('mxP4PtsWrap').style.display = on ? '' : 'none'; }
 function mxStructureFromForm() {
+  const hasP4 = $('mxHasP4').checked;
   return {
-    p1: +$('mxP1').value || 0, p2: +$('mxP2').value || 0, p3: +$('mxP3').value || 0, p4: +$('mxP4').value || 0,
-    p1Points: +$('mxP1Pts').value || 0, p2Points: +$('mxP2Pts').value || 0, p3Points: +$('mxP3Pts').value || 0, p4Points: +$('mxP4Pts').value || 0,
+    p1: +$('mxP1').value || 0, p2: +$('mxP2').value || 0, p3: +$('mxP3').value || 0, p4: hasP4 ? (+$('mxP4').value || 0) : 0,
+    p1Points: +$('mxP1Pts').value || 0, p2Points: +$('mxP2Pts').value || 0, p3Points: +$('mxP3Pts').value || 0, p4Points: hasP4 ? (+$('mxP4Pts').value || 0) : 0,
   };
 }
 function mxPerQ(s, pt) { return s[pt] > 0 ? (s[pt + 'Points'] || 0) / s[pt] : 0; }
@@ -1279,6 +1282,8 @@ function mxFillEditor(m) {
   const s = m.structure || {};
   $('mxP1').value = s.p1 ?? 18; $('mxP2').value = s.p2 ?? 4; $('mxP3').value = s.p3 ?? 6; $('mxP4').value = s.p4 ?? 0;
   $('mxP1Pts').value = s.p1Points ?? 4.5; $('mxP2Pts').value = s.p2Points ?? 4; $('mxP3Pts').value = s.p3Points ?? 1.5; $('mxP4Pts').value = s.p4Points ?? 0;
+  $('mxHasP4').checked = !!(m.hasP4 ?? ((s.p4 || 0) > 0 || (m.rows || []).some((r) => MX_LV.some(([lv]) => (((r.counts || {}).p4 || {})[lv] || 0) > 0))));
+  mxApplyP4();
   if (!m.id) { const ch = mxChaptersFor(); if (ch && m.rows && m.rows[0]) m.rows[0].unit = ch.list[0]; }
   mxRenderRows();
   mxUpdateSummary();
@@ -1303,7 +1308,7 @@ function mxRenderRows() {
         ${mxUnitControl(r, i)}
         <button class="btn danger small mx-delrow" data-i="${i}" type="button">Xoá dòng</button>
       </div>
-      ${MX_PT.map(([pt, pl]) => `
+      ${mxParts().map(([pt, pl]) => `
       <div style="margin-top:10px">
         <div><b>${pl} — số câu</b></div>
         <div class="flex" style="flex-wrap:nowrap;gap:6px;margin-top:2px">
@@ -1340,6 +1345,7 @@ function mxCollect() {
     id: mxCurrent.id || undefined,
     title: $('mxTitle').value.trim(), subject: mxSubjectValue(),
     grade: mxGradeValue(), durationMin: +$('mxDuration').value || '',
+    hasP4: $('mxHasP4').checked,
     structure: mxStructureFromForm(), rows,
   };
 }
@@ -1357,7 +1363,7 @@ function mxUpdateSummary() {
   const chk = (got, want, label) => `${label}: ${got}/${want} câu ${got === want ? '✔' : '⚠️ lệch'}`;
   $('mxSummary').innerHTML =
     `<b>Tổng: ${totQ} câu — ${mxFmt(totP)} điểm.</b> ` +
-    MX_PT.map(([pt, pl]) => chk(perPart[pt], s[pt], pl)).join(' • ') + '<br>' +
+    mxParts().map(([pt, pl]) => chk(perPart[pt], s[pt], pl)).join(' • ') + '<br>' +
     'Tỉ lệ theo điểm: ' + MX_LV.map(([lv, ln]) => `${ln} ${totP > 0 ? mxFmt(lvP[lv] / totP * 100) : 0}%`).join(' • ');
 }
 $('mxRows').addEventListener('input', mxUpdateSummary);
@@ -1369,6 +1375,7 @@ $('mxRows').addEventListener('click', (e) => {
   mxRenderRows(); mxUpdateSummary();
 });
 for (const id of ['mxP1', 'mxP2', 'mxP3', 'mxP4', 'mxP1Pts', 'mxP2Pts', 'mxP3Pts', 'mxP4Pts']) $(id).addEventListener('input', mxUpdateSummary);
+$('mxHasP4').addEventListener('change', () => { mxApplyP4(); if (mxCurrent) { mxCurrent.rows = mxCollect().rows; mxRenderRows(); mxUpdateSummary(); } });
 for (const [selId, customId] of [['mxSubjectSel', 'mxSubjectCustom'], ['mxGradeSel', 'mxGradeCustom']]) {
   $(selId).addEventListener('change', () => { $(customId).style.display = $(selId).value === '__custom' ? 'block' : 'none'; mxRefreshChapterList(); });
   $(customId).addEventListener('change', mxRefreshChapterList);
