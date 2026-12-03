@@ -49,6 +49,8 @@
       <button class="tabbtn" id="tabBtnSettings" onclick="switchTab('settings')">Cài đặt đề</button>
       <button class="tabbtn" id="tabBtnOpen" onclick="switchTab('open')">Các đề đang mở</button>
       <button class="tabbtn" id="tabBtnResults" onclick="switchTab('results')">Kết quả thi HS</button>
+      <button class="tabbtn" id="tabBtnMatrix" onclick="switchTab('matrix')">Ma trận & đặc tả</button>
+      <button class="tabbtn" id="tabBtnCodes" onclick="switchTab('codes')">Tạo mã cho HS</button>
       <button class="tabbtn" id="tabBtnUsers" onclick="switchTab('users')" style="display:none">Tài khoản giáo viên</button>
     </div>
 
@@ -94,10 +96,13 @@
       <h3>📚 Danh sách đề</h3>
       <div id="examList">Đang tải…</div>
     </div>
-    <!-- Mã học sinh chống nhập hộ (tuỳ chọn) -->
+    </div><!-- /tabSettings -->
+
+    <!-- TAB: Tạo mã cho HS (chống nhập hộ) -->
+    <div id="tabCodes" style="display:none">
     <div class="card">
-      <h3>🔑 Mã học sinh (chống nhập hộ)</h3>
-      <p class="muted">Nạp danh sách lớp một lần — mỗi dòng một học sinh theo dạng <b>Họ tên | Lớp</b> (hoặc chỉ họ tên rồi chọn lớp mặc định bên dưới). Mỗi học sinh nhận một mã 6 số. Sau đó bật "Bắt buộc mã học sinh" ở từng đề phía trên: học sinh nhập mã thì họ tên và lớp tự hiện, không tự gõ hộ nhau được. Đề nào không cần thì cứ để tắt.</p>
+      <h3>🔑 Tạo mã cho HS (chống nhập hộ)</h3>
+      <p class="muted">Nạp danh sách lớp một lần — mỗi dòng một học sinh theo dạng <b>Họ tên | Lớp</b> (hoặc chỉ họ tên rồi chọn lớp mặc định bên dưới). Mỗi học sinh nhận một mã 6 số. Sau đó bật "Bắt buộc mã học sinh" ở từng đề trong tab Cài đặt đề: học sinh nhập mã thì họ tên và lớp tự hiện, không tự gõ hộ nhau được. Đề nào không cần thì cứ để tắt.</p>
       <div class="flex" style="align-items:flex-end">
         <div style="flex:1;min-width:220px"><label for="stuCodeClass">Lớp mặc định (khi dòng không ghi lớp)</label>
         <input type="text" id="stuCodeClass" placeholder="Ví dụ: 12A1" style="margin:0"></div>
@@ -110,7 +115,45 @@
       <p id="stuCodeMsg"></p>
       <div id="stuCodeList" class="muted">Đang tải…</div>
     </div>
-    </div><!-- /tabSettings -->
+    </div><!-- /tabCodes -->
+
+    <!-- TAB: Ma trận & đặc tả -->
+    <div id="tabMatrix" style="display:none">
+    <div class="card">
+      <h3>🧮 Ma trận & bản đặc tả đề kiểm tra</h3>
+      <p class="muted">Soạn ma trận theo nội dung và mức độ, web tự tính tổng câu, tổng điểm và tỉ lệ %. Lưu theo tài khoản, in ra giấy hoặc lưu PDF để nộp tổ chuyên môn.</p>
+      <button class="btn small" id="mxNewBtn">+ Tạo ma trận mới</button>
+      <div id="matrixList" style="margin-top:10px">Đang tải…</div>
+    </div>
+    <div class="card" id="mxEditor" style="display:none">
+      <h3 id="mxEditorTitle">Soạn ma trận</h3>
+      <label for="mxTitle">Tên bài kiểm tra</label>
+      <input type="text" id="mxTitle" placeholder="Ví dụ: Kiểm tra giữa kì 1 — Hoá học 12">
+      <div class="flex">
+        <div style="flex:1;min-width:140px"><label for="mxSubject">Môn</label><input type="text" id="mxSubject" placeholder="Hoá học" style="margin:0"></div>
+        <div style="flex:1;min-width:120px"><label for="mxGrade">Lớp</label><input type="text" id="mxGrade" placeholder="Lớp 12" style="margin:0"></div>
+        <div style="flex:1;min-width:120px"><label for="mxDuration">Thời gian (phút)</label><input type="number" id="mxDuration" min="1" max="300" placeholder="45" style="margin:0"></div>
+      </div>
+      <p class="muted" style="margin:10px 0 4px"><b>Cấu trúc đề</b> (số câu và tổng điểm từng phần):</p>
+      <div class="flex">
+        <div style="flex:1;min-width:130px"><label for="mxP1">Phần I — số câu</label><input type="number" id="mxP1" min="0" max="100" style="margin:0"></div>
+        <div style="flex:1;min-width:130px"><label for="mxP1Pts">Phần I — điểm</label><input type="number" id="mxP1Pts" min="0" max="10" step="0.25" style="margin:0"></div>
+        <div style="flex:1;min-width:130px"><label for="mxP2">Phần II — số câu</label><input type="number" id="mxP2" min="0" max="100" style="margin:0"></div>
+        <div style="flex:1;min-width:130px"><label for="mxP2Pts">Phần II — điểm</label><input type="number" id="mxP2Pts" min="0" max="10" step="0.25" style="margin:0"></div>
+        <div style="flex:1;min-width:130px"><label for="mxP3">Phần III — số câu</label><input type="number" id="mxP3" min="0" max="100" style="margin:0"></div>
+        <div style="flex:1;min-width:130px"><label for="mxP3Pts">Phần III — điểm</label><input type="number" id="mxP3Pts" min="0" max="10" step="0.25" style="margin:0"></div>
+      </div>
+      <div id="mxRows" style="margin-top:12px"></div>
+      <button class="btn secondary small" id="mxAddRowBtn" type="button">+ Thêm nội dung</button>
+      <div id="mxSummary" class="muted" style="margin-top:12px"></div>
+      <div class="flex" style="margin-top:10px">
+        <button class="btn small" id="mxSaveBtn">💾 Lưu ma trận</button>
+        <button class="btn secondary small" id="mxPrintBtn">🖨 In ma trận & đặc tả</button>
+        <button class="btn danger small" id="mxDeleteBtn">Xoá ma trận này</button>
+      </div>
+      <p id="mxMsg"></p>
+    </div>
+    </div><!-- /tabMatrix -->
 
     <!-- TAB: Các đề đang mở (gửi link cho học sinh) -->
     <div id="tabOpen" style="display:none">

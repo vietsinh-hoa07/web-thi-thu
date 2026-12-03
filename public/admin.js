@@ -66,8 +66,8 @@ async function showPanel() {
 // ----- Tab: chuyển qua lại giữa Tải đề lên / Cài đặt đề / Các đề đang mở / Kết quả thi HS / Tài khoản giáo viên -----
 // Chỉ ẩn/hiện, không tải lại dữ liệu nên trạng thái đang mở (bài nộp, form...) được giữ nguyên.
 window.switchTab = (name) => {
-  const panels = { upload: $('tabUpload'), settings: $('tabSettings'), open: $('tabOpen'), results: $('tabResults'), users: $('tabUsers') };
-  const btns = { upload: $('tabBtnUpload'), settings: $('tabBtnSettings'), open: $('tabBtnOpen'), results: $('tabBtnResults'), users: $('tabBtnUsers') };
+  const panels = { upload: $('tabUpload'), settings: $('tabSettings'), open: $('tabOpen'), results: $('tabResults'), users: $('tabUsers'), matrix: $('tabMatrix'), codes: $('tabCodes') };
+  const btns = { upload: $('tabBtnUpload'), settings: $('tabBtnSettings'), open: $('tabBtnOpen'), results: $('tabBtnResults'), users: $('tabBtnUsers'), matrix: $('tabBtnMatrix'), codes: $('tabBtnCodes') };
   for (const k of Object.keys(panels)) {
     panels[k].style.display = k === name ? 'block' : 'none';
     btns[k].classList.toggle('active', k === name);
@@ -76,6 +76,8 @@ window.switchTab = (name) => {
   // trang quản lý mở lại đúng mục đó, không nhảy về mục mặc định.
   try { sessionStorage.setItem('adminTab', name); } catch { /* bỏ qua nếu trình duyệt chặn */ }
   if (name === 'open') renderShareList();
+  if (name === 'matrix') loadMatrixList();
+  if (name === 'codes') loadStudentCodes();
 };
 
 // ----- Tab Các đề đang mở: danh sách đề đang mở để gửi link cho học sinh -----
@@ -1201,6 +1203,181 @@ $('repCsvBtn').addEventListener('click', () => {
   a.download = 'bao-cao-chuyen-can-tien-bo.csv';
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+});
+
+// ----- Ma trận & bản đặc tả -----
+const MX_LV = [['NB', 'Nhận biết'], ['TH', 'Thông hiểu'], ['VD', 'Vận dụng'], ['VDC', 'Vận dụng cao']];
+const MX_PT = [['p1', 'Phần I'], ['p2', 'Phần II'], ['p3', 'Phần III']];
+const MX_SPEC_PH = {
+  NB: 'Nhận biết được… (nêu được, nhận ra được kiến thức cơ bản)',
+  TH: 'Hiểu được… (giải thích được, phân biệt được, so sánh được)',
+  VD: 'Vận dụng được… (áp dụng kiến thức vào bài toán quen thuộc)',
+  VDC: 'Vận dụng cao… (phân tích, tổng hợp; bài toán mới hoặc gắn thực tiễn)',
+};
+let mxCurrent = null;
+
+function mxBlankRow() {
+  const counts = {};
+  for (const [pt] of MX_PT) { counts[pt] = {}; for (const [lv] of MX_LV) counts[pt][lv] = 0; }
+  return { unit: '', counts, spec: { NB: '', TH: '', VD: '', VDC: '' } };
+}
+function mxStructureFromForm() {
+  return {
+    p1: +$('mxP1').value || 0, p2: +$('mxP2').value || 0, p3: +$('mxP3').value || 0,
+    p1Points: +$('mxP1Pts').value || 0, p2Points: +$('mxP2Pts').value || 0, p3Points: +$('mxP3Pts').value || 0,
+  };
+}
+function mxPerQ(s, pt) { return s[pt] > 0 ? (s[pt + 'Points'] || 0) / s[pt] : 0; }
+function mxFmt(x) { return String(Math.round((Number(x) || 0) * 100) / 100).replace('.', ','); }
+
+async function loadMatrixList() {
+  const box = $('matrixList');
+  try {
+    const list = await api('/api/admin/matrices');
+    box.innerHTML = list.length ? list.map((m) => `
+      <div class="flex" style="justify-content:space-between;border-bottom:1px dashed #e2e8f0;padding:6px 0">
+        <span><b>${esc(m.title)}</b> <span class="muted">${esc([m.subject, m.grade].filter(Boolean).join(' • '))} — ${m.rows} nội dung — sửa ${m.updatedAt ? new Date(m.updatedAt).toLocaleDateString('vi-VN') : ''}</span></span>
+        <span class="flex">
+          <button class="btn secondary small" data-mx-open="${m.id}">Mở</button>
+          <button class="btn secondary small" data-mx-print="${m.id}">🖨 In</button>
+          <button class="btn danger small" data-mx-del="${m.id}">Xoá</button>
+        </span>
+      </div>`).join('') : '<p class="muted">Chưa có ma trận nào — bấm "Tạo ma trận mới" để bắt đầu.</p>';
+  } catch (e) { box.textContent = 'Không tải được danh sách ma trận: ' + e.message; }
+}
+$('matrixList').addEventListener('click', (e) => {
+  const open = e.target.closest('[data-mx-open]');
+  const print = e.target.closest('[data-mx-print]');
+  const del = e.target.closest('[data-mx-del]');
+  if (open) mxOpenEditor(open.dataset.mxOpen);
+  if (print) window.open('/print-matrix/' + print.dataset.mxPrint, '_blank');
+  if (del) mxDeleteMatrix(del.dataset.mxDel);
+});
+async function mxDeleteMatrix(id) {
+  if (!confirm('Xoá hẳn ma trận này?')) return;
+  try {
+    await api('/api/admin/matrices/' + id, { method: 'DELETE' });
+    if (mxCurrent && mxCurrent.id === id) { mxCurrent = null; $('mxEditor').style.display = 'none'; }
+    loadMatrixList();
+  } catch (e) { alert('Xoá thất bại: ' + e.message); }
+}
+function mxFillEditor(m) {
+  mxCurrent = m;
+  $('mxEditor').style.display = 'block';
+  $('mxEditorTitle').textContent = m.id ? 'Sửa ma trận: ' + m.title : 'Soạn ma trận mới';
+  $('mxTitle').value = m.title || '';
+  $('mxSubject').value = m.subject || '';
+  $('mxGrade').value = m.grade || '';
+  $('mxDuration').value = m.durationMin || '';
+  const s = m.structure || {};
+  $('mxP1').value = s.p1 ?? 18; $('mxP2').value = s.p2 ?? 4; $('mxP3').value = s.p3 ?? 6;
+  $('mxP1Pts').value = s.p1Points ?? 4.5; $('mxP2Pts').value = s.p2Points ?? 4; $('mxP3Pts').value = s.p3Points ?? 1.5;
+  mxRenderRows();
+  mxUpdateSummary();
+  $('mxMsg').textContent = '';
+  $('mxEditor').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+function mxRenderRows() {
+  $('mxRows').innerHTML = (mxCurrent.rows || []).map((r, i) => `
+    <div class="mxrow" style="border:1px solid #e2e8f0;border-radius:10px;padding:10px;margin-bottom:10px">
+      <div class="flex">
+        <input type="text" class="mx-unit" data-i="${i}" value="${esc(r.unit || '')}" placeholder="Nội dung ${i + 1} (chương/bài)…" style="flex:1;margin:0">
+        <button class="btn danger small mx-delrow" data-i="${i}" type="button">Xoá dòng</button>
+      </div>
+      ${MX_PT.map(([pt, pl]) => `
+      <div class="flex" style="align-items:center;margin-top:8px">
+        <span style="min-width:64px"><b>${pl}</b></span>
+        ${MX_LV.map(([lv, ln]) => `<label style="margin:0;font-weight:normal">${ln}<input type="number" class="mx-cnt" data-i="${i}" data-p="${pt}" data-lv="${lv}" value="${(r.counts[pt] || {})[lv] || 0}" min="0" max="99" style="width:64px;margin:2px 10px 0 0"></label>`).join('')}
+      </div>`).join('')}
+      <details style="margin-top:8px">
+        <summary class="muted" style="cursor:pointer">Câu chữ bản đặc tả của nội dung này</summary>
+        ${MX_LV.map(([lv, ln]) => `<label style="font-weight:normal">${ln}<textarea class="mx-spec" data-i="${i}" data-lv="${lv}" rows="2" placeholder="${esc(MX_SPEC_PH[lv])}">${esc((r.spec || {})[lv] || '')}</textarea></label>`).join('')}
+      </details>
+    </div>`).join('');
+}
+function mxCollect() {
+  const rows = (mxCurrent.rows || []).map((r, i) => {
+    const unit = document.querySelector(`.mx-unit[data-i="${i}"]`);
+    const counts = {};
+    for (const [pt] of MX_PT) {
+      counts[pt] = {};
+      for (const [lv] of MX_LV) {
+        const inp = document.querySelector(`.mx-cnt[data-i="${i}"][data-p="${pt}"][data-lv="${lv}"]`);
+        counts[pt][lv] = inp ? Math.max(0, Math.round(+inp.value || 0)) : 0;
+      }
+    }
+    const spec = {};
+    for (const [lv] of MX_LV) {
+      const ta = document.querySelector(`.mx-spec[data-i="${i}"][data-lv="${lv}"]`);
+      spec[lv] = ta ? ta.value : '';
+    }
+    return { unit: unit ? unit.value : '', counts, spec };
+  });
+  return {
+    id: mxCurrent.id || undefined,
+    title: $('mxTitle').value.trim(), subject: $('mxSubject').value.trim(),
+    grade: $('mxGrade').value.trim(), durationMin: +$('mxDuration').value || '',
+    structure: mxStructureFromForm(), rows,
+  };
+}
+function mxUpdateSummary() {
+  if (!mxCurrent) return;
+  const data = mxCollect();
+  const s = data.structure;
+  const perPart = { p1: 0, p2: 0, p3: 0 };
+  const lvP = { NB: 0, TH: 0, VD: 0, VDC: 0 };
+  let totQ = 0, totP = 0;
+  for (const r of data.rows) for (const [pt] of MX_PT) for (const [lv] of MX_LV) {
+    const c = r.counts[pt][lv] || 0;
+    perPart[pt] += c; totQ += c; totP += c * mxPerQ(s, pt); lvP[lv] += c * mxPerQ(s, pt);
+  }
+  const chk = (got, want, label) => `${label}: ${got}/${want} câu ${got === want ? '✔' : '⚠️ lệch'}`;
+  $('mxSummary').innerHTML =
+    `<b>Tổng: ${totQ} câu — ${mxFmt(totP)} điểm.</b> ` +
+    MX_PT.map(([pt, pl]) => chk(perPart[pt], s[pt], pl)).join(' • ') + '<br>' +
+    'Tỉ lệ theo điểm: ' + MX_LV.map(([lv, ln]) => `${ln} ${totP > 0 ? mxFmt(lvP[lv] / totP * 100) : 0}%`).join(' • ');
+}
+$('mxRows').addEventListener('input', mxUpdateSummary);
+$('mxRows').addEventListener('click', (e) => {
+  const del = e.target.closest('.mx-delrow');
+  if (!del) return;
+  mxCurrent.rows = mxCollect().rows;
+  mxCurrent.rows.splice(+del.dataset.i, 1);
+  mxRenderRows(); mxUpdateSummary();
+});
+for (const id of ['mxP1', 'mxP2', 'mxP3', 'mxP1Pts', 'mxP2Pts', 'mxP3Pts']) $(id).addEventListener('input', mxUpdateSummary);
+$('mxAddRowBtn').addEventListener('click', () => {
+  mxCurrent.rows = mxCollect().rows;
+  mxCurrent.rows.push(mxBlankRow());
+  mxRenderRows(); mxUpdateSummary();
+});
+$('mxNewBtn').addEventListener('click', () => {
+  mxFillEditor({ title: '', subject: '', grade: '', durationMin: '', structure: { p1: 18, p2: 4, p3: 6, p1Points: 4.5, p2Points: 4, p3Points: 1.5 }, rows: [mxBlankRow()] });
+});
+async function mxOpenEditor(id) {
+  try { mxFillEditor(await api('/api/admin/matrices/' + id)); }
+  catch (e) { alert('Không mở được ma trận: ' + e.message); }
+}
+$('mxSaveBtn').addEventListener('click', async () => {
+  const msg = $('mxMsg');
+  try {
+    const saved = await api('/api/admin/matrices', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(mxCollect()),
+    });
+    mxCurrent = saved;
+    $('mxEditorTitle').textContent = 'Sửa ma trận: ' + saved.title;
+    msg.className = 'ok'; msg.textContent = 'Đã lưu ma trận ✔';
+    loadMatrixList();
+  } catch (e) { msg.className = 'err'; msg.textContent = 'Lưu thất bại: ' + e.message; }
+});
+$('mxPrintBtn').addEventListener('click', () => {
+  if (!mxCurrent || !mxCurrent.id) { $('mxMsg').className = 'err'; $('mxMsg').textContent = 'Hãy bấm Lưu ma trận trước rồi mới in.'; return; }
+  window.open('/print-matrix/' + mxCurrent.id, '_blank');
+});
+$('mxDeleteBtn').addEventListener('click', () => {
+  if (!mxCurrent || !mxCurrent.id) { $('mxEditor').style.display = 'none'; mxCurrent = null; return; }
+  mxDeleteMatrix(mxCurrent.id);
 });
 
 // Nếu đã có cookie đăng nhập từ trước thì vào thẳng panel
