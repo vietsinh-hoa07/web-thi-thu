@@ -2210,27 +2210,146 @@ ${specRows || '<tr><td colspan="4">Chưa có nội dung nào có câu hỏi.</td
 </html>`;
 }
 
-// Bản Word (.doc) của ma trận: trang ngang A4, bảng khóa độ rộng cột cho Word xếp đẹp; không ghi tên giáo viên
-function renderMatrixWord(m) {
-  const full = renderPrintMatrix(m);
-  let body = full.slice(full.indexOf('<body>') + 6, full.lastIndexOf('</body>')).replace(/<div class="toolbar">[\s\S]*?<\/div>/, '');
-  body = body.replace(/\s*&nbsp;•&nbsp;\s*Giáo viên:[^<]*/, '').replace(/\s*•\s*Giáo viên:[^<]*/, '');
-  const cols = ['<col width="26">', '<col width="150">'].concat(Array(mxPartsFor(m).length * 4).fill('<col width="31">'), ['<col width="42">', '<col width="42">']).join('');
-  body = body.replace('<table>', '<table><colgroup>' + cols + '</colgroup>');
-  return `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">
-<head><meta charset="utf-8"><title>${esc(m.title || 'Ma tran de kiem tra')}</title>
-<!--[if gte mso 9]><xml><w:WordDocument><w:View>Print</w:View><w:Zoom>100</w:Zoom></w:WordDocument></xml><![endif]-->
-<style>
-@page { size: 29.7cm 21cm; margin: 1.2cm 1cm; mso-page-orientation: landscape; }
-body { font-family: "Times New Roman", Times, serif; font-size: 13pt; color: #000; }
-h1 { font-size: 16pt; text-align: center; text-transform: uppercase; margin: 6px 0 4px; }
-h2 { font-size: 14pt; text-transform: uppercase; margin: 18px 0 6px; }
-.meta { text-align: center; margin: 2px 0; }
-table { border-collapse: collapse; width: 100%; table-layout: fixed; }
-th, td { border: 1px solid #000; padding: 3px 4px; font-size: 11pt; vertical-align: middle; word-wrap: break-word; }
-td.c, th.c { text-align: center; }
-tr.unit td { background: #eeeeee; font-weight: bold; }
-</style></head><body>${body}</body></html>`;
+// ===== Xuất ma trận ra file .docx THẬT (chuẩn OOXML) =====
+// File .doc dạng HTML chỉ xếp đẹp trong Word trên máy tính; mở bằng WPS
+// trên điện thoại thì mất đường kẻ, mất trang ngang. File .docx chuẩn có
+// kẻ bảng và khổ trang nằm trong chính file nên WPS/Word ở đâu mở cũng
+// giống bản in. Gói zip viết tay bằng zlib có sẵn, không thêm thư viện.
+const CRC_TABLE = (() => { const t = []; for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(buf) { let c = 0xFFFFFFFF; for (let i = 0; i < buf.length; i++) c = CRC_TABLE[(c ^ buf[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+function zipBuffers(entries) {
+  const chunks = [], central = [];
+  let offset = 0;
+  for (const e of entries) {
+    const name = Buffer.from(e.name, 'utf8');
+    const data = Buffer.isBuffer(e.data) ? e.data : Buffer.from(e.data, 'utf8');
+    const comp = zlib.deflateRawSync(data);
+    const crc = crc32(data);
+    const lh = Buffer.alloc(30);
+    lh.writeUInt32LE(0x04034b50, 0); lh.writeUInt16LE(20, 4); lh.writeUInt16LE(0x0800, 6);
+    lh.writeUInt16LE(8, 8); lh.writeUInt32LE(crc, 14); lh.writeUInt32LE(comp.length, 18);
+    lh.writeUInt32LE(data.length, 22); lh.writeUInt16LE(name.length, 26);
+    chunks.push(lh, name, comp);
+    const ch = Buffer.alloc(46);
+    ch.writeUInt32LE(0x02014b50, 0); ch.writeUInt16LE(20, 4); ch.writeUInt16LE(20, 6);
+    ch.writeUInt16LE(0x0800, 8); ch.writeUInt16LE(8, 10); ch.writeUInt32LE(crc, 16);
+    ch.writeUInt32LE(comp.length, 20); ch.writeUInt32LE(data.length, 24); ch.writeUInt16LE(name.length, 28);
+    ch.writeUInt32LE(offset, 42);
+    central.push(ch, name);
+    offset += 30 + name.length + comp.length;
+  }
+  const cdSize = central.reduce((a, b) => a + b.length, 0);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(entries.length, 8); end.writeUInt16LE(entries.length, 10);
+  end.writeUInt32LE(cdSize, 12); end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...chunks, ...central, end]);
+}
+const xesc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+function wP(text, o = {}) {
+  const sz = o.sz || 22;
+  const rPr = `<w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman"/>${o.bold ? '<w:b/>' : ''}<w:sz w:val="${sz}"/><w:szCs w:val="${sz}"/></w:rPr>`;
+  const jc = o.align ? `<w:jc w:val="${o.align}"/>` : '';
+  const runs = String(text ?? '').split('\n').map((line, i) => `${i ? '<w:r><w:br/></w:r>' : ''}<w:r>${rPr}<w:t xml:space="preserve">${xesc(line)}</w:t></w:r>`).join('');
+  return `<w:p><w:pPr>${jc}${rPr}</w:pPr>${runs}</w:p>`;
+}
+function wCell(text, o = {}) {
+  const span = o.span ? `<w:gridSpan w:val="${o.span}"/>` : '';
+  const vm = o.vMerge === 'restart' ? '<w:vMerge w:val="restart"/>' : o.vMerge === 'cont' ? '<w:vMerge/>' : '';
+  const shd = o.shade ? `<w:shd w:val="clear" w:fill="${o.shade}"/>` : '';
+  return `<w:tc><w:tcPr><w:tcW w:w="${o.w || 0}" w:type="dxa"/>${span}${vm}${shd}<w:vAlign w:val="center"/></w:tcPr>${wP(text, o)}</w:tc>`;
+}
+function wTable(colWidths, rowsXml) {
+  const grid = colWidths.map((w) => `<w:gridCol w:w="${w}"/>`).join('');
+  const borders = ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map((b) => `<w:${b} w:val="single" w:sz="6" w:space="0" w:color="000000"/>`).join('');
+  return `<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/><w:tblLayout w:type="fixed"/><w:tblBorders>${borders}</w:tblBorders></w:tblPr><w:tblGrid>${grid}</w:tblGrid>${rowsXml}</w:tbl>`;
+}
+function buildMatrixDocx(m) {
+  const s = m.structure || {};
+  const rows = Array.isArray(m.rows) ? m.rows : [];
+  const PARTS = mxPartsFor(m);
+  const cell = (r, part, lv) => Number((((r.counts || {})[part]) || {})[lv]) || 0;
+  const levelP = { NB: 0, TH: 0, VD: 0, VDC: 0 };
+  let totQ = 0, totP = 0;
+  const C = { align: 'center' };
+  const perCol = Math.floor(10000 / (PARTS.length * 4));
+  const widths = [560, 3220, ...PARTS.flatMap(() => MX_LEVELS.map(() => perCol)), 850, 850];
+  const head1 = '<w:tr>'
+    + wCell('TT', { ...C, bold: 1, vMerge: 'restart', w: widths[0] })
+    + wCell('Nội dung kiến thức', { ...C, bold: 1, vMerge: 'restart', w: widths[1] })
+    + PARTS.map(([, pl]) => wCell(pl, { ...C, bold: 1, span: 4, w: perCol * 4 })).join('')
+    + wCell('Tổng số câu', { ...C, bold: 1, vMerge: 'restart', w: 850 })
+    + wCell('Tổng điểm', { ...C, bold: 1, vMerge: 'restart', w: 850 })
+    + '</w:tr>';
+  const head2 = '<w:tr>'
+    + wCell('', { vMerge: 'cont', w: widths[0] }) + wCell('', { vMerge: 'cont', w: widths[1] })
+    + PARTS.map(() => MX_LEVELS.map(([, name]) => wCell(name, { ...C, bold: 1, w: perCol })).join('')).join('')
+    + wCell('', { vMerge: 'cont', w: 850 }) + wCell('', { vMerge: 'cont', w: 850 })
+    + '</w:tr>';
+  const bodyRows = rows.map((r, i) => {
+    let rq = 0, rp = 0;
+    const tds = PARTS.map(([part]) => MX_LEVELS.map(([lv]) => {
+      const c = cell(r, part, lv);
+      rq += c; rp += c * mxPerQ(s, part); levelP[lv] += c * mxPerQ(s, part);
+      return wCell(c || '', { ...C, w: perCol });
+    }).join('')).join('');
+    totQ += rq; totP += rp;
+    return '<w:tr>' + wCell(i + 1, { ...C, w: widths[0] }) + wCell(r.unit || '', { w: widths[1] }) + tds
+      + wCell(rq || '', { ...C, bold: 1, w: 850 }) + wCell(mxFmt(rp), { ...C, bold: 1, w: 850 }) + '</w:tr>';
+  }).join('');
+  const footQ = '<w:tr>' + wCell('', { w: widths[0] }) + wCell('Tổng số câu', { bold: 1, w: widths[1] })
+    + PARTS.map(([part]) => MX_LEVELS.map(([lv]) => {
+      const t = rows.reduce((a, r) => a + cell(r, part, lv), 0);
+      return wCell(t || '', { ...C, bold: 1, w: perCol });
+    }).join('')).join('')
+    + wCell(totQ || '', { ...C, bold: 1, w: 850 }) + wCell('', { w: 850 }) + '</w:tr>';
+  const footP = '<w:tr>' + wCell('', { w: widths[0] }) + wCell('Tổng điểm', { bold: 1, w: widths[1] })
+    + PARTS.map(([part]) => MX_LEVELS.map(([lv]) => {
+      const t = rows.reduce((a, r) => a + cell(r, part, lv) * mxPerQ(s, part), 0);
+      return wCell(mxFmt(t), { ...C, bold: 1, w: perCol });
+    }).join('')).join('')
+    + wCell('', { w: 850 }) + wCell(mxFmt(totP), { ...C, bold: 1, w: 850 }) + '</w:tr>';
+  const pct = 'Tỉ lệ theo mức độ (theo điểm): ' + MX_LEVELS.map(([lv, name]) => `${name}: ${totP > 0 ? mxFmt(levelP[lv] / totP * 100) : 0}%`).join(' • ');
+  const specWidths = [560, 1400, 8520, 5000];
+  const specHead = '<w:tr>' + wCell('TT', { ...C, bold: 1, w: 480 }) + wCell('Mức độ', { ...C, bold: 1, w: 1400 })
+    + wCell('Yêu cầu cần đạt', { ...C, bold: 1, w: 8600 }) + wCell('Số câu hỏi', { ...C, bold: 1, w: 5000 }) + '</w:tr>';
+  const specRows = rows.map((r, i) => {
+    const lvRows = MX_LEVELS.map(([lv, name]) => {
+      const per = PARTS.map(([part, pl]) => cell(r, part, lv) ? `${pl}: ${cell(r, part, lv)} câu` : '').filter(Boolean).join('; ');
+      if (!per) return '';
+      return '<w:tr>' + wCell('', { w: 480 }) + wCell(name, { w: 1400 })
+        + wCell(((r.spec || {})[lv]) || '—', { w: 8600 }) + wCell(per, { w: 5000 }) + '</w:tr>';
+    }).filter(Boolean).join('');
+    if (!lvRows) return '';
+    return '<w:tr>' + wCell(i + 1, { ...C, bold: 1, w: 480 })
+      + wCell(r.unit || '', { bold: 1, span: 3, shade: 'EDEDED', w: 15000 }) + '</w:tr>' + lvRows;
+  }).join('');
+  const meta = [m.subject ? 'Môn: ' + m.subject : '', m.grade || '', m.durationMin ? `Thời gian: ${m.durationMin} phút` : ''].filter(Boolean).join(' • ');
+  const doc = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>`
+    + wP('MA TRẬN ĐỀ KIỂM TRA', { bold: 1, sz: 32, align: 'center' })
+    + wP(m.title || '', { bold: 1, sz: 26, align: 'center' })
+    + wP(meta, { align: 'center' })
+    + wTable(widths, head1 + head2 + bodyRows + footQ + footP)
+    + wP(pct, {})
+    + wP('BẢN ĐẶC TẢ ĐỀ KIỂM TRA', { bold: 1, sz: 28 })
+    + wTable(specWidths, specHead + specRows)
+    + `<w:sectPr><w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/><w:pgMar w:top="680" w:right="680" w:bottom="680" w:left="680" w:header="0" w:footer="0" w:gutter="0"/></w:sectPr>`
+    + '</w:body></w:document>';
+  const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman" w:eastAsia="Times New Roman"/><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr></w:rPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:pPr><w:spacing w:after="60" w:line="276" w:lineRule="auto"/></w:pPr></w:style></w:styles>`;
+  const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>`;
+  const rels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`;
+  const docRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`;
+  return zipBuffers([
+    { name: '[Content_Types].xml', data: contentTypes },
+    { name: '_rels/.rels', data: rels },
+    { name: 'word/document.xml', data: doc },
+    { name: 'word/styles.xml', data: styles },
+    { name: 'word/_rels/document.xml.rels', data: docRels },
+  ]);
 }
 
 // Trang thông báo đơn giản cho trang in (đề không tồn tại / đề đang đóng)
@@ -2670,8 +2789,8 @@ const handler = async (req, res) => {
         if (req.method === 'GET' && mxWord) {
           const m = own.find((x) => x.id === mxWord[1]);
           if (!m) return send(res, 404, { error: 'Không tìm thấy ma trận' });
-          res.writeHead(200, { 'Content-Type': 'application/msword; charset=utf-8', 'Content-Disposition': `attachment; filename="ma-tran-${m.id}.doc"` });
-          res.end('﻿' + renderMatrixWord(m));
+          res.writeHead(200, { 'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'Content-Disposition': `attachment; filename="ma-tran-${m.id}.docx"` });
+          res.end(buildMatrixDocx(m));
           return;
         }
         if (req.method === 'DELETE' && mxGet) {
