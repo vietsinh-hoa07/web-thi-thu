@@ -2122,16 +2122,23 @@ function mxFmt(x) {
   const v = Math.round((Number(x) || 0) * 100) / 100;
   return String(v).replace('.', ',');
 }
+function mxPartsFor(m) {
+  const s = m.structure || {};
+  const rows = Array.isArray(m.rows) ? m.rows : [];
+  const has = m.hasP4 === true || (m.hasP4 == null && ((Number(s.p4) || 0) > 0 || rows.some((r) => MX_LEVELS.some(([lv]) => Number((((r.counts || {}).p4) || {})[lv]) > 0))));
+  return has ? MX_PARTS : MX_PARTS.slice(0, 3);
+}
 function renderPrintMatrix(m) {
   const s = m.structure || {};
   const rows = Array.isArray(m.rows) ? m.rows : [];
+  const PARTS = mxPartsFor(m);
   const cell = (r, part, lv) => Number((((r.counts || {})[part]) || {})[lv]) || 0;
   const levelQ = { NB: 0, TH: 0, VD: 0, VDC: 0 };
   const levelP = { NB: 0, TH: 0, VD: 0, VDC: 0 };
   let totQ = 0, totP = 0;
   const bodyRows = rows.map((r, i) => {
     let rq = 0, rp = 0;
-    const tds = MX_PARTS.map(([part]) => MX_LEVELS.map(([lv]) => {
+    const tds = PARTS.map(([part]) => MX_LEVELS.map(([lv]) => {
       const c = cell(r, part, lv);
       rq += c; rp += c * mxPerQ(s, part);
       levelQ[lv] += c; levelP[lv] += c * mxPerQ(s, part);
@@ -2140,18 +2147,18 @@ function renderPrintMatrix(m) {
     totQ += rq; totP += rp;
     return `<tr><td class="c">${i + 1}</td><td>${escBr(r.unit || '')}</td>${tds}<td class="c"><b>${rq || ''}</b></td><td class="c"><b>${mxFmt(rp)}</b></td></tr>`;
   }).join('');
-  const footQ = MX_PARTS.map(([part]) => MX_LEVELS.map(([lv]) => {
+  const footQ = PARTS.map(([part]) => MX_LEVELS.map(([lv]) => {
     const t = rows.reduce((a, r) => a + cell(r, part, lv), 0);
     return `<td class="c"><b>${t || ''}</b></td>`;
   }).join('')).join('');
-  const footP = MX_PARTS.map(([part]) => MX_LEVELS.map(([lv]) => {
+  const footP = PARTS.map(([part]) => MX_LEVELS.map(([lv]) => {
     const t = rows.reduce((a, r) => a + cell(r, part, lv) * mxPerQ(s, part), 0);
     return `<td class="c"><b>${mxFmt(t)}</b></td>`;
   }).join('')).join('');
   const pctLine = MX_LEVELS.map(([lv, name]) => `${name}: ${totP > 0 ? mxFmt(levelP[lv] / totP * 100) : 0}%`).join(' &nbsp;•&nbsp; ');
   const specRows = rows.map((r, i) => {
     const lvRows = MX_LEVELS.map(([lv, name]) => {
-      const per = MX_PARTS.map(([part, pl]) => cell(r, part, lv) ? `${pl}: ${cell(r, part, lv)} câu` : '').filter(Boolean).join('; ');
+      const per = PARTS.map(([part, pl]) => cell(r, part, lv) ? `${pl}: ${cell(r, part, lv)} câu` : '').filter(Boolean).join('; ');
       if (!per) return '';
       return `<tr><td></td><td>${name}</td><td>${escBr(((r.spec || {})[lv]) || '') || '—'}</td><td>${per}</td></tr>`;
     }).filter(Boolean).join('');
@@ -2187,8 +2194,8 @@ function renderPrintMatrix(m) {
 <p class="meta"><b>${esc(m.title || '')}</b></p>
 <p class="meta">${[m.subject ? `Môn: ${esc(m.subject)}` : '', m.grade ? esc(m.grade) : '', m.durationMin ? `Thời gian: ${esc(m.durationMin)} phút` : '', m.ownerName ? `Giáo viên: ${esc(m.ownerName)}` : ''].filter(Boolean).join(' &nbsp;•&nbsp; ')}</p>
 <table>
-<tr><th class="c" rowspan="2">TT</th><th rowspan="2">Nội dung kiến thức</th>${MX_PARTS.map(([, pl]) => `<th class="c" colspan="4">${pl}</th>`).join('')}<th class="c" rowspan="2">Tổng số câu</th><th class="c" rowspan="2">Tổng điểm</th></tr>
-<tr>${MX_PARTS.map(() => MX_LEVELS.map(([, name]) => `<th class="c">${name}</th>`).join('')).join('')}</tr>
+<tr><th class="c" rowspan="2">TT</th><th rowspan="2">Nội dung kiến thức</th>${PARTS.map(([, pl]) => `<th class="c" colspan="4">${pl}</th>`).join('')}<th class="c" rowspan="2">Tổng số câu</th><th class="c" rowspan="2">Tổng điểm</th></tr>
+<tr>${PARTS.map(() => MX_LEVELS.map(([, name]) => `<th class="c">${name}</th>`).join('')).join('')}</tr>
 ${bodyRows}
 <tr><td></td><td><b>Tổng số câu</b></td>${footQ}<td class="c"><b>${totQ}</b></td><td></td></tr>
 <tr><td></td><td><b>Tổng điểm</b></td>${footP}<td></td><td class="c"><b>${mxFmt(totP)}</b></td></tr>
@@ -2208,7 +2215,7 @@ function renderMatrixWord(m) {
   const full = renderPrintMatrix(m);
   let body = full.slice(full.indexOf('<body>') + 6, full.lastIndexOf('</body>')).replace(/<div class="toolbar">[\s\S]*?<\/div>/, '');
   body = body.replace(/\s*&nbsp;•&nbsp;\s*Giáo viên:[^<]*/, '').replace(/\s*•\s*Giáo viên:[^<]*/, '');
-  const cols = ['<col width="26">', '<col width="150">'].concat(Array(16).fill('<col width="31">'), ['<col width="42">', '<col width="42">']).join('');
+  const cols = ['<col width="26">', '<col width="150">'].concat(Array(mxPartsFor(m).length * 4).fill('<col width="31">'), ['<col width="42">', '<col width="42">']).join('');
   body = body.replace('<table>', '<table><colgroup>' + cols + '</colgroup>');
   return `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">
 <head><meta charset="utf-8"><title>${esc(m.title || 'Ma tran de kiem tra')}</title>
@@ -2689,11 +2696,18 @@ const handler = async (req, res) => {
             for (const lv of ['NB', 'TH', 'VD', 'VDC']) spec[lv] = String(((r.spec || {})[lv]) || '').slice(0, 2000);
             return { unit: String(r.unit || '').slice(0, 500), counts, spec };
           });
+          const hasP4 = body.hasP4 === true ? true : body.hasP4 === false ? false
+            : (structure.p4 > 0 || rows.some((r) => ['NB', 'TH', 'VD', 'VDC'].some((lv) => r.counts.p4[lv] > 0)));
+          if (!hasP4) {
+            structure.p4 = 0; structure.p4Points = 0;
+            for (const r of rows) for (const lv of ['NB', 'TH', 'VD', 'VDC']) r.counts.p4[lv] = 0;
+          }
           const base = {
             title: String(body.title || '').trim().slice(0, 200) || 'Ma trận chưa đặt tên',
             subject: String(body.subject || '').trim().slice(0, 60),
             grade: String(body.grade || '').trim().slice(0, 60),
             durationMin: cnt(body.durationMin) || '',
+            hasP4,
             structure, rows, ownerName: me.displayName || '',
             updatedAt: new Date().toISOString(),
           };
