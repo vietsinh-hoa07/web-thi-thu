@@ -91,6 +91,8 @@ window.switchTab = (name) => {
   try { sessionStorage.setItem('adminTab', name); } catch { /* bỏ qua nếu trình duyệt chặn */ }
   if (name === 'matrix') loadMatrixList();
   if (name === 'accounts') loadStudentCodes();
+  // Thanh nổi thống kê sử dụng: hiện thống nhất ở mọi tab (chỉ quản trị).
+  if (meCache && meCache.role === 'admin') $('usageBar').style.display = 'block';
   };
 
 // ----- Quản lý tài khoản giáo viên (chỉ quản trị) -----
