@@ -2268,8 +2268,9 @@ function parseDocxExam(buf, formMeta) {
     const lead = line.length - line.trimStart().length; // vị trí bắt đầu của t trong line
     let m;
     // Tiêu đề phần thi: nhận cả số La Mã (Phần I/II/III/IV) lẫn số thường
-    // (Phần 1/2/3/4), có hay không có chữ phía sau đều được
-    if (t && (m = t.match(/^phần\s+(iv|iii|ii|i|4|3|2|1)\b/i))) {
+    // (Phần 1/2/3/4), có hay không có chữ phía sau đều được. Đề cấu trúc
+    // tiếng Anh dùng "Part I / Part 1..." cũng nhận như "Phần".
+    if (t && (m = t.match(/^(?:phần|part)\s+(iv|iii|ii|i|4|3|2|1)\b/i))) {
       finishQuestion();
       const rn = m[1].toLowerCase();
       part = (rn === 'i' || rn === '1') ? 1 : (rn === 'ii' || rn === '2') ? 2 : (rn === 'iii' || rn === '3') ? 3 : 4;
@@ -2285,8 +2286,8 @@ function parseDocxExam(buf, formMeta) {
       else if ((m = t.match(/^id đề\s*:\s*(\S+)/i))) meta.id = m[1].trim();
       continue;
     }
-    // Bắt đầu câu mới
-    if (t && (m = t.match(/^câu\s+(\d+)[.):]\s*(.*)$/i))) {
+    // Bắt đầu câu mới ("Câu 1." / "Câu 1:" — đề tiếng Anh: "Question 1.")
+    if (t && (m = t.match(/^(?:câu|question)\s+(\d+)[.):]\s*(.*)$/i))) {
       finishQuestion();
       const num = parseInt(m[1], 10);
       if (part === 1) cur = { num, question: m[2], options: {}, marks: {}, explanation: '' };
@@ -2308,8 +2309,8 @@ function parseDocxExam(buf, formMeta) {
       sink = 'explanation';
       continue;
     }
-    // Phần I: dòng phương án A–D
-    if (part === 1 && (m = t.match(/^([A-D])[.)]\s*/))) {
+    // Phần I: dòng phương án A–D (nhãn ghi "A." hay "A:" đều được)
+    if (part === 1 && (m = t.match(/^([A-D])[.):]\s*/))) {
       const key = m[1];
       cur.options[key] = t.slice(m[0].length);
       cur.marks[key] = spanMarked(para, lead + m[0].length, line.length);
@@ -2323,7 +2324,7 @@ function parseDocxExam(buf, formMeta) {
     //    với đáp án được tô đỏ/gạch chân.
     // Nhận biết: cuối dòng ý có cặp Đúng/Sai thì theo cách cũ, ngược lại theo
     // cách mới.
-    if (part === 2 && (m = t.match(/^([a-d])[.)]\s*/))) {
+    if (part === 2 && (m = t.match(/^([a-d])[.):]\s*/))) {
       const label = m[1].toLowerCase();
       const rest = t.slice(m[0].length);
       const zone = rest.match(/(đúng|sai)\s*\/\s*(đúng|sai)\s*$/i);
