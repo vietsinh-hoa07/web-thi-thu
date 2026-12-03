@@ -1355,7 +1355,7 @@ $('mxAddRowBtn').addEventListener('click', () => {
   mxRenderRows(); mxUpdateSummary();
 });
 $('mxNewBtn').addEventListener('click', () => {
-  mxFillEditor({ title: '', subject: '', grade: '', durationMin: '', structure: { p1: 18, p2: 4, p3: 6, p1Points: 4.5, p2Points: 4, p3Points: 1.5 }, rows: [mxBlankRow()] });
+  mxFillEditor({ title: '', subject: 'Hóa học', grade: 'Lớp 12', durationMin: 45, structure: { p1: 18, p2: 4, p3: 6, p4: 0, p1Points: 4.5, p2Points: 4, p3Points: 1.5, p4Points: 0 }, rows: [mxBlankRow()] });
 });
 async function mxOpenEditor(id) {
   try { mxFillEditor(await api('/api/admin/matrices/' + id)); }
