@@ -137,6 +137,11 @@
       <h3>📋 Danh sách tài khoản giáo viên</h3>
       <div id="userList">Đang tải…</div>
     </div>
+    <div class="card" id="usageCard" style="display:none">
+      <h3>📊 Thống kê sử dụng</h3>
+      <p class="muted">Số đề mỗi giáo viên đã đưa lên và số lượt học sinh nộp bài trên các đề đó, tự cập nhật mỗi lần mở. Quản trị chỉ xem số liệu này, không xem nội dung đề và bài nộp của giáo viên khác.</p>
+      <div id="usageStats">Đang tải…</div>
+    </div>
     </div><!-- /tabAccounts -->
 
     <!-- TAB: Trộn đề -->
@@ -153,6 +158,23 @@
       </div>
       <button class="btn" id="shGoBtn">⬇ Tạo và tải bộ đề trộn (.zip)</button>
       <p class="muted" id="shMsg"></p>
+    </div>
+    <div class="card">
+      <h3>⚡ Trộn nhanh — không lưu đề lên hệ thống</h3>
+      <p class="muted">Chọn file Word đề ngay trên máy của thầy/cô: web đọc file, trộn rồi trả bộ đề về máy. Đề <strong>không được lưu</strong> lên hệ thống, trộn xong là xong — hợp khi chỉ cần trộn để in mà không muốn đưa đề lên web.</p>
+      <label>File Word đề (.docx theo mẫu của hệ thống)
+        <input type="file" id="shQFile" accept=".docx">
+      </label>
+      <label>Tên đề (chỉ cần khi file Word chưa ghi tiêu đề)
+        <input type="text" id="shQTitle" placeholder="Ví dụ: Đề kiểm tra giữa kì 1 – Hóa học 12">
+      </label>
+      <div class="row">
+        <label>Thời gian (phút) <input type="number" id="shQDuration" value="45" min="1" max="600"></label>
+        <label>Số mã đề <input type="number" id="shQCount" value="4" min="1" max="24"></label>
+        <label>Mã bắt đầu <input type="number" id="shQStart" value="101" min="1" max="9999"></label>
+      </div>
+      <button class="btn" id="shQGoBtn">⬇ Trộn nhanh và tải về (.zip)</button>
+      <p class="muted" id="shQMsg"></p>
     </div>
     </div><!-- /tabShuffle -->
 

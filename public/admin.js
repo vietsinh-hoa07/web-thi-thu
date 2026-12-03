@@ -45,10 +45,13 @@ async function showPanel() {
   if (meCache.role === 'admin') {
     $('usersCard').style.display = 'block';
     $('userListCard').style.display = 'block';
+    $('usageCard').style.display = 'block';
     loadUsers();
+    loadUsageStats();
   } else {
     $('usersCard').style.display = 'none';
     $('userListCard').style.display = 'none';
+    $('usageCard').style.display = 'none';
     if (!savedTab) switchTab('upload');
   }
   renderExams();
@@ -1454,6 +1457,73 @@ $('mxAddRowBtn').addEventListener('click', () => {
   mxRenderRows(); mxUpdateSummary();
 });
 $('shGoBtn').addEventListener('click', doShuffleExport);
+
+// Trộn nhanh không lưu đề: đọc file Word ngay trên máy, gửi lên trộn, tải
+// zip về. Máy chủ không lưu đề này vào hệ thống.
+async function doQuickShuffle() {
+  const msg = document.getElementById('shQMsg');
+  const fileInput = document.getElementById('shQFile');
+  const file = fileInput.files && fileInput.files[0];
+  if (!file) { msg.textContent = 'Hãy chọn file Word (.docx) trước.'; return; }
+  const count = Math.min(24, Math.max(1, parseInt(document.getElementById('shQCount').value, 10) || 4));
+  const startCode = Math.min(9999, Math.max(1, parseInt(document.getElementById('shQStart').value, 10) || 101));
+  const btn = document.getElementById('shQGoBtn');
+  btn.disabled = true;
+  msg.textContent = 'Đang đọc file và trộn đề…';
+  try {
+    const dataUrl = await new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(r.result);
+      r.onerror = reject;
+      r.readAsDataURL(file);
+    });
+    const docxBase64 = String(dataUrl).split(',')[1] || '';
+    const qTitle = document.getElementById('shQTitle').value.trim();
+    const qDuration = parseInt(document.getElementById('shQDuration').value, 10) || 45;
+    const resp = await fetch('/api/admin/shuffle-quick', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ docxBase64, count, startCode, durationMinutes: qDuration, ...(qTitle ? { title: qTitle } : {}) }),
+    });
+    if (!resp.ok) {
+      const d = await resp.json().catch(() => ({}));
+      throw new Error(d.error || 'Không trộn được đề');
+    }
+    const blob = await resp.blob();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'tron-de-nhanh.zip';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    msg.textContent = `Đã tạo ${count} mã đề (${startCode}–${startCode + count - 1}) kèm bảng đáp án. Đề không được lưu lên hệ thống.`;
+  } catch (e) {
+    msg.textContent = 'Lỗi: ' + e.message;
+  } finally {
+    btn.disabled = false;
+  }
+}
+document.getElementById('shQGoBtn').addEventListener('click', doQuickShuffle);
+
+// Thống kê sử dụng (chỉ quản trị): số đề đã đưa lên + số lượt HS nộp theo
+// từng giáo viên, máy chủ tự tính lại mỗi lần mở tab.
+async function loadUsageStats() {
+  const box = document.getElementById('usageStats');
+  if (!box) return;
+  try {
+    const d = await api('/api/admin/usage-stats');
+    const rows = (d.rows || []).slice().sort((a, b) => b.submissions - a.submissions || b.exams - a.exams);
+    const totE = rows.reduce((s, r) => s + r.exams, 0);
+    const totS = rows.reduce((s, r) => s + r.submissions, 0);
+    box.innerHTML = '<table><thead><tr><th>Giáo viên</th><th>Số đề đã đưa lên</th><th>Số lượt HS nộp</th></tr></thead><tbody>' +
+      rows.map((r) => `<tr><td>${esc(r.displayName)} (${esc(r.username)})</td><td>${r.exams}</td><td>${r.submissions}</td></tr>`).join('') +
+      `<tr><td><strong>Tổng cộng</strong></td><td><strong>${totE}</strong></td><td><strong>${totS}</strong></td></tr>` +
+      '</tbody></table>';
+  } catch (e) {
+    box.textContent = 'Không tải được thống kê: ' + e.message;
+  }
+}
 $('mxNewBtn').addEventListener('click', () => {
   mxFillEditor({ title: '', subject: 'Hóa học', grade: 'Lớp 12', durationMin: 45, structure: { p1: 18, p2: 4, p3: 6, p4: 0, p1Points: 4.5, p2Points: 4, p3Points: 1.5, p4Points: 0 }, rows: [mxBlankRow()] });
 });
