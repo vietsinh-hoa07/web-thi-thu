@@ -2112,7 +2112,7 @@ ${part4}` : ''}
 // GV khai). Kèm hàng tổng câu, tổng điểm và tỉ lệ % theo điểm từng mức
 // độ. Bản đặc tả liệt kê theo từng nội dung x mức độ có câu hỏi.
 const MX_LEVELS = [['NB', 'Nhận biết'], ['TH', 'Thông hiểu'], ['VD', 'Vận dụng'], ['VDC', 'Vận dụng cao']];
-const MX_PARTS = [['p1', 'Phần I'], ['p2', 'Phần II'], ['p3', 'Phần III']];
+const MX_PARTS = [['p1', 'Phần I'], ['p2', 'Phần II'], ['p3', 'Phần III'], ['p4', 'Phần IV (tự luận)']];
 function mxPerQ(s, part) {
   const n = Number(s[part]) || 0;
   const pts = Number(s[part + 'Points']) || 0;
@@ -2646,12 +2646,12 @@ const handler = async (req, res) => {
           const num = (v, d, max) => { const n = Number(v); return Number.isFinite(n) && n >= 0 && n <= max ? n : d; };
           const cnt = (v) => Math.min(99, Math.max(0, Math.round(Number(v) || 0)));
           const structure = {
-            p1: cnt((body.structure || {}).p1 ?? 18), p2: cnt((body.structure || {}).p2 ?? 4), p3: cnt((body.structure || {}).p3 ?? 6),
-            p1Points: num((body.structure || {}).p1Points, 4.5, 10), p2Points: num((body.structure || {}).p2Points, 4, 10), p3Points: num((body.structure || {}).p3Points, 1.5, 10),
+            p1: cnt((body.structure || {}).p1 ?? 18), p2: cnt((body.structure || {}).p2 ?? 4), p3: cnt((body.structure || {}).p3 ?? 6), p4: cnt((body.structure || {}).p4 ?? 0),
+            p1Points: num((body.structure || {}).p1Points, 4.5, 10), p2Points: num((body.structure || {}).p2Points, 4, 10), p3Points: num((body.structure || {}).p3Points, 1.5, 10), p4Points: num((body.structure || {}).p4Points, 0, 10),
           };
           const rows = (Array.isArray(body.rows) ? body.rows : []).slice(0, 40).map((r) => {
             const counts = {}, spec = {};
-            for (const part of ['p1', 'p2', 'p3']) {
+            for (const part of ['p1', 'p2', 'p3', 'p4']) {
               counts[part] = {};
               for (const lv of ['NB', 'TH', 'VD', 'VDC']) counts[part][lv] = cnt(((r.counts || {})[part] || {})[lv]);
             }
