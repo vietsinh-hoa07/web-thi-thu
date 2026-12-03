@@ -2183,6 +2183,10 @@ function renderPrintMatrix(m) {
   th, td { border: 1px solid #000; padding: 4px 6px; vertical-align: top; font-size: 12pt; }
   td.c, th.c { text-align: center; }
   tr.unit td { background: #eee; font-weight: bold; }
+  table.headtab { border: none; margin: 0 0 6px; }
+  table.headtab td { border: none; padding: 2px 4px; vertical-align: top; font-size: 13pt; }
+  .headtab .hl { text-transform: uppercase; }
+  .headtab .hr { text-align: center; text-transform: uppercase; }
   .toolbar { text-align: right; margin-bottom: 8px; }
   @page { margin: 16mm 14mm; }
   @media print { body { margin: 0; max-width: none; padding: 0; } .toolbar { display: none; } }
@@ -2190,9 +2194,11 @@ function renderPrintMatrix(m) {
 </head>
 <body>
 <div class="toolbar"><button type="button" onclick="window.print()">🖨 In / Lưu PDF</button></div>
-<h1>Ma trận đề kiểm tra</h1>
-<p class="meta"><b>${esc(m.title || '')}</b></p>
-<p class="meta">${[m.subject ? `Môn: ${esc(m.subject)}` : '', m.grade ? esc(m.grade) : '', m.durationMin ? `Thời gian: ${esc(m.durationMin)} phút` : '', m.ownerName ? `Giáo viên: ${esc(m.ownerName)}` : ''].filter(Boolean).join(' &nbsp;•&nbsp; ')}</p>
+<table class="headtab"><tr>
+<td class="hl" style="width:50%">SỞ GD&ĐT ..............................<br><b>TRƯỜNG ..............................</b></td>
+<td class="hr"><b>Ma trận đề kiểm tra</b><br><b>${esc(m.title || '')}</b></td>
+</tr></table>
+<p class="meta">${[m.subject ? `Môn: ${esc(m.subject)}` : '', m.grade ? esc(m.grade) : '', m.durationMin ? `Thời gian: ${esc(m.durationMin)} phút` : ''].filter(Boolean).join(' &nbsp;•&nbsp; ')}</p>
 <table>
 <tr><th class="c" rowspan="2">TT</th><th rowspan="2">Nội dung kiến thức</th>${PARTS.map(([, pl]) => `<th class="c" colspan="4">${pl}</th>`).join('')}<th class="c" rowspan="2">Tổng số câu</th><th class="c" rowspan="2">Tổng điểm</th></tr>
 <tr>${PARTS.map(() => MX_LEVELS.map(([, name]) => `<th class="c">${name}</th>`).join('')).join('')}</tr>
@@ -2258,9 +2264,11 @@ function wCell(text, o = {}) {
   const shd = o.shade ? `<w:shd w:val="clear" w:fill="${o.shade}"/>` : '';
   return `<w:tc><w:tcPr><w:tcW w:w="${o.w || 0}" w:type="dxa"/>${span}${vm}${shd}<w:vAlign w:val="center"/></w:tcPr>${wP(text, o)}</w:tc>`;
 }
-function wTable(colWidths, rowsXml) {
+function wTable(colWidths, rowsXml, o = {}) {
   const grid = colWidths.map((w) => `<w:gridCol w:w="${w}"/>`).join('');
-  const borders = ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map((b) => `<w:${b} w:val="single" w:sz="6" w:space="0" w:color="000000"/>`).join('');
+  const borders = ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map((b) => o.borders === 'none'
+    ? `<w:${b} w:val="none" w:sz="0" w:space="0" w:color="auto"/>`
+    : `<w:${b} w:val="single" w:sz="6" w:space="0" w:color="000000"/>`).join('');
   return `<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/><w:tblLayout w:type="fixed"/><w:tblBorders>${borders}</w:tblBorders></w:tblPr><w:tblGrid>${grid}</w:tblGrid>${rowsXml}</w:tbl>`;
 }
 function buildMatrixDocx(m) {
@@ -2326,8 +2334,10 @@ function buildMatrixDocx(m) {
   const meta = [m.subject ? 'Môn: ' + m.subject : '', m.grade || '', m.durationMin ? `Thời gian: ${m.durationMin} phút` : ''].filter(Boolean).join(' • ');
   const doc = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>`
-    + wP('MA TRẬN ĐỀ KIỂM TRA', { bold: 1, sz: 32, align: 'center' })
-    + wP(m.title || '', { bold: 1, sz: 26, align: 'center' })
+    + wTable([7300, 8180], '<w:tr>'
+      + wCell('SỞ GD&ĐT ..............................\nTRƯỜNG ..............................', { w: 7300 })
+      + wCell('MA TRẬN ĐỀ KIỂM TRA\n' + (m.title || ''), { bold: 1, sz: 26, align: 'center', w: 8180 })
+      + '</w:tr>', { borders: 'none' })
     + wP(meta, { align: 'center' })
     + wTable(widths, head1 + head2 + bodyRows + footQ + footP)
     + wP(pct, {})
