@@ -2203,6 +2203,25 @@ ${specRows || '<tr><td colspan="4">Chưa có nội dung nào có câu hỏi.</td
 </html>`;
 }
 
+// Bản Word (.doc) của ma trận: dùng lại bảng của trang in, gói theo định dạng Word đọc được
+function renderMatrixWord(m) {
+  const full = renderPrintMatrix(m);
+  const body = full.slice(full.indexOf('<body>') + 6, full.lastIndexOf('</body>')).replace(/<div class="toolbar">[\s\S]*?<\/div>/, '');
+  return `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">
+<head><meta charset="utf-8"><title>${esc(m.title || 'Ma tran de kiem tra')}</title>
+<!--[if gte mso 9]><xml><w:WordDocument><w:View>Print</w:View><w:Zoom>100</w:Zoom></w:WordDocument></xml><![endif]-->
+<style>
+body { font-family: "Times New Roman", Times, serif; font-size: 13pt; color: #000; }
+h1 { font-size: 16pt; text-align: center; text-transform: uppercase; }
+h2 { font-size: 14pt; text-transform: uppercase; }
+.meta { text-align: center; }
+table { border-collapse: collapse; width: 100%; }
+th, td { border: 1px solid #000; padding: 4px 6px; font-size: 12pt; vertical-align: top; }
+td.c, th.c { text-align: center; }
+tr.unit td { background: #eeeeee; font-weight: bold; }
+</style></head><body>${body}</body></html>`;
+}
+
 // Trang thông báo đơn giản cho trang in (đề không tồn tại / đề đang đóng)
 function renderPrintNotice(title, msg) {
   return `<!DOCTYPE html>
@@ -2635,6 +2654,14 @@ const handler = async (req, res) => {
           const m = own.find((x) => x.id === mxGet[1]);
           if (!m) return send(res, 404, { error: 'Không tìm thấy ma trận' });
           return send(res, 200, m);
+        }
+        const mxWord = p.match(/^\/api\/admin\/matrices\/([a-z0-9-]+)\/word$/i);
+        if (req.method === 'GET' && mxWord) {
+          const m = own.find((x) => x.id === mxWord[1]);
+          if (!m) return send(res, 404, { error: 'Không tìm thấy ma trận' });
+          res.writeHead(200, { 'Content-Type': 'application/msword; charset=utf-8', 'Content-Disposition': `attachment; filename="ma-tran-${m.id}.doc"` });
+          res.end('﻿' + renderMatrixWord(m));
+          return;
         }
         if (req.method === 'DELETE' && mxGet) {
           if (!own.some((x) => x.id === mxGet[1])) return send(res, 404, { error: 'Không tìm thấy ma trận' });
