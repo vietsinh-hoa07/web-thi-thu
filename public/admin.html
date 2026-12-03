@@ -51,6 +51,7 @@
       <button class="tabbtn" id="tabBtnStats" onclick="switchTab('stats')"><span class="tab-ic">📈</span><span class="tab-tx">Thống kê</span></button>
       <button class="tabbtn" id="tabBtnMatrix" onclick="switchTab('matrix')"><span class="tab-ic">🧮</span><span class="tab-tx">Ma trận & đặc tả</span></button>
       <button class="tabbtn" id="tabBtnAccounts" onclick="switchTab('accounts')"><span class="tab-ic">🪪</span><span class="tab-tx">TK GV và HS</span></button>
+      <button class="tabbtn" id="tabBtnShuffle" onclick="switchTab('shuffle')"><span class="tab-ic">🔀</span><span class="tab-tx">Trộn đề</span></button>
     </div>
 
     <!-- TAB: Tải đề lên -->
@@ -137,6 +138,23 @@
       <div id="userList">Đang tải…</div>
     </div>
     </div><!-- /tabAccounts -->
+
+    <!-- TAB: Trộn đề -->
+    <div id="tabShuffle" style="display:none">
+    <div class="card">
+      <h3>🔀 Trộn đề để in giấy</h3>
+      <p class="muted">Chọn một đề đã tải lên, web trộn thành nhiều mã đề khác nhau (đảo thứ tự câu, đảo phương án và ý đúng/sai) rồi đóng gói để tải về: mỗi mã một file Word sạch để phát cho học sinh, kèm một file bảng đáp án tổng hợp để chấm. Phần IV tự luận giữ nguyên thứ tự.</p>
+      <label>Đề gốc
+        <select id="shExam"></select>
+      </label>
+      <div class="row">
+        <label>Số mã đề <input type="number" id="shCount" value="4" min="1" max="24"></label>
+        <label>Mã bắt đầu <input type="number" id="shStart" value="101" min="1" max="989"></label>
+      </div>
+      <button class="btn" id="shGoBtn">⬇ Tạo và tải bộ đề trộn (.zip)</button>
+      <p class="muted" id="shMsg"></p>
+    </div>
+    </div><!-- /tabShuffle -->
 
     <!-- TAB: Ma trận & đặc tả -->
     <div id="tabMatrix" style="display:none">

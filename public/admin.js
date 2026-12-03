@@ -67,8 +67,8 @@ async function showPanel() {
 // ----- Tab: chuyển qua lại giữa Tải đề lên / Cài đặt đề / Các đề đang mở / Kết quả thi HS / Tài khoản giáo viên -----
 // Chỉ ẩn/hiện, không tải lại dữ liệu nên trạng thái đang mở (bài nộp, form...) được giữ nguyên.
 window.switchTab = (name) => {
-  const panels = { upload: $('tabUpload'), settings: $('tabSettings'), results: $('tabResults'), stats: $('tabStats'), matrix: $('tabMatrix'), accounts: $('tabAccounts') };
-  const btns = { upload: $('tabBtnUpload'), settings: $('tabBtnSettings'), results: $('tabBtnResults'), stats: $('tabBtnStats'), matrix: $('tabBtnMatrix'), accounts: $('tabBtnAccounts') };
+  const panels = { upload: $('tabUpload'), settings: $('tabSettings'), results: $('tabResults'), stats: $('tabStats'), matrix: $('tabMatrix'), accounts: $('tabAccounts'), shuffle: $('tabShuffle') };
+  const btns = { upload: $('tabBtnUpload'), settings: $('tabBtnSettings'), results: $('tabBtnResults'), stats: $('tabBtnStats'), matrix: $('tabBtnMatrix'), accounts: $('tabBtnAccounts'), shuffle: $('tabBtnShuffle') };
   if (!panels[name]) name = 'upload';
   for (const k of Object.keys(panels)) {
     panels[k].style.display = k === name ? 'block' : 'none';
@@ -79,6 +79,7 @@ window.switchTab = (name) => {
   try { sessionStorage.setItem('adminTab', name); } catch { /* bỏ qua nếu trình duyệt chặn */ }
   if (name === 'matrix') loadMatrixList();
   if (name === 'accounts') loadStudentCodes();
+  if (name === 'shuffle') loadShuffleExams();
 };
 
 // ----- Quản lý tài khoản giáo viên (chỉ quản trị) -----
@@ -1196,6 +1197,41 @@ $('repCsvBtn').addEventListener('click', () => {
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 });
 
+
+// ===== Trộn đề để in giấy (tab Trộn đề) =====
+async function loadShuffleExams() {
+  const sel = document.getElementById('shExam');
+  if (!sel || sel.dataset.done) return;
+  try {
+    const exams = await api('/api/admin/exams');
+    sel.innerHTML = (exams || []).map((e) => `<option value="${esc(e.id)}">${esc(e.title || e.id)} (${esc(e.id)})</option>`).join('') || '<option value="">— Chưa có đề nào —</option>';
+    sel.dataset.done = '1';
+  } catch { sel.innerHTML = '<option value="">— Không tải được danh sách đề —</option>'; }
+}
+async function doShuffleExport() {
+  const sel = document.getElementById('shExam');
+  const msg = document.getElementById('shMsg');
+  const id = sel && sel.value;
+  if (!id) { msg.textContent = 'Chưa có đề nào để trộn. Hãy tải đề lên trước.'; return; }
+  const count = Math.min(24, Math.max(1, parseInt(document.getElementById('shCount').value, 10) || 4));
+  const startCode = Math.min(989, Math.max(1, parseInt(document.getElementById('shStart').value, 10) || 101));
+  msg.textContent = 'Đang trộn đề, chờ một lát…';
+  try {
+    const r = await fetch(`/api/admin/exams/${encodeURIComponent(id)}/shuffle-export`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ count, startCode }),
+    });
+    if (!r.ok) { const t = await r.json().catch(() => null); throw new Error((t && t.error) || ('HTTP ' + r.status)); }
+    const blob = await r.blob();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `tron-de-${id}.zip`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    msg.textContent = `Đã tạo ${count} mã đề (${startCode}–${startCode + count - 1}) kèm bảng đáp án. Kiểm tra thư mục tải về của bạn.`;
+  } catch (e) { msg.textContent = 'Không tạo được bộ đề trộn: ' + e.message; }
+}
+
 // ----- Ma trận & bản đặc tả -----
 const MX_LV = [['NB', 'Nhận biết'], ['TH', 'Thông hiểu'], ['VD', 'Vận dụng'], ['VDC', 'Vận dụng cao']];
 const MX_PT = [['p1', 'Phần I'], ['p2', 'Phần II'], ['p3', 'Phần III'], ['p4', 'Phần IV (tự luận)']];
@@ -1417,6 +1453,7 @@ $('mxAddRowBtn').addEventListener('click', () => {
   mxCurrent.rows.push(r);
   mxRenderRows(); mxUpdateSummary();
 });
+$('shGoBtn').addEventListener('click', doShuffleExport);
 $('mxNewBtn').addEventListener('click', () => {
   mxFillEditor({ title: '', subject: 'Hóa học', grade: 'Lớp 12', durationMin: 45, structure: { p1: 18, p2: 4, p3: 6, p4: 0, p1Points: 4.5, p2Points: 4, p3Points: 1.5, p4Points: 0 }, rows: [mxBlankRow()] });
 });
