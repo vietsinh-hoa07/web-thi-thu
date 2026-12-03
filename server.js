@@ -597,7 +597,13 @@ function mergeEditedContent(exam, body) {
       const answer = String(e.answer ?? '').trim().toUpperCase();
       if (!keys.includes(answer)) errs.push(`Phần I câu ${i + 1}: chưa chọn đáp án đúng hợp lệ`);
       const merged = { ...q, question, options, answer };
-      delete merged.missingAnswer; // đã có đáp án hợp lệ sau khi sửa
+      // Cờ "chưa có đáp án" chỉ gỡ khi giáo viên thật sự sửa câu này ở
+      // trang sửa đề (bản gửi lên không còn cờ nữa, hoặc đáp án đã đổi
+      // khác đáp án tạm). Câu không đụng tới vẫn còn cờ trong bản gửi lên
+      // và đáp án không đổi thì GIỮ cờ — nếu gỡ hàng loạt thì lưu một câu
+      // sẽ làm mất cảnh báo của mọi câu còn thiếu khác.
+      if (q.missingAnswer === true && e.missingAnswer === true && answer === q.answer) merged.missingAnswer = true;
+      else delete merged.missingAnswer;
       applyExpl(merged, e);
       return merged;
     });
@@ -632,9 +638,16 @@ function mergeEditedContent(exam, body) {
       const question = String(e.question ?? '').trim();
       if (!question) errs.push(`Phần III câu ${i + 1}: nội dung câu hỏi bị trống`);
       const n = typeof e.answer === 'number' ? e.answer : parseFloat(String(e.answer ?? '').replace(',', '.'));
+      if (q.missingAnswer === true && !Number.isFinite(n)) {
+        // Câu vẫn đang chờ bổ sung đáp án và giáo viên chưa điền: giữ
+        // nguyên như bản đang lưu (kể cả cờ cảnh báo), không báo lỗi —
+        // để còn lưu được các câu khác đã sửa trong cùng lần bấm Lưu.
+        return { ...q };
+      }
       if (!Number.isFinite(n)) errs.push(`Phần III câu ${i + 1}: đáp án phải là một số`);
       const merged = { ...q, question, answer: n };
-      delete merged.missingAnswer; // đã có đáp án hợp lệ sau khi sửa
+      if (q.missingAnswer === true && e.missingAnswer === true && n === parseNum(q.answer)) merged.missingAnswer = true;
+      else delete merged.missingAnswer;
       applyExpl(merged, e);
       return merged;
     });
@@ -5265,6 +5278,7 @@ module.exports.parseDocxExam = parseDocxExam;
 module.exports.validateExam = validateExam;
 module.exports.cfbReadStream = cfbReadStream;
 module.exports.mtefToText = mtefToText;
+module.exports.mergeEditedContent = mergeEditedContent;
 module.exports.shrinkImage = shrinkImage;
 module.exports.pngDecode = pngDecode;
 module.exports.jpegDecode = jpegDecode;
