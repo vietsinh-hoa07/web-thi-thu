@@ -1570,8 +1570,459 @@ function ommlMarkFlags(blockXml) {
 // hình dạng VML cũ qua <v:imagedata r:id>). Khối công thức Equation Editor
 // (<m:oMath>) nằm xen giữa các run chữ được đổi thành run chữ thường theo
 // đúng thứ tự xuất hiện trong đoạn.
-function docxParagraphs(xml) {
+// =====================================================================
+// Công thức MathType / Equation Editor 3.0 (đối tượng OLE trong file
+// Word): dữ liệu công thức nằm ở luồng "Equation Native" bên trong file
+// OLE (word/embeddings/oleObject*.bin), mã hoá theo định dạng MTEF.
+// Hai hàm dưới đây: (1) đọc luồng đó ra khỏi file OLE (định dạng CFB);
+// (2) chuyển MTEF v3/v4 thành chữ thường theo đúng quy ước của
+// ommlToText (chỉ số Unicode, phân số (a)/(b) khi dài, căn √, mũi tên
+// —nhãn→, ⇌(nhãn)...). Công thức không chuyển được (MathType 6/7 dùng
+// MTEF v5, dữ liệu hỏng, ký tự ngoài bảng) thì trả về null để nơi gọi
+// giữ đường cũ: dùng hình xem trước nếu là hình hỗ trợ, không thì báo
+// lỗi rõ ràng như trước.
+// =====================================================================
+// Đọc một luồng (stream) theo tên ra khỏi file OLE/CFB. Hỗ trợ cả luồng
+// thường (sector 512) lẫn luồng mini (sector 64, qua MiniFAT) — luồng
+// "Equation Native" của công thức thường nhỏ nên nằm ở mini. Mọi bất
+// thường về cấu trúc đều trả về null thay vì ném lỗi.
+function cfbReadStream(buf, wantName) {
+  try {
+    if (!buf || buf.length < 512) return null;
+    if (buf.readUInt32LE(0) !== 0xE011CFD0 || buf.readUInt32LE(4) !== 0xE11AB1A1) return null;
+    const sectorSize = 1 << buf.readUInt16LE(30);
+    const miniSectorSize = 1 << buf.readUInt16LE(32);
+    if (sectorSize < 128 || miniSectorSize < 16) return null;
+    const numFat = buf.readUInt32LE(44);
+    const firstDirSector = buf.readUInt32LE(48);
+    const miniCutoff = buf.readUInt32LE(56) || 4096;
+    const firstMiniFatSector = buf.readUInt32LE(60);
+    const END = 0xFFFFFFFE;
+    const FREE = 0xFFFFFFFF;
+    const sector = (sid) => {
+      const off = (sid + 1) * sectorSize;
+      return off >= buf.length ? Buffer.alloc(0) : buf.subarray(off, Math.min(off + sectorSize, buf.length));
+    };
+    // DIFAT: 109 mục đầu nằm ngay trong header, phần còn lại nối chuỗi.
+    const difat = [];
+    for (let i = 0; i < 109; i++) {
+      const v = buf.readUInt32LE(76 + i * 4);
+      if (v !== FREE) difat.push(v);
+    }
+    let difatSid = buf.readUInt32LE(68);
+    for (let g = 0; difatSid !== END && difatSid !== FREE && g < 200; g++) {
+      const s = sector(difatSid);
+      if (!s.length) break;
+      const n = sectorSize / 4 - 1;
+      for (let i = 0; i < n; i++) {
+        const v = s.readUInt32LE(i * 4);
+        if (v !== FREE) difat.push(v);
+      }
+      difatSid = s.readUInt32LE(sectorSize - 4);
+    }
+    const fat = [];
+    for (const fsid of difat.slice(0, numFat > 0 ? numFat : difat.length)) {
+      const s = sector(fsid);
+      for (let i = 0; i + 4 <= s.length; i += 4) fat.push(s.readUInt32LE(i));
+    }
+    if (!fat.length) return null;
+    const chainOf = (startSid, table) => {
+      const out = [];
+      let sid = startSid;
+      for (let g = 0; sid !== END && sid !== FREE && sid < table.length && g < 100000; g++) {
+        out.push(sid);
+        sid = table[sid];
+      }
+      return out;
+    };
+    const readBig = (startSid, size) => {
+      const b = Buffer.concat(chainOf(startSid, fat).map(sector));
+      return size !== undefined ? b.subarray(0, size) : b;
+    };
+    // Thư mục (directory): mỗi mục 128 byte, tên UTF-16LE.
+    const dirBuf = readBig(firstDirSector);
+    const dirEntries = [];
+    for (let off = 0; off + 128 <= dirBuf.length; off += 128) {
+      const nameLen = dirBuf.readUInt16LE(off + 64);
+      if (nameLen < 2 || off + nameLen > dirBuf.length + 64) continue;
+      const name = dirBuf.toString('utf16le', off, off + nameLen - 2);
+      dirEntries.push({
+        name,
+        type: dirBuf[off + 66],
+        start: dirBuf.readUInt32LE(off + 116),
+        size: Number(dirBuf.readBigUInt64LE(off + 120)),
+      });
+    }
+    const target = dirEntries.find((e) => e.type === 2 && e.name === wantName);
+    if (!target) return null;
+    if (target.size >= miniCutoff) return readBig(target.start, target.size);
+    // Luồng mini: chuỗi sector lớn của mục gốc (root) là "thùng chứa",
+    // MiniFAT cho biết thứ tự các mini-sector của từng luồng.
+    const root = dirEntries.find((e) => e.type === 5);
+    if (!root) return null;
+    const miniFat = [];
+    {
+      const parts = [];
+      let sid = firstMiniFatSector;
+      for (let g = 0; sid !== END && sid !== FREE && sid < fat.length && g < 10000; g++) {
+        parts.push(sector(sid));
+        sid = fat[sid];
+      }
+      const mb = Buffer.concat(parts);
+      for (let i = 0; i + 4 <= mb.length; i += 4) miniFat.push(mb.readUInt32LE(i));
+    }
+    const container = readBig(root.start, root.size);
+    const parts = [];
+    let msid = target.start;
+    for (let g = 0; msid !== END && msid !== FREE && msid < miniFat.length && g < 100000; g++) {
+      const off = msid * miniSectorSize;
+      parts.push(container.subarray(off, Math.min(off + miniSectorSize, container.length)));
+      msid = miniFat[msid];
+    }
+    return Buffer.concat(parts).subarray(0, target.size);
+  } catch {
+    return null;
+  }
+}
+// Chuyển luồng "Equation Native" (header OLE 28 byte + MTEF) thành chữ.
+// Chỉ nhận MTEF v3 (Equation Editor 3.0, MathType 3.5) và v4 (MathType
+// 4/5, cùng ngữ pháp bản ghi); MTEF v5 của MathType 6/7 có ngữ pháp
+// khác hẳn nên trả về null. Mọi lỗi cấu trúc cũng trả về null.
+function mtefToText(nativeBuf) {
+  try {
+    if (!nativeBuf || nativeBuf.length < 34) return null;
+    const hdrLen = nativeBuf.readUInt16LE(0);
+    const start = hdrLen > 0 && hdrLen < nativeBuf.length ? hdrLen : 28;
+    const version = nativeBuf[start];
+    if (version !== 3 && version !== 4) return null;
+    if (nativeBuf[start + 1] !== 1) return null; // chỉ xử lý bản Windows
+    const buf = nativeBuf;
+    const end = buf.length;
+    let pos = start + 5; // bỏ qua header MTEF 5 byte
+    let budget = 0;
+    const fontDefs = new Map(); // byte typeface -> tên font (bản ghi FONT)
+    function byte() { if (pos >= end) throw new Error('mtef-eof'); return buf[pos++]; }
+    function u16() { return byte() | (byte() << 8); }
+    function skipNudge() {
+      const dx = byte(); const dy = byte();
+      if (dx === 128 && dy === 128) { u16(); u16(); }
+    }
+    function skipRulerBody() { const n = byte(); for (let i = 0; i < n; i++) { byte(); u16(); } }
+    function skipRulerRecord() { if (pos < end && (buf[pos] & 0x0f) === 7) { byte(); skipRulerBody(); } }
+    // Đọc một danh sách đối tượng cho tới bản ghi END (hoặc hết luồng ở
+    // tầng cao nhất). Nút: line / char / tmpl / pile / matrix.
+    function parseList(depth) {
+      if (depth > 60) throw new Error('mtef-deep');
+      const nodes = [];
+      while (pos < end) {
+        if (++budget > 20000) throw new Error('mtef-big');
+        const tag = byte();
+        const type = tag & 0x0f;
+        const opts = (tag >> 4) & 0x0f;
+        if (type === 0) return nodes; // END
+        switch (type) {
+          case 1: // LINE
+            if (opts & 8) skipNudge();
+            if (opts & 4) byte(); // khoảng cách dòng
+            if (opts & 2) skipRulerRecord();
+            nodes.push({ k: 'line', kids: (opts & 1) ? [] : parseList(depth + 1) });
+            break;
+          case 2: { // CHAR: typeface + mã ký tự 16 bit + danh sách dấu phụ
+            if (opts & 8) skipNudge();
+            const tf = byte();
+            const code = u16();
+            const emb = [];
+            if (opts & 2) {
+              for (;;) {
+                if (++budget > 20000) throw new Error('mtef-big');
+                const et = byte();
+                const etype = et & 0x0f;
+                const eopts = (et >> 4) & 0x0f;
+                if (etype === 0) break;
+                if (etype !== 6) throw new Error('mtef-embell');
+                if (eopts & 8) skipNudge();
+                emb.push(byte());
+              }
+            }
+            nodes.push({ k: 'char', tf, code, emb });
+            break;
+          }
+          case 3: { // TMPL: selector + variation + options + danh sách con
+            if (opts & 8) skipNudge();
+            const sel = byte();
+            const vr = byte();
+            byte(); // template options
+            nodes.push({ k: 'tmpl', sel, vr, kids: parseList(depth + 1) });
+            break;
+          }
+          case 4: // PILE: chồng dòng dọc
+            if (opts & 8) skipNudge();
+            byte(); byte(); // halign, valign
+            if (opts & 2) skipRulerRecord();
+            nodes.push({ k: 'pile', kids: parseList(depth + 1) });
+            break;
+          case 5: { // MATRIX
+            if (opts & 8) skipNudge();
+            byte(); byte(); byte(); // valign, h_just, v_just
+            const rows = byte();
+            const cols = byte();
+            const partBytes = Math.ceil(((rows + 1) * 2) / 8) + Math.ceil(((cols + 1) * 2) / 8);
+            for (let i = 0; i < partBytes; i++) byte();
+            nodes.push({ k: 'matrix', rows, cols, kids: parseList(depth + 1) });
+            break;
+          }
+          case 6: // EMBELL đứng riêng (hiếm): bỏ qua dữ liệu của nó
+            if (opts & 8) skipNudge();
+            byte();
+            break;
+          case 7: // RULER
+            skipRulerBody();
+            break;
+          case 8: { // FONT: định nghĩa font người dùng (tface, style, tên)
+            const tfb = byte();
+            byte();
+            let name = '';
+            for (;;) {
+              if (pos >= end) break;
+              const c = byte();
+              if (c === 0) break;
+              name += String.fromCharCode(c);
+            }
+            fontDefs.set(tfb, name);
+            break;
+          }
+          case 9: { // SIZE: ba dạng theo byte đầu
+            const form = byte();
+            if (form === 101) u16();
+            else if (form === 100) { byte(); u16(); }
+            else byte();
+            break;
+          }
+          default:
+            if (type >= 10 && type <= 14) break; // FULL/SUB/SUB2/SYM/SUBSYM
+            throw new Error('mtef-tag-' + type);
+        }
+      }
+      if (depth > 0) throw new Error('mtef-truncated');
+      return nodes;
+    }
+    // --- Chuyển ký tự: mã trong MTEF là mã Unicode (MTCode) với ký tự
+    // thường; riêng các style Hy Lạp/Symbol (typeface 4/5/6) và font
+    // Symbol thì mã < 0x100 là mã theo bảng font Symbol cổ điển.
+    function charText(node) {
+      const style = node.tf - 128;
+      const fontName = fontDefs.get(node.tf) || '';
+      let out;
+      const fontLocal = node.code < 0x100 && (style === 4 || style === 5 || style === 6 || fontName === 'Symbol');
+      if (fontLocal) {
+        if (SYMBOL_FONT_MAP[node.code]) out = SYMBOL_FONT_MAP[node.code];
+        else if (node.code >= 0x20 && node.code < 0x7f) out = String.fromCharCode(node.code);
+        else return null; // glyph lạ của font Symbol: bỏ cuộc, dùng dự phòng
+      } else if (style === 7 || fontName === 'MT Extra') {
+        if (node.code < 0x100) return null; // MT Extra chưa có bảng ánh xạ
+        out = String.fromCharCode(node.code);
+      } else if (node.code >= 32) {
+        out = String.fromCharCode(node.code);
+      } else {
+        out = ' ';
+      }
+      for (const e of node.emb) {
+        if (e === 5) out += '′';
+        else if (e === 6) out += '″';
+        else if (e === 18) out += '‴';
+        else if (e === 2) out += '̇';
+        else if (e === 3) out += '̈';
+        else if (e === 8) out += '̃';
+        else if (e === 9) out += '̂';
+        else if (e === 17) out += '̄';
+        // dấu phụ khác (mũi tên trên ký tự...): bỏ qua, giữ thân ký tự
+      }
+      return out;
+    }
+    // Các "ô" (LINE con) của một template, đã chuyển thành chữ; null nếu
+    // bất kỳ ô nào không chuyển được.
+    function lineParts(kids) {
+      const parts = [];
+      for (const n of kids) {
+        if (n.k !== 'line') continue;
+        const t = renderList(n.kids);
+        if (t === null) return null;
+        parts.push(t);
+      }
+      return parts;
+    }
+    // Chỉ số dưới/trên của template SCRIPT/LSCRIPT: trả {sub, sup} dạng
+    // chữ thường (chưa ánh xạ ký tự chỉ số).
+    function scriptParts(node) {
+      const parts = lineParts(node.kids);
+      if (parts === null) return null;
+      let sub = '';
+      let sup = '';
+      if (node.sel === 44) { // LSCRIPT: thứ tự ô [sub, sup]
+        if (node.vr === 0) sup = parts.length >= 2 ? parts[1] : (parts[0] || '');
+        else if (node.vr === 1) sub = parts[0] || '';
+        else { sub = parts[0] || ''; sup = parts[1] || ''; }
+      } else { // SCRIPT: ô [sub, sup], ô không dùng là LINE rỗng/bỏ hẳn
+        if (node.vr === 0) sup = parts.length >= 2 ? parts[1] : (parts[0] || '');
+        else if (node.vr === 1) sub = parts.find((p) => p) || '';
+        else { sub = parts[0] || ''; sup = parts[1] || ''; }
+      }
+      return { sub, sup };
+    }
+    function scriptSuffix(node) {
+      const sp = scriptParts(node);
+      if (sp === null) return null;
+      return mapScriptChars(sp.sub, SUB_CHARS) + mapScriptChars(sp.sup, SUP_CHARS);
+    }
+    const FENCES = {
+      0: ['⟨', '⟩'], 1: ['(', ')'], 2: ['{', '}'], 3: ['[', ']'], 4: ['|', '|'],
+      5: ['‖', '‖'], 6: ['⌊', '⌋'], 7: ['⌈', '⌉'], 8: ['[', '['], 9: [']', ']'],
+      10: [']', '['], 11: ['[', ')'], 12: ['(', ']'], 45: ['⟨', '⟩'],
+    };
+    const BIG_OPS = {
+      21: '∫', 22: '∬', 23: '∭', 24: '∫', 25: '∬', 26: '∭',
+      29: '∑', 30: '∑', 31: '∏', 32: '∏', 35: '∪', 36: '∪', 37: '∩', 38: '∩',
+      42: '∫', 43: '∑',
+    };
+    // Giới hạn trên/dưới của toán tử lớn theo selector + variation (bảng
+    // variation của MTEF v3).
+    function bigOpLimits(sel, vr) {
+      switch (sel) {
+        case 21: return { lower: vr === 1 || vr === 2 || vr === 4, upper: vr === 2 };
+        case 22: case 23: return { lower: vr === 1 || vr === 3, upper: false };
+        case 24: return { lower: true, upper: vr === 0 };
+        case 25: case 26: return { lower: true, upper: false };
+        case 29: case 31: case 33: case 35: case 37:
+        case 30: case 32: case 34: case 36: case 38:
+          return { lower: vr === 0 || vr === 1, upper: vr === 1 };
+        case 42: case 43:
+          return { lower: vr === 1 || vr === 2, upper: vr === 0 || vr === 2 };
+        default: return { lower: false, upper: false };
+      }
+    }
+    function renderAtom(n) {
+      if (n.k === 'char') return charText(n);
+      if (n.k === 'pile') {
+        const parts = lineParts(n.kids);
+        return parts === null ? null : parts.join('; ');
+      }
+      if (n.k === 'matrix') {
+        const parts = lineParts(n.kids);
+        if (parts === null) return null;
+        const cols = Math.max(1, n.cols || 1);
+        const rowsOut = [];
+        for (let r = 0; r < parts.length; r += cols) rowsOut.push(parts.slice(r, r + cols).join(' '));
+        return rowsOut.join('; ');
+      }
+      if (n.k !== 'tmpl') return '';
+      const sel = n.sel;
+      if (FENCES[sel]) {
+        const parts = lineParts(n.kids);
+        if (parts === null) return null;
+        const inner = parts[0] || '';
+        const open = n.vr === 2 ? '' : FENCES[sel][0];
+        const close = n.vr === 1 ? '' : FENCES[sel][1];
+        return open + inner + close;
+      }
+      if (sel === 14 || sel === 41) { // phân số (đứng / xiên)
+        const parts = lineParts(n.kids);
+        if (parts === null) return null;
+        const num = parts[0] || '';
+        const den = parts[1] || '';
+        const wrap = num.length > 2 || den.length > 2 || /[+\-−= ]/.test(num) || /[+\-−= ]/.test(den);
+        return wrap ? `(${num})/(${den})` : `${num}/${den}`;
+      }
+      if (sel === 13) { // căn: ô [biểu thức, bậc (nếu có)]
+        const all = lineParts(n.kids);
+        if (all === null) return null;
+        const parts = all.filter((p) => p);
+        const radicand = parts[0] || '';
+        const degree = (n.vr === 1 && parts.length >= 2) ? parts[1] : '';
+        const wrap = radicand.length > 1 || /[+\-−= ]/.test(radicand);
+        const body = wrap ? `(${radicand})` : radicand;
+        if (degree === '3') return '∛' + body;
+        if (degree && degree !== '2') return `√[${degree}](${radicand})`;
+        return '√' + body;
+      }
+      if (sel === 15) { // SCRIPT đứng một mình (không có thân trước): chỉ lấy chỉ số
+        return scriptSuffix(n);
+      }
+      if (sel === 16 || sel === 17) { // gạch dưới / gạch trên: giữ thân
+        const parts = lineParts(n.kids);
+        return parts === null ? null : (parts[0] || '');
+      }
+      if (sel === 18 || sel === 19 || sel === 20 || sel === 46 || sel === 47) {
+        // Mũi tên (phản ứng hoá học): ô chứa là nhãn trên mũi tên.
+        const parts = lineParts(n.kids);
+        if (parts === null) return null;
+        const label = parts[0] || '';
+        if (sel === 18) return label ? `—${label}←` : '←';
+        if (sel === 20) return label ? `⇌(${label})` : '⇌';
+        return label ? `—${label}→` : '→';
+      }
+      if (sel === 39) { // giới hạn (lim...): ô [thân, dưới, trên]
+        const parts = lineParts(n.kids);
+        if (parts === null) return null;
+        const sub = (n.vr === 1 || n.vr === 2) ? (parts[1] || '') : '';
+        const sup = n.vr === 0 ? (parts[2] || parts[1] || '') : (n.vr === 2 ? (parts[2] || '') : '');
+        return (parts[0] || '') + mapScriptChars(sub, SUB_CHARS) + mapScriptChars(sup, SUP_CHARS);
+      }
+      if (BIG_OPS[sel]) { // toán tử lớn: ô [thân, giới hạn dưới, giới hạn trên]
+        const parts = lineParts(n.kids);
+        if (parts === null) return null;
+        const lim = bigOpLimits(sel, n.vr);
+        const sub = lim.lower ? (parts[1] || '') : '';
+        const sup = lim.upper ? (parts[2] || (lim.lower ? '' : (parts[1] || ''))) : '';
+        return BIG_OPS[sel] + mapScriptChars(sub, SUB_CHARS) + mapScriptChars(sup, SUP_CHARS) + (parts[0] || '');
+      }
+      // Template lạ: nối nội dung các ô để không mất ký tự.
+      const parts = lineParts(n.kids);
+      return parts === null ? null : parts.join('');
+    }
+    function renderList(nodes) {
+      let out = '';
+      let pendingPre = ''; // chỉ số đứng trước (LSCRIPT) chờ nguyên tử sau
+      for (let i = 0; i < nodes.length; i++) {
+        const n = nodes[i];
+        if (n.k === 'line') {
+          const t = renderList(n.kids);
+          if (t === null) return null;
+          out += pendingPre + t;
+          pendingPre = '';
+          continue;
+        }
+        if (n.k === 'tmpl' && n.sel === 44) { // LSCRIPT: chỉ số đứng trước
+          const s = scriptSuffix(n);
+          if (s === null) return null;
+          pendingPre = s;
+          continue;
+        }
+        let atom = renderAtom(n);
+        if (atom === null) return null;
+        const next = nodes[i + 1];
+        if (next && next.k === 'tmpl' && next.sel === 15) { // SCRIPT bám theo thân trước
+          const s = scriptSuffix(next);
+          if (s === null) return null;
+          atom += s;
+          i++;
+        }
+        out += pendingPre + atom;
+        pendingPre = '';
+      }
+      return out + pendingPre;
+    }
+    const nodes = parseList(0);
+    const text = renderList(nodes);
+    if (text === null) return null;
+    const cleaned = text.replace(/\s+/g, ' ').trim();
+    return cleaned || null;
+  } catch {
+    return null;
+  }
+}
+function docxParagraphs(xml, oleText) {
   const paras = [];
+  const convertedOle = new Set(); // r:id của các đối tượng OLE đã chuyển thành chữ
   const pRe = /<w:p(?:\s[^>]*)?>([\s\S]*?)<\/w:p>|<w:p(?:\s[^>]*)?\/>/g;
   let pm;
   while ((pm = pRe.exec(xml))) {
@@ -1609,6 +2060,20 @@ function docxParagraphs(xml) {
         // sang ký tự chỉ số Unicode để lên web không bị "phẳng" (H2SO4).
         const va = rPr.match(/<w:vertAlign[^>]*w:val="(subscript|superscript)"/);
         if (va && text) text = mapScriptChars(text, va[1] === 'subscript' ? SUB_CHARS : SUP_CHARS);
+        // Run chứa đối tượng công thức MathType/Equation Editor (OLE): nếu
+        // bộ chuyển MTEF (oleText do parseDocxExam cấp) chuyển được thì
+        // lấy luôn chữ của công thức, gắn đúng vị trí của run này và mang
+        // cờ tô đỏ/gạch chân của run (đáp án có thể nằm trong công thức).
+        if (oleText) {
+          const om = rxml.match(/<o:OLEObject\b[^>]*>/);
+          if (om && /ProgID="Equation/.test(om[0])) {
+            const ridM = om[0].match(/\br:id="([^"]+)"/);
+            if (ridM) {
+              const t = oleText(ridM[1]);
+              if (t) { text += t; convertedOle.add(ridM[1]); }
+            }
+          }
+        }
         if (text) runs.push({ text, red, underline });
       } else if (rm[2] !== undefined || rm[3] !== undefined) {
         // Khối công thức Equation Editor: đổi thành run chữ thường. Đánh
@@ -1627,15 +2092,27 @@ function docxParagraphs(xml) {
     // định: fallback là hình hỗ trợ thì gắn như hình thường, là .wmf/.emf
     // hoặc không có thì báo lỗi riêng rõ ràng cho MathType.
     const mathTypeFallbackRids = [];
+    const dropImgRids = new Set(); // r:id hình xem trước của đối tượng đã chuyển thành chữ
     const objRe = /<w:object(?:\s[^>]*)?>([\s\S]*?)<\/w:object>/g;
     let obm;
     while ((obm = objRe.exec(inner))) {
       const block = obm[1];
       if (!/<o:OLEObject\b[^>]*\bProgID="Equation/.test(block)) continue;
+      // Đối tượng đã chuyển thành chữ ở vòng run phía trên thì không cần
+      // đường hình xem trước nữa — và phải gỡ r:id của hình xem trước
+      // khỏi imageIds, kẻo nó bị gắn như hình minh hoạ của câu (định dạng
+      // .emf/.wmf sẽ làm hỏng cả lần tải).
+      const oleM = block.match(/<o:OLEObject\b[^>]*>/);
+      const oleRid = oleM ? (oleM[0].match(/\br:id="([^"]+)"/) || [])[1] : null;
       const idm = block.match(/<v:imagedata[^>]*?r:id="([^"]+)"/);
-      mathTypeFallbackRids.push(idm ? idm[1] : null);
+      if (oleRid && convertedOle.has(oleRid)) {
+        if (idm) dropImgRids.add(idm[1]);
+        continue;
+      }
+      const progM = block.match(/ProgID="([^"]+)"/);
+      mathTypeFallbackRids.push({ imgRid: idm ? idm[1] : null, progId: progM ? progM[1] : '' });
     }
-    paras.push({ runs, text: runs.map((r) => r.text).join(''), imageIds, mathTypeFallbackRids });
+    paras.push({ runs, text: runs.map((r) => r.text).join(''), imageIds: imageIds.filter((x) => !dropImgRids.has(x)), mathTypeFallbackRids });
   }
   return paras;
 }
@@ -1658,8 +2135,27 @@ function spanMarked(para, from, to) {
 // Ném Error với thông báo tiếng Việt rõ ràng, nêu đúng câu/ý bị lỗi.
 function parseDocxExam(buf, formMeta) {
   const entries = docxEntries(buf);
-  const paras = docxParagraphs(entries.get('word/document.xml').toString('utf8'));
   const imgTargets = docxImageTargets(entries);
+  // Bộ chuyển công thức MathType/Equation Editor (OLE) thành chữ, theo
+  // r:id của đối tượng nhúng: r:id -> file oleObject*.bin -> luồng
+  // "Equation Native" -> MTEF -> chữ. Chuyển không được thì trả về null
+  // (docxParagraphs tự rơi về đường hình xem trước / báo lỗi như cũ).
+  const oleCache = new Map();
+  const oleText = (rid) => {
+    if (oleCache.has(rid)) return oleCache.get(rid);
+    let out = null;
+    try {
+      const entryName = imgTargets.get(rid);
+      const bin = entryName ? entries.get(entryName) : null;
+      if (bin) {
+        const native = cfbReadStream(bin, 'Equation Native');
+        if (native) out = mtefToText(native);
+      }
+    } catch { out = null; }
+    oleCache.set(rid, out);
+    return out;
+  };
+  const paras = docxParagraphs(entries.get('word/document.xml').toString('utf8'), oleText);
   const fail = (msg) => { throw new Error(msg); };
   const meta = {};
   const part1 = [];
@@ -1696,12 +2192,15 @@ function parseDocxExam(buf, formMeta) {
     // chung hoặc để công thức mất lặng lẽ. Fallback là hình hỗ trợ thì đối
     // tượng được gắn như hình thường ở vòng lặp dưới, không báo lỗi này.
     if (para.mathTypeFallbackRids && para.mathTypeFallbackRids.length) {
-      for (const rid of para.mathTypeFallbackRids) {
-        const entryName = rid ? imgTargets.get(rid) : null;
+      for (const fb of para.mathTypeFallbackRids) {
+        const entryName = fb.imgRid ? imgTargets.get(fb.imgRid) : null;
         const data = entryName ? entries.get(entryName) : null;
         const ext = entryName ? (entryName.split('.').pop() || '').toLowerCase() : '';
-        if (!data || !IMG_TYPES[ext])
-          fail(`${partName} Câu ${cur.num}: có công thức soạn bằng MathType (dạng hình WMF) — web chưa đọc được dạng này. Thầy/cô hãy gõ lại phương trình dạng chữ thường (dùng ký tự ⇌, chỉ số Unicode) hoặc chuyển công thức sang Equation Editor của Word rồi tải lại.`);
+        if (!data || !IMG_TYPES[ext]) {
+          if (/DSMT[67]/.test(fb.progId || ''))
+            fail(`${partName} Câu ${cur.num}: có công thức soạn bằng MathType đời mới (6/7) — web hiện chưa tự chuyển được dạng này. Thầy/cô mở file trong Word có cài MathType, dùng lệnh Convert Equations của MathType để chuyển công thức sang dạng Equation của Word rồi tải lại.`);
+          fail(`${partName} Câu ${cur.num}: có công thức MathType/Equation Editor mà web không tự chuyển được (công thức quá phức tạp hoặc dữ liệu lỗi). Thầy/cô hãy gõ lại phương trình dạng chữ thường (dùng ký tự ⇌, chỉ số Unicode) hoặc chuyển công thức sang Equation Editor của Word rồi tải lại.`);
+        }
       }
     }
     if (!para.imageIds || !para.imageIds.length) return;
@@ -3661,6 +4160,8 @@ module.exports.handler = handler;
 // Xuất thêm vài hàm để kiểm thử tự động (không ảnh hưởng chạy thật)
 module.exports.parseDocxExam = parseDocxExam;
 module.exports.validateExam = validateExam;
+module.exports.cfbReadStream = cfbReadStream;
+module.exports.mtefToText = mtefToText;
 
 // Chỉ tự lắng nghe khi chạy trực tiếp bằng `node server.js` / `npm start`
 // (Render, VPS, máy nhà). Khi được require() bởi serverless thì không listen.
