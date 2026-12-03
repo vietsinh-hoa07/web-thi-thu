@@ -42,6 +42,13 @@ async function showPanel() {
   $('meInfo').textContent = `Đăng nhập: ${meCache.displayName} (${meCache.username}) — ${meCache.role === 'admin' ? 'Quản trị' : 'Giáo viên'}${meCache.school ? ' — ' + meCache.school : ''}`;
   // Hai mục tài khoản giáo viên (tạo + danh sách) chỉ hiện với quản trị chính;
   // mục tạo mã HS thì giáo viên nào cũng thấy trong cùng tab TK GV và HS.
+  // Tên ô tab tài khoản đổi theo quyền: giáo viên thường chỉ dùng mục tạo
+  // mã HS trong tab này nên ô hiện "Mã cho HS"; quản trị giữ "TK GV và HS".
+  const accBtn = $('tabBtnAccounts');
+  if (accBtn) {
+    accBtn.querySelector('.tab-tx').textContent = meCache.role === 'admin' ? 'TK GV và HS' : 'Mã cho HS';
+    accBtn.querySelector('.tab-ic').textContent = meCache.role === 'admin' ? '🪪' : '🔑';
+  }
   if (meCache.role === 'admin') {
     $('usersCard').style.display = 'block';
     $('userListCard').style.display = 'block';
@@ -52,6 +59,9 @@ async function showPanel() {
     $('usersCard').style.display = 'none';
     $('userListCard').style.display = 'none';
     $('usageCard').style.display = 'none';
+    // Giáo viên thường: bỏ ô tích, hiện luôn form tạo mã cho HS.
+    $('scEnableLabel').style.display = 'none';
+    $('scBody').style.display = 'block';
     if (!savedTab) switchTab('upload');
   }
   renderExams();
