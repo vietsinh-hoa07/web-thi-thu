@@ -48,9 +48,9 @@
       <button class="tabbtn active" id="tabBtnUpload" onclick="switchTab('upload')"><span class="tab-ic">📤</span><span class="tab-tx">Tải đề lên</span></button>
       <button class="tabbtn" id="tabBtnSettings" onclick="switchTab('settings')"><span class="tab-ic">⚙️</span><span class="tab-tx">Cài đặt đề</span></button>
       <button class="tabbtn" id="tabBtnResults" onclick="switchTab('results')"><span class="tab-ic">📊</span><span class="tab-tx">Kết quả thi HS</span></button>
+      <button class="tabbtn" id="tabBtnStats" onclick="switchTab('stats')"><span class="tab-ic">📈</span><span class="tab-tx">Thống kê</span></button>
       <button class="tabbtn" id="tabBtnMatrix" onclick="switchTab('matrix')"><span class="tab-ic">🧮</span><span class="tab-tx">Ma trận & đặc tả</span></button>
-      <button class="tabbtn" id="tabBtnCodes" onclick="switchTab('codes')"><span class="tab-ic">🔑</span><span class="tab-tx">Tạo mã cho HS</span></button>
-      <button class="tabbtn" id="tabBtnUsers" onclick="switchTab('users')" style="display:none"><span class="tab-ic">👥</span><span class="tab-tx">Tài khoản giáo viên</span></button>
+      <button class="tabbtn" id="tabBtnAccounts" onclick="switchTab('accounts')"><span class="tab-ic">🪪</span><span class="tab-tx">TK GV và HS</span></button>
     </div>
 
     <!-- TAB: Tải đề lên -->
@@ -97,10 +97,27 @@
     </div>
     </div><!-- /tabSettings -->
 
-    <!-- TAB: Tạo mã cho HS (chống nhập hộ) -->
-    <div id="tabCodes" style="display:none">
+    <!-- TAB: TK GV và HS -->
+    <div id="tabAccounts" style="display:none">
+    <div class="card" id="usersCard" style="display:none">
+      <h3>👥 Tạo tài khoản giáo viên</h3>
+      <p class="muted">Mỗi giáo viên có một tài khoản riêng, chỉ quản lý được đề và bài nộp của mình. Tạo tài khoản rồi gửi tên đăng nhập + mật khẩu cho giáo viên đó.</p>
+      <p class="muted"><label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" id="requireApprovalToggle" style="width:auto;margin:2px 0 0"> <span><b>Duyệt tài khoản đăng ký mới</b> — bật thì giáo viên tự đăng ký bằng email phải chờ bạn bấm <b>Kích hoạt</b> mới đăng nhập được; tắt (mặc định) thì đăng ký xong dùng ngay.</span></label></p>
+      <p id="approvalMsg"></p>
+      <div class="flex">
+        <input type="text" id="newUsername" placeholder="Tên đăng nhập (vd: gv.hoa)" style="max-width:220px;margin:0">
+        <input type="text" id="newDisplayName" placeholder="Họ tên hiển thị (vd: Cô Trần Thị B)" style="max-width:280px;margin:0">
+        <input type="text" id="newSchool" placeholder="Trường (vd: THPT Lê Quý Đôn)" style="max-width:260px;margin:0">
+        <input type="text" id="newSubject" placeholder="Môn dạy (vd: Toán)" style="max-width:180px;margin:0">
+        <input type="text" id="newPassword" placeholder="Mật khẩu (ít nhất 6 ký tự)" style="max-width:220px;margin:0">
+        <button class="btn small" id="createUserBtn">Tạo tài khoản</button>
+      </div>
+      <p id="userMsg"></p>
+    </div>
     <div class="card">
       <h3>🔑 Tạo mã cho HS (chống nhập hộ)</h3>
+      <p style="margin:4px 0"><label style="font-weight:normal"><input type="checkbox" id="scEnable" style="width:auto;margin:0 6px 0 0">Dùng mã học sinh để chống thi hộ — không tích thì học sinh vẫn thi bình thường bằng họ tên + lớp</label></p>
+      <div id="scBody" style="display:none">
       <p class="muted"><b>Không tạo mã, học sinh vẫn vào thi bình thường</b> bằng họ tên và lớp như mọi khi. Tạo mã chỉ để <b>chống thi hộ</b>: nạp danh sách lớp một lần — mỗi dòng một học sinh theo dạng <b>Họ tên | Lớp</b> (hoặc chỉ họ tên rồi chọn lớp mặc định bên dưới), mỗi học sinh nhận một mã 6 số. Đề nào bật "Bắt buộc mã học sinh" (trong tab Cài đặt đề) thì học sinh phải nhập mã, họ tên và lớp tự hiện theo mã, không gõ hộ nhau được. Đề nào không bật thì không cần mã.</p>
       <div class="flex" style="align-items:flex-end">
         <div style="flex:1;min-width:220px"><label for="stuCodeClass">Lớp mặc định (khi dòng không ghi lớp)</label>
@@ -113,8 +130,13 @@
       <textarea id="stuCodeText" rows="5" placeholder="Nguyễn Văn A | 12A1&#10;Trần Thị B | 12A1"></textarea>
       <p id="stuCodeMsg"></p>
       <div id="stuCodeList" class="muted">Đang tải…</div>
+      </div>
     </div>
-    </div><!-- /tabCodes -->
+    <div class="card" id="userListCard" style="display:none">
+      <h3>📋 Danh sách tài khoản giáo viên</h3>
+      <div id="userList">Đang tải…</div>
+    </div>
+    </div><!-- /tabAccounts -->
 
     <!-- TAB: Ma trận & đặc tả -->
     <div id="tabMatrix" style="display:none">
@@ -170,6 +192,10 @@
       <div id="subList">Đang tải…</div>
       <div id="subDetail"></div>
     </div>
+    </div><!-- /tabResults -->
+
+    <!-- TAB: Thống kê -->
+    <div id="tabStats" style="display:none">
     <div class="card">
       <h3>🔍 Đối chiếu 2 đề — điểm danh</h3>
       <p class="muted">Chọn đề trước và đề sau để xem ai đã làm cả 2 đề, ai mới làm đề trước (chưa làm đề sau), ai chỉ làm đề sau. Học sinh được ghép theo họ tên + lớp, không phân biệt chữ hoa/thường và dấu tiếng Việt; nộp nhiều lần tính điểm cao nhất.</p>
@@ -203,27 +229,9 @@
       </details>
       <div id="repResult"></div>
     </div>
-    </div><!-- /tabResults -->
+    </div><!-- /tabStats -->
 
-    <!-- TAB: Tài khoản giáo viên (chỉ quản trị chính thấy) -->
-    <div id="tabUsers" style="display:none">
-    <div class="card" id="usersCard" style="display:none">
-      <h3>👥 Tài khoản giáo viên</h3>
-      <p class="muted">Mỗi giáo viên có một tài khoản riêng, chỉ quản lý được đề và bài nộp của mình. Tạo tài khoản rồi gửi tên đăng nhập + mật khẩu cho giáo viên đó.</p>
-      <p class="muted"><label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" id="requireApprovalToggle" style="width:auto;margin:2px 0 0"> <span><b>Duyệt tài khoản đăng ký mới</b> — bật thì giáo viên tự đăng ký bằng email phải chờ bạn bấm <b>Kích hoạt</b> mới đăng nhập được; tắt (mặc định) thì đăng ký xong dùng ngay.</span></label></p>
-      <p id="approvalMsg"></p>
-      <div class="flex">
-        <input type="text" id="newUsername" placeholder="Tên đăng nhập (vd: gv.hoa)" style="max-width:220px;margin:0">
-        <input type="text" id="newDisplayName" placeholder="Họ tên hiển thị (vd: Cô Trần Thị B)" style="max-width:280px;margin:0">
-        <input type="text" id="newSchool" placeholder="Trường (vd: THPT Lê Quý Đôn)" style="max-width:260px;margin:0">
-        <input type="text" id="newSubject" placeholder="Môn dạy (vd: Toán)" style="max-width:180px;margin:0">
-        <input type="text" id="newPassword" placeholder="Mật khẩu (ít nhất 6 ký tự)" style="max-width:220px;margin:0">
-        <button class="btn small" id="createUserBtn">Tạo tài khoản</button>
-      </div>
-      <p id="userMsg"></p>
-      <div id="userList">Đang tải…</div>
-    </div>
-    </div><!-- /tabUsers -->
+
 
     <!-- Thông tin đăng nhập + đăng xuất (để cuối trang) -->
     <div class="flex" style="justify-content:space-between;align-items:center;margin-top:18px;border-top:1px solid #e5e7eb;padding-top:12px">

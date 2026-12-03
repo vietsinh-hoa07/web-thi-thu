@@ -40,14 +40,15 @@ async function showPanel() {
   $('loginBox').style.display = 'none';
   $('panel').style.display = 'block';
   $('meInfo').textContent = `Đăng nhập: ${meCache.displayName} (${meCache.username}) — ${meCache.role === 'admin' ? 'Quản trị' : 'Giáo viên'}${meCache.school ? ' — ' + meCache.school : ''}`;
-  // Mục tài khoản giáo viên chỉ hiện với quản trị chính
+  // Hai mục tài khoản giáo viên (tạo + danh sách) chỉ hiện với quản trị chính;
+  // mục tạo mã HS thì giáo viên nào cũng thấy trong cùng tab TK GV và HS.
   if (meCache.role === 'admin') {
     $('usersCard').style.display = 'block';
-    $('tabBtnUsers').style.display = '';
+    $('userListCard').style.display = 'block';
     loadUsers();
   } else {
     $('usersCard').style.display = 'none';
-    $('tabBtnUsers').style.display = 'none';
+    $('userListCard').style.display = 'none';
     if (!savedTab) switchTab('upload');
   }
   renderExams();
@@ -66,8 +67,8 @@ async function showPanel() {
 // ----- Tab: chuyển qua lại giữa Tải đề lên / Cài đặt đề / Các đề đang mở / Kết quả thi HS / Tài khoản giáo viên -----
 // Chỉ ẩn/hiện, không tải lại dữ liệu nên trạng thái đang mở (bài nộp, form...) được giữ nguyên.
 window.switchTab = (name) => {
-  const panels = { upload: $('tabUpload'), settings: $('tabSettings'), results: $('tabResults'), users: $('tabUsers'), matrix: $('tabMatrix'), codes: $('tabCodes') };
-  const btns = { upload: $('tabBtnUpload'), settings: $('tabBtnSettings'), results: $('tabBtnResults'), users: $('tabBtnUsers'), matrix: $('tabBtnMatrix'), codes: $('tabBtnCodes') };
+  const panels = { upload: $('tabUpload'), settings: $('tabSettings'), results: $('tabResults'), stats: $('tabStats'), matrix: $('tabMatrix'), accounts: $('tabAccounts') };
+  const btns = { upload: $('tabBtnUpload'), settings: $('tabBtnSettings'), results: $('tabBtnResults'), stats: $('tabBtnStats'), matrix: $('tabBtnMatrix'), accounts: $('tabBtnAccounts') };
   if (!panels[name]) name = 'upload';
   for (const k of Object.keys(panels)) {
     panels[k].style.display = k === name ? 'block' : 'none';
@@ -77,7 +78,7 @@ window.switchTab = (name) => {
   // trang quản lý mở lại đúng mục đó, không nhảy về mục mặc định.
   try { sessionStorage.setItem('adminTab', name); } catch { /* bỏ qua nếu trình duyệt chặn */ }
   if (name === 'matrix') loadMatrixList();
-  if (name === 'codes') loadStudentCodes();
+  if (name === 'accounts') loadStudentCodes();
 };
 
 // ----- Quản lý tài khoản giáo viên (chỉ quản trị) -----
@@ -278,12 +279,14 @@ window.saveCodeSettings = async (id) => {
 
 // ----- Mã học sinh: nạp danh sách, xem và xoá mã -----
 let stuCodesCache = [];
+$('scEnable').addEventListener('change', (e) => { $('scBody').style.display = e.target.checked ? 'block' : 'none'; });
 async function loadStudentCodes() {
   try {
     stuCodesCache = await api('/api/admin/student-codes');
     $('stuCodeList').innerHTML = stuCodesCache.length
       ? `<p style="margin:4px 0">Đã cấp <b>${stuCodesCache.length}</b> mã:</p>` + stuCodesCache.map((s) => `<div>${esc(s.name)} — ${esc(s.className)} — mã <b>${s.code}</b> <button class="btn danger small" onclick="delStudentCode('${s.code}')">Xoá</button></div>`).join('')
       : 'Chưa cấp mã nào.';
+    if (stuCodesCache.length) { $('scEnable').checked = true; $('scBody').style.display = 'block'; }
   } catch (e) { $('stuCodeList').textContent = 'Không tải được danh sách mã: ' + e.message; }
 }
 $('stuImportBtn').addEventListener('click', async () => {
@@ -770,6 +773,9 @@ window.viewSub = async (id) => {
         </div>` : '');
   }
   $('subDetail').innerHTML = `<h4>Chi tiết bài nộp</h4><pre class="detail">${esc(txt)}</pre>` + essayHtml;
+  // Chi tiết nằm dưới cả bảng bài nộp (có thể rất dài) — tự cuộn tới cho
+  // người xem thấy ngay, không tưởng là bấm Xem mà không hiện gì.
+  $('subDetail').scrollIntoView({ behavior: 'smooth', block: 'start' });
 };
 window.gradeEssay = async (id) => {
   const v = $('essayScoreInput').value.trim();
