@@ -1209,7 +1209,7 @@ function mxChaptersFor() {
   if (!g || !subj.includes('hoa')) return null;
   return { grade: g, list: MX_CHAPTERS[g] };
 }
-function mxRefreshChapterList() { const ch = mxChaptersFor(); $('mxChapterList').innerHTML = ch ? ch.list.map((u) => `<option value="${esc(u)}"></option>`).join('') : ''; }
+function mxRefreshChapterList() { if (mxCurrent && $('mxEditor').style.display !== 'none') { mxCurrent.rows = mxCollect().rows; mxRenderRows(); mxUpdateSummary(); } }
 function mxBlankCounts() { const c = {}; for (const [p] of MX_PT) { c[p] = {}; for (const [lv] of MX_LV) c[p][lv] = 0; } return c; }
 function mxBlankSpec() { const s = {}; for (const [lv] of MX_LV) s[lv] = ''; return s; }
 const MX_SPEC_PH = {
@@ -1272,7 +1272,6 @@ function mxFillEditor(m) {
   $('mxTitle').value = m.title || '';
   mxSetPick('mxSubjectSel', 'mxSubjectCustom', m.subject || '');
   mxSetPick('mxGradeSel', 'mxGradeCustom', m.grade || '');
-  mxRefreshChapterList();
   $('mxDuration').value = m.durationMin || '';
   const s = m.structure || {};
   $('mxP1').value = s.p1 ?? 18; $('mxP2').value = s.p2 ?? 4; $('mxP3').value = s.p3 ?? 6; $('mxP4').value = s.p4 ?? 0;
@@ -1283,11 +1282,22 @@ function mxFillEditor(m) {
   $('mxMsg').textContent = '';
   $('mxEditor').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
+function mxUnitControl(r, i) {
+  const ch = mxChaptersFor();
+  const u = r.unit || '';
+  if (!ch) return `<input type="text" class="mx-unit" data-i="${i}" value="${esc(u)}" placeholder="Nội dung ${i + 1} (chương/bài)…" style="flex:1;margin:0">`;
+  const isCustom = u && !ch.list.includes(u);
+  const opts = [`<option value="">— Chọn chương —</option>`]
+    .concat(ch.list.map((c) => `<option value="${esc(c)}" ${c === u ? 'selected' : ''}>${esc(c)}</option>`))
+    .concat([`<option value="__custom" ${isCustom ? 'selected' : ''}>Khác (tự nhập)…</option>`]).join('');
+  return `<span style="flex:1"><select class="mx-unit" data-i="${i}" style="margin:0">${opts}</select>` +
+    `<input type="text" class="mx-unit-custom" data-i="${i}" value="${isCustom ? esc(u) : ''}" placeholder="Nhập nội dung khác…" style="margin:6px 0 0;display:${isCustom ? 'block' : 'none'}"></span>`;
+}
 function mxRenderRows() {
   $('mxRows').innerHTML = (mxCurrent.rows || []).map((r, i) => `
     <div class="mxrow" style="border:1px solid #e2e8f0;border-radius:10px;padding:10px;margin-bottom:10px">
       <div class="flex">
-        <input type="text" class="mx-unit" data-i="${i}" list="mxChapterList" value="${esc(r.unit || '')}" placeholder="Nội dung ${i + 1} (chương/bài)…" style="flex:1;margin:0">
+        ${mxUnitControl(r, i)}
         <button class="btn danger small mx-delrow" data-i="${i}" type="button">Xoá dòng</button>
       </div>
       ${MX_PT.map(([pt, pl]) => `
@@ -1303,7 +1313,9 @@ function mxRenderRows() {
 }
 function mxCollect() {
   const rows = (mxCurrent.rows || []).map((r, i) => {
-    const unit = document.querySelector(`.mx-unit[data-i="${i}"]`);
+    const unitEl = document.querySelector(`.mx-unit[data-i="${i}"]`);
+    let unitVal = unitEl ? unitEl.value : '';
+    if (unitVal === '__custom') { const c = document.querySelector(`.mx-unit-custom[data-i="${i}"]`); unitVal = c ? c.value : ''; }
     const counts = {};
     for (const [pt] of MX_PT) {
       counts[pt] = {};
@@ -1317,7 +1329,7 @@ function mxCollect() {
       const ta = document.querySelector(`.mx-spec[data-i="${i}"][data-lv="${lv}"]`);
       spec[lv] = ta ? ta.value : '';
     }
-    return { unit: unit ? unit.value : '', counts, spec };
+    return { unit: unitVal, counts, spec };
   });
   return {
     id: mxCurrent.id || undefined,
@@ -1354,8 +1366,14 @@ $('mxRows').addEventListener('click', (e) => {
 for (const id of ['mxP1', 'mxP2', 'mxP3', 'mxP4', 'mxP1Pts', 'mxP2Pts', 'mxP3Pts', 'mxP4Pts']) $(id).addEventListener('input', mxUpdateSummary);
 for (const [selId, customId] of [['mxSubjectSel', 'mxSubjectCustom'], ['mxGradeSel', 'mxGradeCustom']]) {
   $(selId).addEventListener('change', () => { $(customId).style.display = $(selId).value === '__custom' ? 'block' : 'none'; mxRefreshChapterList(); });
-  $(customId).addEventListener('input', mxRefreshChapterList);
+  $(customId).addEventListener('change', mxRefreshChapterList);
 }
+$('mxRows').addEventListener('change', (e) => {
+  const sel = e.target.closest('select.mx-unit');
+  if (!sel) return;
+  const c = document.querySelector(`.mx-unit-custom[data-i="${sel.dataset.i}"]`);
+  if (c) c.style.display = sel.value === '__custom' ? 'block' : 'none';
+});
 $('mxChaptersBtn').addEventListener('click', () => {
   const ch = mxChaptersFor();
   if (!ch) { alert('Hãy ghi môn là Hóa học và lớp 10, 11 hoặc 12 trước đã.'); return; }
