@@ -240,6 +240,13 @@
     </div>
   </div>
 </div>
+<!-- Cửa sổ bật xem chi tiết bài nộp: hiện ngay giữa màn hình, đóng là quay lại đúng vị trí cũ -->
+<div id="subModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:1000;overflow:auto;padding:12px">
+  <div style="background:#fff;border-radius:12px;max-width:760px;margin:24px auto;padding:16px;position:relative">
+    <button class="btn secondary small" id="subModalClose" style="position:absolute;top:10px;right:10px">✕ Đóng</button>
+    <div id="subModalBody"></div>
+  </div>
+</div>
 <script src="/admin.js"></script>
 </body>
 </html>

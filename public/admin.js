@@ -772,11 +772,15 @@ window.viewSub = async (id) => {
           <div id="aiGradeResult" style="margin-top:8px"></div>
         </div>` : '');
   }
-  $('subDetail').innerHTML = `<h4>Chi tiết bài nộp</h4><pre class="detail">${esc(txt)}</pre>` + essayHtml;
-  // Chi tiết nằm dưới cả bảng bài nộp (có thể rất dài) — tự cuộn tới cho
-  // người xem thấy ngay, không tưởng là bấm Xem mà không hiện gì.
-  $('subDetail').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  // Hiện chi tiết dạng cửa sổ bật ngay giữa màn hình (nhất là trên điện
+  // thoại): bấm Xem là thấy ngay, bấm Đóng là quay lại đúng vị trí cũ
+  // trong danh sách, khỏi cuộn lên xuống.
+  $('subModalBody').innerHTML = `<h4 style="margin-top:0">Chi tiết bài nộp</h4><pre class="detail">${esc(txt)}</pre>` + essayHtml;
+  $('subModal').style.display = 'block';
 };
+window.closeSubModal = () => { $('subModal').style.display = 'none'; };
+$('subModalClose').addEventListener('click', window.closeSubModal);
+$('subModal').addEventListener('click', (e) => { if (e.target === $('subModal')) window.closeSubModal(); });
 window.gradeEssay = async (id) => {
   const v = $('essayScoreInput').value.trim();
   if (v === '') { alert('Thầy/cô hãy nhập điểm tự luận (từ 0 đến 10).'); return; }
