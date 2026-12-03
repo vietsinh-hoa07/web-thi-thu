@@ -66,8 +66,9 @@ async function showPanel() {
 // ----- Tab: chuyển qua lại giữa Tải đề lên / Cài đặt đề / Các đề đang mở / Kết quả thi HS / Tài khoản giáo viên -----
 // Chỉ ẩn/hiện, không tải lại dữ liệu nên trạng thái đang mở (bài nộp, form...) được giữ nguyên.
 window.switchTab = (name) => {
-  const panels = { upload: $('tabUpload'), settings: $('tabSettings'), open: $('tabOpen'), results: $('tabResults'), users: $('tabUsers'), matrix: $('tabMatrix'), codes: $('tabCodes') };
-  const btns = { upload: $('tabBtnUpload'), settings: $('tabBtnSettings'), open: $('tabBtnOpen'), results: $('tabBtnResults'), users: $('tabBtnUsers'), matrix: $('tabBtnMatrix'), codes: $('tabBtnCodes') };
+  const panels = { upload: $('tabUpload'), settings: $('tabSettings'), results: $('tabResults'), users: $('tabUsers'), matrix: $('tabMatrix'), codes: $('tabCodes') };
+  const btns = { upload: $('tabBtnUpload'), settings: $('tabBtnSettings'), results: $('tabBtnResults'), users: $('tabBtnUsers'), matrix: $('tabBtnMatrix'), codes: $('tabBtnCodes') };
+  if (!panels[name]) name = 'upload';
   for (const k of Object.keys(panels)) {
     panels[k].style.display = k === name ? 'block' : 'none';
     btns[k].classList.toggle('active', k === name);
@@ -75,28 +76,9 @@ window.switchTab = (name) => {
   // Ghi nhớ mục đang xem để khi quay lại từ trang xem trước (cùng tab)
   // trang quản lý mở lại đúng mục đó, không nhảy về mục mặc định.
   try { sessionStorage.setItem('adminTab', name); } catch { /* bỏ qua nếu trình duyệt chặn */ }
-  if (name === 'open') renderShareList();
   if (name === 'matrix') loadMatrixList();
   if (name === 'codes') loadStudentCodes();
 };
-
-// ----- Tab Các đề đang mở: danh sách đề đang mở để gửi link cho học sinh -----
-function renderShareList() {
-  const active = examsCache.filter((e) => e.active);
-  $('shareList').innerHTML = active.length ? active.map((e) => {
-    const url = `${location.origin}/thi/${e.id}`;
-    return `
-    <div style="border-bottom:1px solid #e2e8f0;padding:10px 0">
-      <b>${esc(e.title)}</b><br>
-      <span class="muted">${esc(e.subject || '')} • ${esc(e.grade || '')} • Mã: ${esc(e.code || '')} • ${e.durationMinutes} phút</span><br>
-      <span class="muted">Link thi: <a href="/thi/${e.id}" target="_blank">${url}</a></span>
-      <div class="flex" style="margin-top:6px">
-        <button class="btn secondary small" onclick="copyLink('${e.id}')">Copy link</button>
-        <a class="btn small" href="/thi/${e.id}" target="_blank">Mở trang thi</a>
-      </div>
-    </div>`;
-  }).join('') : '<p>Chưa có đề nào đang mở.</p>';
-}
 
 // ----- Quản lý tài khoản giáo viên (chỉ quản trị) -----
 async function loadApprovalSetting() {
@@ -591,7 +573,6 @@ function renderExams() {
         <span class="muted" id="codeMsg_${e.id}"></span>
       </div>${aiBlock(e)}
     </div>`).join('') : '<p>Chưa có đề nào.</p>';
-  renderShareList();
 }
 window.copyLink = (id) => {
   const url = `${location.origin}/thi/${id}`;

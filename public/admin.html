@@ -47,7 +47,6 @@
     <div class="tabbar" id="tabBar">
       <button class="tabbtn active" id="tabBtnUpload" onclick="switchTab('upload')">Tải đề lên</button>
       <button class="tabbtn" id="tabBtnSettings" onclick="switchTab('settings')">Cài đặt đề</button>
-      <button class="tabbtn" id="tabBtnOpen" onclick="switchTab('open')">Các đề đang mở</button>
       <button class="tabbtn" id="tabBtnResults" onclick="switchTab('results')">Kết quả thi HS</button>
       <button class="tabbtn" id="tabBtnMatrix" onclick="switchTab('matrix')">Ma trận & đặc tả</button>
       <button class="tabbtn" id="tabBtnCodes" onclick="switchTab('codes')">Tạo mã cho HS</button>
@@ -154,17 +153,6 @@
       <p id="mxMsg"></p>
     </div>
     </div><!-- /tabMatrix -->
-
-    <!-- TAB: Các đề đang mở (gửi link cho học sinh) -->
-    <div id="tabOpen" style="display:none">
-      <img class="banner-img" src="/img/banner-hoa-hoc.png" alt="Hình minh họa hóa học">
-      <div class="card">
-        <h3>📝 Các đề đang mở</h3>
-        <p><a class="btn secondary small" href="/" target="_blank">Trang chủ học sinh</a></p>
-        <p class="muted">Copy link của đề đang mở để gửi cho học sinh. Bật/tắt đề ở tab “Cài đặt đề”, danh sách này sẽ tự cập nhật.</p>
-        <div id="shareList">Đang tải…</div>
-      </div>
-    </div>
 
     <!-- TAB: Kết quả thi HS -->
     <div id="tabResults" style="display:none">
