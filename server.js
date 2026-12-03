@@ -2751,6 +2751,47 @@ function parseDocxExam(buf, formMeta) {
       sink = 'explanation';
       continue;
     }
+    // Phần I, form SMAS: cả 4 phương án nằm chung một đoạn, dạng
+    // "A. ... B. ... C. ... D. ..." (đáp án được tô đỏ/gạch chân ở chữ cái
+    // hoặc ở nội dung của phương án đúng) — tách thành 4 phương án như
+    // cách ghi mỗi phương án một dòng. Chỉ áp dụng khi câu chưa có phương
+    // án nào và đoạn bắt đầu bằng nhãn A, theo sau đúng thứ tự B, C, D.
+    if (part === 1 && !Object.keys(cur.options).length) {
+      // Nhãn phương án có thể dính liền ngay sau công thức (không có dấu
+      // cách phía trước, vd "...cosαB. ...") nên chỉ dựa vào chính nhãn:
+      // chữ cái A–D + dấu '.'/':' + phía sau là khoảng trắng hoặc hết dòng.
+      // Ghép thành chuỗi A -> B -> C -> D theo thứ tự xuất hiện, nhãn A
+      // phải ở ngay đầu đoạn và cả 4 đoạn con đều phải có nội dung.
+      const labelRe = /([A-D])[.:](?=\s|$)/g;
+      const found = [];
+      let lm;
+      while ((lm = labelRe.exec(t))) found.push({ key: lm[1], letterStart: lm.index });
+      if (found.length && found[0].key === 'A' && found[0].letterStart === 0) {
+        const chain = [];
+        let after = -1, okChain = true;
+        for (const want of ['A', 'B', 'C', 'D']) {
+          const nx = found.find((f) => f.key === want && f.letterStart > after);
+          if (!nx) { okChain = false; break; }
+          chain.push(nx); after = nx.letterStart;
+        }
+        if (okChain) {
+          const segs = chain.map((L, i) => {
+            const segEnd = i < 3 ? chain[i + 1].letterStart : t.length;
+            let txtStart = L.letterStart + 2;
+            while (txtStart < segEnd && t[txtStart] === ' ') txtStart++;
+            return { key: L.key, letterStart: L.letterStart, segEnd, text: t.slice(txtStart, segEnd).trim() };
+          });
+          if (segs.every((s) => s.text)) {
+            for (const s of segs) {
+              cur.options[s.key] = s.text;
+              cur.marks[s.key] = spanMarked(para, lead + s.letterStart, lead + s.segEnd);
+            }
+            curOptKey = 'D'; sink = 'option';
+            continue;
+          }
+        }
+      }
+    }
     // Phần I: dòng phương án A–D (nhãn ghi "A." hay "A:" đều được)
     if (part === 1 && (m = t.match(/^([A-D])[.):]\s*/))) {
       const key = m[1];
