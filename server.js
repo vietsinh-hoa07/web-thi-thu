@@ -333,6 +333,14 @@ const REDIS_STUCODES_KEY = 'web-thi-thu:student-codes';
 const STUCODES_FILE = path.join(DATA_DIR, 'student-codes.json');
 const loadStudentCodes = () => (USE_REDIS ? redisGetJSON(REDIS_STUCODES_KEY, {}) : Promise.resolve(readJSON(STUCODES_FILE, {})));
 const saveStudentCodes = (x) => (USE_REDIS ? redisSetJSON(REDIS_STUCODES_KEY, x) : Promise.resolve(writeJSON(STUCODES_FILE, x)));
+// Cài đặt chung của nền tảng (quản trị bật/tắt): { requireApproval } —
+// true thì tài khoản GV tự đăng ký phải chờ quản trị kích hoạt, false
+// (mặc định) thì đăng ký xong dùng ngay. Chủ web chốt có nút này
+// 03/12/2026 để khi đông người dùng thì bật duyệt.
+const REDIS_SETTINGS_KEY = 'web-thi-thu:settings';
+const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
+const loadSettings = () => (USE_REDIS ? redisGetJSON(REDIS_SETTINGS_KEY, {}) : Promise.resolve(readJSON(SETTINGS_FILE, {})));
+const saveSettings = (x) => (USE_REDIS ? redisSetJSON(REDIS_SETTINGS_KEY, x) : Promise.resolve(writeJSON(SETTINGS_FILE, x)));
 // SMTP client tối thiểu (AUTH LOGIN) — đủ cho Gmail smtp.gmail.com:465.
 function smtpSend({ host, port, secure, user, pass, from, to, subject, text }) {
   const net = require('net');
@@ -2368,10 +2376,11 @@ const handler = async (req, res) => {
 
     // ===== Đăng ký tài khoản giáo viên bằng email (tự phục vụ) =====
     // Bước 1: gửi form -> máy chủ gửi mã 6 số về email. Bước 2: nhập mã ->
-    // tài khoản kích hoạt NGAY (chủ web chốt 03/12/2026: không chờ duyệt,
-    // giáo viên đăng ký xong dùng liền; quản trị vẫn khoá được sau).
+    // tạo tài khoản. Mặc định kích hoạt NGAY (chủ web chốt 03/12/2026);
+    // khi quản trị bật "Duyệt tài khoản đăng ký mới" (settings.
+    // requireApproval) thì tài khoản chờ quản trị bấm Kích hoạt.
     if (req.method === 'GET' && p === '/api/register/status')
-      return send(res, 200, { configured: MAIL_CONFIGURED });
+      return send(res, 200, { configured: MAIL_CONFIGURED, requireApproval: (await loadSettings()).requireApproval === true });
     if (req.method === 'POST' && p === '/api/register/request') {
       const body = await readBody(req);
       if (!MAIL_CONFIGURED) return send(res, 400, { error: 'Tính năng đăng ký bằng email chưa được bật — thầy/cô liên hệ quản trị để được cấp tài khoản.' });
@@ -2401,9 +2410,10 @@ const handler = async (req, res) => {
       const kept = codes.filter((c) => c.email !== email && c.expiresAt > Date.now());
       kept.push(entry);
       await saveRegcodes(kept);
+      const needApprovalMail = (await loadSettings()).requireApproval === true;
       try {
         await sendMail(email, 'Mã xác thực đăng ký tài khoản giáo viên — Thi thử THPT',
-          `Xin chào ${displayName},\n\nMã xác thực đăng ký tài khoản giáo viên của thầy/cô là: ${code}\nMã có hiệu lực 10 phút. Nếu thầy/cô không thực hiện đăng ký này, hãy bỏ qua email này.\n\nSau khi xác thực, tài khoản sẽ ở trạng thái chờ quản trị duyệt trước khi đăng nhập được.`);
+          `Xin chào ${displayName},\n\nMã xác thực đăng ký tài khoản giáo viên của thầy/cô là: ${code}\nMã có hiệu lực 10 phút. Nếu thầy/cô không thực hiện đăng ký này, hãy bỏ qua email này.\n\n${needApprovalMail ? 'Sau khi xác thực, tài khoản sẽ ở trạng thái chờ quản trị duyệt trước khi đăng nhập được.' : 'Sau khi xác thực, thầy/cô đăng nhập và sử dụng ngay.'}`);
       } catch (e) {
         return send(res, 502, { error: 'Gửi email thất bại — thầy/cô thử lại sau ít phút.' });
       }
@@ -2430,16 +2440,17 @@ const handler = async (req, res) => {
       const users = await loadUsers();
       if (users.some((u) => String(u.username).toLowerCase() === entry.data.username))
         return send(res, 400, { error: 'Tên đăng nhập vừa bị người khác đăng ký — hãy đăng ký lại với tên khác' });
+      const needApproval = (await loadSettings()).requireApproval === true;
       const user = {
         id: crypto.randomUUID(), username: entry.data.username, displayName: entry.data.displayName,
         role: 'teacher', passwordHash: entry.data.passwordHash,
         school: entry.data.school, subject: entry.data.subject, email: entry.data.email,
-        active: true, pendingApproval: false, selfRegistered: true, createdAt: new Date().toISOString(),
+        active: !needApproval, pendingApproval: needApproval, selfRegistered: true, createdAt: new Date().toISOString(),
       };
       users.push(user);
       await saveUsers(users);
       await saveRegcodes(codes.filter((c) => c !== entry));
-      return send(res, 201, { ok: true, pending: false });
+      return send(res, 201, { ok: true, pending: needApproval });
     }
 
     // ===== API admin: đăng nhập =====
@@ -2889,8 +2900,20 @@ const handler = async (req, res) => {
       }
 
       // ===== Quản lý tài khoản giáo viên (chỉ quản trị) =====
-      if (p === '/api/admin/users' || p.startsWith('/api/admin/users/')) {
+      if (p === '/api/admin/users' || p.startsWith('/api/admin/users/') || p === '/api/admin/settings') {
         if (!isAdminRole) return send(res, 403, { error: 'Chỉ tài khoản quản trị mới quản lý được tài khoản giáo viên' });
+
+        if (p === '/api/admin/settings') {
+          if (req.method === 'GET')
+            return send(res, 200, { requireApproval: (await loadSettings()).requireApproval === true });
+          if (req.method === 'POST') {
+            const body = await readBody(req);
+            const s = await loadSettings();
+            s.requireApproval = !!(body && body.requireApproval);
+            await saveSettings(s);
+            return send(res, 200, { ok: true, requireApproval: s.requireApproval });
+          }
+        }
 
         if (req.method === 'GET' && p === '/api/admin/users')
           return send(res, 200, users.map(publicUser));
