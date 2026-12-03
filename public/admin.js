@@ -1359,8 +1359,11 @@ for (const [selId, customId] of [['mxSubjectSel', 'mxSubjectCustom'], ['mxGradeS
 $('mxChaptersBtn').addEventListener('click', () => {
   const ch = mxChaptersFor();
   if (!ch) { alert('Hãy ghi môn là Hóa học và lớp 10, 11 hoặc 12 trước đã.'); return; }
-  mxCollect();
-  ch.list.forEach((u, i) => { if (mxCurrent.rows[i]) mxCurrent.rows[i].unit = u; else { const r = mxBlankRow(); r.unit = u; mxCurrent.rows.push(r); } });
+  const old = mxCollect().rows || [];
+  const allChapterNames = new Set(Object.values(MX_CHAPTERS).flat());
+  const rows = ch.list.map((u, i) => { const r = old[i] || mxBlankRow(); r.unit = u; return r; });
+  for (let i = ch.list.length; i < old.length; i++) { const u = (old[i].unit || '').trim(); if (u && !allChapterNames.has(u)) rows.push(old[i]); }
+  mxCurrent.rows = rows;
   mxRenderRows(); mxUpdateSummary();
   $('mxMsg').textContent = 'Đã điền tên ' + ch.list.length + ' chương Hóa ' + ch.grade + ' (SGK Kết nối tri thức).';
 });
