@@ -439,8 +439,42 @@ async function sendMail(to, subject, text) {
   if (!res.ok) throw new Error('Brevo trả mã ' + res.status);
 }
 // Kho hình trích từ file Word: object { <examId>: { <tên file>: {contentType, dataBase64} } }
-const loadExamImages = () => (USE_REDIS ? redisGetJSON(REDIS_IMAGES_KEY, {}) : Promise.resolve(readJSON(IMAGES_FILE, {})));
-const saveExamImages = (x) => (USE_REDIS ? redisSetJSON(REDIS_IMAGES_KEY, x) : Promise.resolve(writeJSON(IMAGES_FILE, x)));
+// Từ 04/12/2026 kho hình trên Redis chuyển sang HASH
+// "web-thi-thu:exam-images-h" (mỗi đề một field): kho cũ là MỘT key JSON
+// chứa hình của MỌI đề, mỗi lần lưu một đề phải ghi lại toàn bộ kho, phình
+// dần cho tới khi Upstash trả HTTP 413 và việc tải đề có hình bắt đầu
+// thất bại. Cách đọc mới là GỘP: nền là kho cũ (key đơn — dữ liệu gốc của
+// các đề đã tải trước đây, giữ nguyên không đụng vào), phủ lên bằng các
+// field trong hash (hash thắng). Ghi hình mới chỉ ghi đúng field của đề
+// đó (HSET), không còn ghi lại toàn bộ kho nữa.
+const REDIS_IMAGES_HASH = 'web-thi-thu:exam-images-h';
+async function redisHGetAllMap(key) {
+  const res = await redisCmd('HGETALL', key);
+  const out = {};
+  if (Array.isArray(res)) {
+    for (let i = 0; i + 1 < res.length; i += 2) {
+      try { const v = JSON.parse(res[i + 1]); if (v && typeof v === 'object') out[res[i]] = v; } catch { /* bỏ qua field hỏng */ }
+    }
+  }
+  return out;
+}
+async function loadExamImages() {
+  if (!USE_REDIS) return readJSON(IMAGES_FILE, {});
+  const legacy = await redisGetJSON(REDIS_IMAGES_KEY, {});
+  const hashed = await redisHGetAllMap(REDIS_IMAGES_HASH).catch(() => ({}));
+  return { ...legacy, ...hashed };
+}
+async function saveExamImagesFor(examId, bucket) {
+  if (!USE_REDIS) { const all = readJSON(IMAGES_FILE, {}); all[examId] = bucket; writeJSON(IMAGES_FILE, all); return; }
+  await redisHSetJSON(REDIS_IMAGES_HASH, examId, bucket);
+}
+async function deleteExamImagesFor(examId) {
+  // Ghi bucket rỗng thay vì HDEL: bản đọc gộp phủ hash lên kho cũ nên chỉ
+  // field rỗng mới xoá được hình của đề còn nằm trong kho cũ; HDEL sẽ làm
+  // hình cũ hiện lại khi đọc gộp.
+  if (!USE_REDIS) { const all = readJSON(IMAGES_FILE, {}); delete all[examId]; writeJSON(IMAGES_FILE, all); return; }
+  await redisHSetJSON(REDIS_IMAGES_HASH, examId, {});
+}
 
 // ---------- Tài khoản người dùng (quản trị + giáo viên) ----------
 // Quản trị chính (super-admin) KHÔNG nằm trong danh sách users: tài khoản
@@ -4875,11 +4909,9 @@ const handler = async (req, res) => {
         // Nếu lưu hình lỗi thì gỡ lại đề vừa tạo để hai bên nhất quán.
         if (pendingImages.length) {
           try {
-            const store = await loadExamImages();
             const bucket = {};
             for (const im of pendingImages) bucket[im.fileName] = { contentType: im.contentType, dataBase64: im.data.toString('base64') };
-            store[exam.id] = bucket;
-            await saveExamImages(store);
+            await saveExamImagesFor(exam.id, bucket);
           } catch (e) {
             const cur = await loadExams();
             const ix = cur.findIndex((x) => x.id === exam.id);
@@ -5143,12 +5175,9 @@ const handler = async (req, res) => {
         const exams = await loadExams(); const idx = exams.findIndex((e) => e.id === examAdminMatch[1]);
         if (idx < 0 || !canManage(exams[idx])) return send(res, 404, { error: 'Không tìm thấy đề' });
         exams.splice(idx, 1); await saveExams(exams);
-        // Xoá luôn các hình đã tải lên của đề này (hình trích từ file Word)
-        const imgStore = await loadExamImages();
-        if (Object.prototype.hasOwnProperty.call(imgStore, examAdminMatch[1])) {
-          delete imgStore[examAdminMatch[1]];
-          await saveExamImages(imgStore);
-        }
+        // Xoá luôn các hình đã tải lên của đề này (hình trích từ file Word);
+        // lỗi xoá hình không được làm hỏng việc xoá đề đã xong ở trên.
+        await deleteExamImagesFor(examAdminMatch[1]).catch(() => {});
         return send(res, 200, { ok: true });
       }
 
@@ -5375,6 +5404,9 @@ module.exports.mtefToText = mtefToText;
 module.exports.mergeEditedContent = mergeEditedContent;
 module.exports.buildSmasKeyDocx = buildSmasKeyDocx;
 module.exports.buildExamDocx = buildExamDocx;
+module.exports.loadExamImages = loadExamImages;
+module.exports.saveExamImagesFor = saveExamImagesFor;
+module.exports.deleteExamImagesFor = deleteExamImagesFor;
 module.exports.shOptionRows = shOptionRows;
 module.exports.makeVariant = makeVariant;
 module.exports.shrinkImage = shrinkImage;
