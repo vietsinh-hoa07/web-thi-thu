@@ -124,3 +124,15 @@ body:has(#usageBar) { padding-bottom: 48px; }
 .shq-grid input { width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 1rem; margin-top: 4px; }
 .spinner { display: inline-block; width: 16px; height: 16px; border: 3px solid #bbf7d0; border-top-color: #16a34a; border-radius: 50%; vertical-align: -3px; margin-right: 6px; animation: shqspin .8s linear infinite; }
 @keyframes shqspin { to { transform: rotate(360deg); } }
+
+/* Báo cáo chuyên cần: cột Nhận xét chỉ còn biểu tượng ✓/⚠, nội dung đầy
+   đủ nằm trong ngăn kéo trượt từ phải vào chiếm 3/4 màn hình (05/12/2026) */
+.rep-flag { border: none; cursor: pointer; font-size: 16px; line-height: 1; width: 30px; height: 30px; border-radius: 50%; padding: 0; }
+.rep-flag.ok { background: #dcfce7; color: #16a34a; font-weight: 700; }
+.rep-flag.warn { background: #fef3c7; color: #d97706; }
+#repScrim { position: fixed; inset: 0; background: rgba(15, 23, 42, .18); opacity: 0; pointer-events: none; transition: opacity .25s; z-index: 60; }
+#repDrawer { position: fixed; top: 0; right: 0; width: 75%; max-width: 430px; height: 100dvh; background: #fff; z-index: 61; transform: translateX(105%); transition: transform .28s ease; box-shadow: -6px 0 24px rgba(15, 23, 42, .18); padding: 16px; overflow-y: auto; box-sizing: border-box; }
+body.rep-open #repScrim { opacity: 1; pointer-events: auto; }
+body.rep-open #repDrawer { transform: translateX(0); }
+.rep-drawer-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.rep-note-item { padding: 10px 0; border-bottom: 1px solid #e5e7eb; }

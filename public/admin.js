@@ -1166,6 +1166,27 @@ window.repToggle = (i) => {
   const tr = document.getElementById('repDetail' + i);
   if (tr) tr.style.display = tr.style.display === 'none' ? '' : 'none';
 };
+// Ngăn kéo nhận xét của báo cáo chuyên cần (anh Sinh yêu cầu 05/12/2026):
+// cột Nhận xét trong bảng chỉ còn một biểu tượng nhỏ — ✓ xanh khi bạn đó
+// ổn, ⚠ vàng khi có dấu hiệu bất thường / làm cho có / chưa làm đề nào —
+// để hàng không bị kéo dài tuột trên điện thoại. Ấn vào biểu tượng thì
+// nội dung nhận xét đầy đủ trượt từ bên phải vào chiếm 3/4 màn hình; ấn
+// vùng trống bên trái, vuốt phải trên bảng hoặc nút Đóng để đóng.
+window.repNote = (i) => {
+  const r = repLastRows[i];
+  if (!r) return;
+  $('repDrawerTitle').textContent = `${r.name} — ${r.className}`;
+  $('repDrawerBody').innerHTML = r.labels.length
+    ? r.labels.map((l) => `<div class="rep-note-item"><b>${esc(l.t)}</b><br><span class="muted">${esc(l.reason)}</span></div>`).join('')
+    : '<p class="muted">Không có nhận xét nào — bạn này ổn.</p>';
+  document.body.classList.add('rep-open');
+};
+window.repNoteClose = () => document.body.classList.remove('rep-open');
+$('repScrim').addEventListener('click', () => window.repNoteClose());
+$('repDrawerClose').addEventListener('click', () => window.repNoteClose());
+let repTouchX = null;
+$('repDrawer').addEventListener('touchstart', (e) => { repTouchX = e.touches[0].clientX; }, { passive: true });
+$('repDrawer').addEventListener('touchend', (e) => { if (repTouchX !== null && e.changedTouches[0].clientX - repTouchX > 60) window.repNoteClose(); repTouchX = null; }, { passive: true });
 $('repBtn').addEventListener('click', async () => {
   const exams = repSelectedExams();
   if (!exams.length) { alert('Bạn hãy chọn ít nhất 1 đề để làm báo cáo.'); return; }
@@ -1210,11 +1231,11 @@ $('repBtn').addEventListener('click', async () => {
         <td>${trendTxt(r)}</td>
         <td>${r.durAvg === null ? '—' : Math.round(r.durAvg * 100) + '%'}</td>
         <td>${r.violations || 0}</td>
-        <td>${r.labels.length ? r.labels.map((l) => `<div><b>${l.t}</b><br><span class="muted">${esc(l.reason)}</span></div>`).join('') : '<span class="muted">—</span>'}</td>
+        <td><button type="button" class="rep-flag ${(r.attention || r.taken === 0) ? 'warn' : 'ok'}" onclick="repNote(${i});return false" title="Xem nhận xét">${(r.attention || r.taken === 0) ? '⚠' : '✓'}</button></td>
       </tr>
       <tr id="repDetail${i}" style="display:none"><td colspan="10" style="background:#f8fafc">${r.detail.length ? `<table><tr><th>Đề</th><th>Lượt làm</th><th>Điểm lần đầu</th><th>Điểm cao nhất</th><th>Điểm từng phần (bài cao nhất)</th><th>Thời gian làm TB</th><th>Rời tab</th></tr>${r.detail.map((d) => `<tr><td>${esc(d.title)}</td><td>${d.attempts}</td><td>${d.first}</td><td><b>${d.best}</b></td><td>${[d.parts.p1, d.parts.p2, d.parts.p3].map((v) => (typeof v === 'number' ? v : '—')).join(' / ')}</td><td>${d.avgRatio === null ? '—' : Math.round(d.avgRatio * 100) + '% thời gian quy định'}</td><td>${d.violations}</td></tr>`).join('')}</table>` : '<span class="muted">Chưa làm đề nào trong báo cáo này.</span>'}</td></tr>`).join('');
     $('repResult').innerHTML = rows.length ? `
-      <p style="margin-top:12px">Báo cáo qua <b>${exams.length} đề</b>${cls ? ` • Lớp <b>${esc(cls)}</b>` : ' • Tất cả các lớp'}: <b>${rows.length} học sinh</b>${nNone ? ` • ${nNone} bạn chưa làm đề nào` : ''} • ${nWarn} bạn có dấu hiệu bất thường • ${nLazy} bạn làm cho có • ${nStar} bạn chuyên cần &amp; tiến bộ. Bấm vào tên học sinh để xem chi tiết từng đề.</p>
+      <p style="margin-top:12px">Báo cáo qua <b>${exams.length} đề</b>${cls ? ` • Lớp <b>${esc(cls)}</b>` : ' • Tất cả các lớp'}: <b>${rows.length} học sinh</b>${nNone ? ` • ${nNone} bạn chưa làm đề nào` : ''} • ${nWarn} bạn có dấu hiệu bất thường • ${nLazy} bạn làm cho có • ${nStar} bạn chuyên cần &amp; tiến bộ. Bấm vào tên học sinh để xem chi tiết từng đề; bấm biểu tượng ✓ hoặc ⚠ ở cột Nhận xét để xem nhận xét.</p>
       <table><tr><th>#</th><th>Họ tên</th><th>Lớp</th><th>Đề đã làm</th><th>Tổng lượt</th><th>Điểm TB (cao nhất)</th><th>Xu hướng so với lớp</th><th>Thời gian làm TB</th><th>Rời tab</th><th>Nhận xét gợi ý</th></tr>${body}</table>
       <p class="muted">Xu hướng: chênh lệch điểm của học sinh so với điểm trung bình của lớp, lấy đề cuối đã làm trừ đề đầu đã làm. Thời gian làm TB tính theo % thời gian quy định của đề, chỉ tính các bài nộp có ghi thời gian.</p>`
       : '<p class="muted" style="margin-top:12px">Chưa có bài nộp nào ở các đề và lớp đã chọn.</p>';
