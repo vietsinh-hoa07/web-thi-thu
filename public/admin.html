@@ -74,14 +74,16 @@
           <input type="number" id="upDuration" min="5" max="600" placeholder="Ví dụ: 50" style="width:100%;padding:10px;border:1px solid #cbd5e1;border-radius:8px;font-size:1rem;margin:4px 0 12px">
         </div>
       </div>
-      <label class="filedrop" id="fileDrop" for="examFile">
-        <span class="filedrop-title">📄 Bấm để chọn file đề</span>
-        <span class="filedrop-name" id="fileName">Chưa chọn file nào (.docx hoặc .json)</span>
-      </label>
+      <div style="display:flex;gap:8px;align-items:stretch">
+        <label class="filedrop" id="fileDrop" for="examFile" style="flex:1;min-width:0">
+          <span class="filedrop-title">📄 Bấm để chọn file đề</span>
+          <span class="filedrop-name" id="fileName">Chưa chọn file nào (.docx hoặc .json)</span>
+        </label>
+        <a class="btn secondary small" href="/mau-de-thi.docx" download style="align-self:center;white-space:nowrap">⬇ Tải form đề mẫu</a>
+      </div>
       <input type="file" id="examFile" accept=".json,.docx,application/json,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden>
       <div class="upload-actions">
         <button class="btn" id="uploadBtn">Tải đề lên</button>
-        <a class="btn secondary" href="/mau-de-thi.docx" download>Mẫu đề</a>
       </div>
       <p class="muted" style="margin-top:10px">Soạn đề theo đúng cấu trúc file mẫu: giữ nguyên các dòng 'Phần I / Phần II / Phần III', 'Câu 1.', các chữ cái phương án A. B. C. D. (ghi 'A.' hoặc 'A:' đều được), dòng 'Đáp án:' và 'Lời giải:' — chỉ thay nội dung câu hỏi. Đáp án đúng tô màu đỏ. Đề cấu trúc tiếng Anh ('Part I', 'Question 1.') web cũng nhận.</p>
       <p id="uploadMsg"></p>

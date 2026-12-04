@@ -657,6 +657,13 @@ $('uploadBtn').addEventListener('click', async () => {
     msg.textContent = 'ID đề không dùng được — hãy gõ ID có chữ hoặc số (ví dụ de-ly-10); web tự chuyển thành dạng hợp lệ cho link thi.';
     return;
   }
+  const upBtn = $('uploadBtn');
+  upBtn.disabled = true;
+  // Vòng xoay để giáo viên biết đề đang được tải lên (anh Sinh yêu cầu
+  // 04/12/2026, giống bên tab Trộn đề); thông báo kết quả/lỗi ghi đè sau
+  // đó sẽ thay thế nó.
+  msg.className = '';
+  msg.innerHTML = '<span class="spinner"></span>Đang tải đề lên, chờ một chút…';
   try {
     let res;
     if (/\.docx$/i.test(f.name)) {
@@ -695,6 +702,7 @@ $('uploadBtn').addEventListener('click', async () => {
         `</ul>Đang mở trang sửa đề để thầy/cô bổ sung đáp án…</div>`;
       setTimeout(() => { location.href = res.link + '?preview=1'; }, 2500);
     }
+    upBtn.disabled = false;
     showUploadAi(res);
     $('upTitle').value = '';
     $('upId').value = '';
@@ -702,7 +710,7 @@ $('uploadBtn').addEventListener('click', async () => {
     $('upGrade').value = '';
     $('upDuration').value = '';
     showPanel();
-  } catch (e) { msg.className = 'err'; msg.textContent = 'Tải đề thất bại: ' + e.message; }
+  } catch (e) { upBtn.disabled = false; msg.className = 'err'; msg.textContent = 'Tải đề thất bại: ' + e.message; }
 });
 
 function renderFilter() {
