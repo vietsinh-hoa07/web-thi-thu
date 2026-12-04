@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Xem trước đề — Trang Tri Thức - CMG</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="theme-color" content="#16a34a">
+</head>
+<body>
+<header class="brand">
+  <h1 id="exam-title">Đang tải đề…</h1>
+  <p id="teacherLine"></p>
+  <p id="exam-meta"></p>
+</header>
+<div class="wrap">
+  <div style="background:#fff3cd;color:#664d03;border:1px solid #ffecb5;padding:10px 14px;border-radius:8px;font-weight:600;text-align:center;margin:0 0 12px">
+    <div>🔎 XEM TRƯỚC — Trang chỉ để xem và kiểm tra đáp án: đáp án đúng hiện sẵn trên toàn đề, không tích chọn được. Muốn sửa nội dung hay đáp án, bấm nút “✏️ Sửa đề” bên dưới.</div>
+    <div style="margin-top:8px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
+      <a class="btn small" id="editLink" href="#">✏️ Sửa đề</a>
+      <a class="btn secondary small" href="/admin">⬅ Quay lại trang quản lý</a>
+    </div>
+  </div>
+  <p class="err" id="pvErr" style="display:none"></p>
+  <div id="pvBody" style="display:none">
+    <div class="card"><h2>Phần I. Trắc nghiệm nhiều phương án lựa chọn (4,5 điểm)</h2><div id="part1"></div></div>
+    <div class="card"><h2>Phần II. Trắc nghiệm đúng – sai (4,0 điểm)</h2><div id="part2"></div></div>
+    <div class="card"><h2>Phần III. Trả lời ngắn (1,5 điểm)</h2><div id="part3"></div></div>
+    <div class="card" id="part4Card" style="display:none"><h2>Phần IV. Tự luận</h2><div id="part4"></div></div>
+  </div>
+</div>
+<script src="/preview.js"></script>
+</body>
+</html>

@@ -596,14 +596,12 @@ window.copyLink = (id) => {
   navigator.clipboard.writeText(url).then(() => alert('Đã copy link: ' + url)).catch(() => prompt('Copy link này:', url));
 };
 window.previewExam = (id) => {
-  // Mở giao diện đề đúng như học sinh thấy (kể cả khi đề đang tắt) NGAY
-  // TRONG CÙNG TAB — trước đây mở tab mới khiến nút Back của điện thoại
-  // không quay lại được trang quản lý (anh Sinh phản ánh 30/11/2026).
-  // Trang thi nhận diện phiên đăng nhập quản lý qua cookie và chạy chế
-  // độ xem trước; nút "⬅ Quay lại trang quản lý" ở trang thi (và nút
-  // Back của trình duyệt) đưa về /admin, nơi mục đang xem (Cài đặt đề)
-  // được khôi phục nhờ switchTab có ghi nhớ.
-  location.href = '/thi/' + id + '?preview=1';
+  // Trang XEM TRƯỚC RIÊNG (từ 04/12/2026): /xem-truoc/<id> — chỉ xem,
+  // hiện sẵn đáp án đúng toàn đề, không tích chọn được; muốn sửa thì từ
+  // trang đó bấm "✏️ Sửa đề" sang trang sửa /thi/<id>?preview=1. Mở NGAY
+  // TRONG CÙNG TAB như trước (mở tab mới khiến nút Back của điện thoại
+  // không quay lại được trang quản lý — anh Sinh phản ánh 30/11/2026).
+  location.href = '/xem-truoc/' + id;
 };
 window.toggleExam = async (id, active) => {
   await api('/api/admin/exams/' + id, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ active }) });

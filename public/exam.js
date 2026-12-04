@@ -552,8 +552,11 @@ function startAttempt(saved) {
     attemptRestored = true;
   } else {
     // Dựng bản hiển thị cho lượt thi này: nếu đề bật đảo đề thì trộn ngẫu
-    // nhiên ngay lúc bắt đầu, mỗi học sinh một thứ tự khác nhau.
-    disp = buildDisplay(exam, exam.shuffle === true);
+    // nhiên ngay lúc bắt đầu, mỗi học sinh một thứ tự khác nhau. Ở chế độ
+    // xem trước/sửa đề thì KHÔNG đảo — thứ tự hiển thị phải trùng thứ tự
+    // gốc để đáp án tô đúng câu và sửa đúng câu (trước đây đề bật đảo vẫn
+    // bị trộn ở trang này khiến đáp án hiện lệch câu).
+    disp = buildDisplay(exam, !previewMode && exam.shuffle === true);
     violations = 0;
     attemptDeadline = Date.now() + exam.durationMinutes * 60 * 1000;
     attemptRestored = false;
@@ -993,6 +996,7 @@ function decoratePreview() {
     bar.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:center;margin:14px 0';
     bar.innerHTML = '<button type="button" class="btn" id="pvSaveBtn">💾 Lưu thay đổi</button>'
       + '<button type="button" class="btn secondary" id="pvBackBtn">⬅ Quay lại trang quản lý</button>'
+      + '<a class="btn secondary" href="/xem-truoc/' + encodeURIComponent(examId) + '">👁 Xem trước đáp án</a>'
       + '<span class="muted" id="editMsg"></span>';
     submitBtn.parentNode.insertBefore(bar, submitBtn.nextSibling);
     document.getElementById('pvSaveBtn').addEventListener('click', () => window.pvSave());
@@ -1015,6 +1019,14 @@ function decoratePreview() {
       b.addEventListener('click', () => window.pvEdit(part, idx));
       block.appendChild(b);
     });
+  });
+  // Khoá mọi ô chọn/gõ đáp án của BẢN LÀM BÀI trên trang sửa: giáo viên
+  // chỉ đổi được đáp án sau khi bấm "✏️ Sửa câu này" — trình sửa của câu
+  // đó dùng ô nhập riêng (nằm trong .pv-editor) nên không bị khoá. Trước
+  // đây các nút chọn vẫn bấm được ngay ở trang này, dễ tích nhầm đáp án
+  // mà không qua trình sửa.
+  document.querySelectorAll('#examForm input, #examForm textarea, #examForm select').forEach((el) => {
+    if (!el.closest('.pv-editor')) el.disabled = true;
   });
   // Đáp án đúng hiện kèm trên đề (nếu đã nạp được dữ liệu gốc): sau khi
   // giáo viên sửa đáp án trong trình sửa và áp dụng, phần vẽ lại cũng đi
