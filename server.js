@@ -4033,6 +4033,29 @@ function makeVariant(exam, code) {
   const part4 = (Array.isArray(exam.part4) ? exam.part4 : []).map((q) => ({ question: q.question, images: shImagesOf(q) }));
   return { code, part1, part2, part3, part4 };
 }
+// Bố cục phương án Phần I trong file đề trộn (anh Sinh yêu cầu 04/12/2026):
+// 4 phương án vừa một dòng thì xếp cả 4 lên một dòng; không vừa thì 2
+// phương án một dòng; 2 phương án một dòng vẫn tràn thì mỗi phương án một
+// dòng như cũ. Ước lượng bề rộng theo số ký tự (Times New Roman 13pt, A4
+// lề 1,5cm → một dòng dùng được ≈ 180mm, mỗi ký tự ≈ 2,15mm). Xếp bằng
+// bảng không viền để các cột đứng thẳng hàng.
+function shOptWidthMm(text) { return String(text ?? '').length * 2.15; }
+function shOptionRows(options) {
+  const texts = options.map((t, oi) => `${SH_LETTERS[oi]}. ${t}`);
+  const widths = texts.map((t) => shOptWidthMm(t));
+  const LINE = 178, GAP = 6;
+  const total = widths.reduce((a, b) => a + b, 0) + GAP * (texts.length - 1);
+  const cell = (t, w) => wCell(t, { sz: 26, w });
+  if (texts.length === 4 && total <= LINE && widths.every((x) => x <= LINE / 4)) {
+    const w = Math.floor(10206 / 4);
+    return wTable([w, w, w, w], '<w:tr>' + texts.map((t) => cell(t, w)).join('') + '</w:tr>', { borders: 'none' });
+  }
+  if (texts.length === 4 && widths.every((x) => x <= LINE / 2 - GAP) && widths[0] + widths[1] + GAP <= LINE && widths[2] + widths[3] + GAP <= LINE) {
+    const w = Math.floor(10206 / 2);
+    return wTable([w, w], '<w:tr>' + cell(texts[0], w) + cell(texts[1], w) + '</w:tr><w:tr>' + cell(texts[2], w) + cell(texts[3], w) + '</w:tr>', { borders: 'none' });
+  }
+  return texts.map((t) => wP(t, { sz: 26 })).join('');
+}
 function imgDims(buf, contentType) {
   try {
     if (contentType.includes('png') && buf.length > 24) return { w: buf.readUInt32BE(16), h: buf.readUInt32BE(20) };
@@ -4099,7 +4122,7 @@ async function buildExamDocx(exam, variant, imgStore) {
       const q = variant.part1[i];
       body += wP(`Câu ${i + 1}. ${q.question}`, { sz: 26 });
       for (const im of q.images) body += await imgPara(im);
-      q.options.forEach((t, oi) => { body += wP(`${SH_LETTERS[oi]}. ${t}`, { sz: 26 }); });
+      body += shOptionRows(q.options);
     }
   }
   if (variant.part2.length) {
@@ -4128,7 +4151,7 @@ async function buildExamDocx(exam, variant, imgStore) {
     }
   }
   body += wP('— HẾT —', { align: 'center', sz: 26 });
-  const sectPr = `<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1020" w:right="1020" w:bottom="1020" w:left="1020" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>`;
+  const sectPr = `<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="850" w:right="850" w:bottom="850" w:left="850" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>`;
   const doc = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${body}${sectPr}</w:body></w:document>`;
   const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -5351,6 +5374,8 @@ module.exports.cfbReadStream = cfbReadStream;
 module.exports.mtefToText = mtefToText;
 module.exports.mergeEditedContent = mergeEditedContent;
 module.exports.buildSmasKeyDocx = buildSmasKeyDocx;
+module.exports.buildExamDocx = buildExamDocx;
+module.exports.shOptionRows = shOptionRows;
 module.exports.makeVariant = makeVariant;
 module.exports.shrinkImage = shrinkImage;
 module.exports.pngDecode = pngDecode;
