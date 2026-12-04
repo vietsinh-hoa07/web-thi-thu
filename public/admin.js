@@ -1461,7 +1461,9 @@ async function doQuickShuffle() {
   const startCode = Math.min(9999, Math.max(1, parseInt(document.getElementById('shQStart').value, 10) || 101));
   const btn = document.getElementById('shQGoBtn');
   btn.disabled = true;
-  msg.textContent = 'Đang đọc file và trộn đề…';
+  // Vòng xoay để giáo viên biết đề đang được trộn (anh Sinh yêu cầu
+  // 04/12/2026); các thông báo kết quả/lỗi ghi đè sau đó sẽ thay thế nó.
+  msg.innerHTML = '<span class="spinner"></span>Đang đọc file và trộn đề, chờ một chút…';
   try {
     const dataUrl = await new Promise((resolve, reject) => {
       const r = new FileReader();
@@ -1490,7 +1492,7 @@ async function doQuickShuffle() {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-    msg.textContent = `Đã tạo ${count} mã đề (${startCode}–${startCode + count - 1}) kèm bảng đáp án${qSmas ? ' và phiếu soi đáp án (file SMAS)' : ''}. Đề không được lưu lên hệ thống.`;
+    msg.textContent = `Đã tạo ${count} mã đề (${startCode}–${startCode + count - 1}) kèm bảng đáp án${qSmas ? ' và phiếu soi Smastest' : ''}. Đề không được lưu lên hệ thống.`;
   } catch (e) {
     msg.textContent = 'Lỗi: ' + e.message;
   } finally {

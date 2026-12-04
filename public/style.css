@@ -114,3 +114,13 @@ pre.detail { white-space: pre-wrap; background: #f8fafc; padding: 12px; border-r
 
 /* Chừa chỗ cho thanh nổi Thống kê sử dụng ở đáy trang quản lý */
 body:has(#usageBar) { padding-bottom: 48px; }
+
+/* Tab Trộn đề: bố cục gọn trên điện thoại + vòng xoay khi đang trộn
+   (anh Sinh yêu cầu 04/12/2026: bỏ các đoạn chữ dài, ô chọn file nhỏ lại,
+   ba ô số nằm một hàng, bấm Trộn phải có biểu tượng xoay cho biết đang chạy) */
+.shq-file { width: 100%; box-sizing: border-box; font-size: .9rem; padding: 8px; border: 1px dashed #cbd5e1; border-radius: 8px; background: #f8fafc; margin: 4px 0 8px; }
+.shq-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+.shq-grid label { font-size: .92rem; }
+.shq-grid input { width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 1rem; margin-top: 4px; }
+.spinner { display: inline-block; width: 16px; height: 16px; border: 3px solid #bbf7d0; border-top-color: #16a34a; border-radius: 50%; vertical-align: -3px; margin-right: 6px; animation: shqspin .8s linear infinite; }
+@keyframes shqspin { to { transform: rotate(360deg); } }
