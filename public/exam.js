@@ -23,11 +23,17 @@ let uiPromptOpen = false;  // đang mở hộp thoại của trình duyệt (con
 let photoPickUntil = 0;    // đang mở máy ảnh/chọn ảnh cho Phần IV tự luận (mốc epoch ms):
                            // trong khoảng này rời tab KHÔNG tính vi phạm, vì mở máy ảnh
                            // chụp bài làm bắt buộc phải rời trang thi trong chốc lát
+let awaySince = 0;         // mốc bắt đầu của lượt rời hiện tại (epoch ms)
+let awayTimer = null;      // hẹn giờ: rời quá 3 giây chưa quay lại mới đếm vi phạm
+let awayCounted = false;   // lượt rời hiện tại đã bị đếm vi phạm chưa
 
-function onLeaveTab() {
-  if (previewMode || !attemptActive || submitted || awayNow || uiPromptOpen) return;
-  if (Date.now() < photoPickUntil) return;
-  awayNow = true;
+// Rời tab 3 giây trở xuống thì KHÔNG tính vi phạm (anh Sinh chốt
+// 05/12/2026): quảng cáo/thông báo bật lên trên màn hình điện thoại làm
+// trang thi mất nét trong chốc lát không phải lỗi của học sinh. Chỉ khi
+// đã rời quá 3 giây mới đếm một lần vi phạm.
+function countLeaveViolation() {
+  if (awayCounted) return;
+  awayCounted = true;
   violations++;
   saveAttempt(); // ghi ngay số lần rời tab mới vào bản lưu dở (khôi phục không bị mất)
   if (violations >= 2) {
@@ -36,7 +42,25 @@ function onLeaveTab() {
     document.getElementById('warnModal').style.display = 'flex';
   }
 }
-function onReturnTab() { awayNow = false; }
+function onLeaveTab() {
+  if (previewMode || !attemptActive || submitted || awayNow || uiPromptOpen) return;
+  if (Date.now() < photoPickUntil) return;
+  awayNow = true;
+  awayCounted = false;
+  awaySince = Date.now();
+  clearTimeout(awayTimer);
+  // Đặt hẹn 3,1 giây: quay lại trước mốc này thì lượt rời được bỏ qua;
+  // quá mốc mà vẫn chưa quay lại thì đếm ngay (kể cả khi học sinh không
+  // quay lại nữa). Bộ hẹn giờ ở tab ẩn có thể bị trình duyệt bóp chậm —
+  // đường quay lại ở onReturnTab có kiểm tra bù theo thời lượng thật.
+  awayTimer = setTimeout(countLeaveViolation, 3100);
+}
+function onReturnTab() {
+  if (!awayNow) return;
+  awayNow = false;
+  clearTimeout(awayTimer);
+  if (!awayCounted && Date.now() - awaySince > 3000) countLeaveViolation();
+}
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) onLeaveTab(); else onReturnTab();
