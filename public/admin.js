@@ -1472,10 +1472,11 @@ async function doQuickShuffle() {
     const docxBase64 = String(dataUrl).split(',')[1] || '';
     const qTitle = document.getElementById('shQTitle').value.trim();
     const qDuration = parseInt(document.getElementById('shQDuration').value, 10) || 45;
+    const qSmas = document.getElementById('shQSmas').checked;
     const resp = await fetch('/api/admin/shuffle-quick', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ docxBase64, count, startCode, durationMinutes: qDuration, ...(qTitle ? { title: qTitle } : {}) }),
+      body: JSON.stringify({ docxBase64, count, startCode, durationMinutes: qDuration, ...(qTitle ? { title: qTitle } : {}), ...(qSmas ? { smas: true } : {}) }),
     });
     if (!resp.ok) {
       const d = await resp.json().catch(() => ({}));
@@ -1489,7 +1490,7 @@ async function doQuickShuffle() {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-    msg.textContent = `Đã tạo ${count} mã đề (${startCode}–${startCode + count - 1}) kèm bảng đáp án. Đề không được lưu lên hệ thống.`;
+    msg.textContent = `Đã tạo ${count} mã đề (${startCode}–${startCode + count - 1}) kèm bảng đáp án${qSmas ? ' và phiếu soi đáp án (file SMAS)' : ''}. Đề không được lưu lên hệ thống.`;
   } catch (e) {
     msg.textContent = 'Lỗi: ' + e.message;
   } finally {
