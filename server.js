@@ -4227,6 +4227,12 @@ const handler = async (req, res) => {
     if (req.method === 'GET' && p === '/register') return serveFile(res, path.join(PUBLIC_DIR, 'register.html'));
     const thiMatch = p.match(/^\/thi\/([a-z0-9-]+)$/i);
     if (req.method === 'GET' && thiMatch) return serveFile(res, path.join(PUBLIC_DIR, 'exam.html'));
+    // Trang XEM TRƯỚC riêng cho giáo viên (tách khỏi trang làm bài của học
+    // sinh từ 04/12/2026): chỉ xem, hiện sẵn đáp án đúng toàn đề, không có
+    // ô nào tích chọn được. Dữ liệu đáp án lấy qua endpoint /content (chỉ
+    // chủ đề/quản trị) ngay trên trang này.
+    const xemTruocMatch = p.match(/^\/xem-truoc\/([a-z0-9-]+)$/i);
+    if (req.method === 'GET' && xemTruocMatch) return serveFile(res, path.join(PUBLIC_DIR, 'preview.html'));
     // Trang in đề giấy cho học sinh tải về in / làm lại (chỉ câu hỏi, không
     // đáp án — xem renderPrintExam). Đề không tồn tại -> 404; đề đang tắt
     // (active === false) -> HTTP 200 kèm trang thông báo "Đề đang đóng" để
@@ -4252,7 +4258,7 @@ const handler = async (req, res) => {
       if (exam.active === false) return send(res, 200, renderPrintNotice('Đề đang đóng', exam.openAt ? `Đề này sẽ mở lúc ${new Date(exam.openAt).toLocaleString('vi-VN')}. Em quay lại sau giờ đó nhé.` : 'Đề này hiện đang đóng nên chưa tải về được. Em quay lại sau khi giáo viên mở đề nhé.'), 'text/html; charset=utf-8');
       return send(res, 200, renderPrintExam(exam), 'text/html; charset=utf-8');
     }
-    if (req.method === 'GET' && ['/style.css', '/home.js', '/exam.js', '/admin.js', '/register.js', '/favicon.ico', '/favicon.svg', '/apple-touch-icon.png', '/icon-192.png', '/icon-512.png', '/site.webmanifest', '/admin.webmanifest'].includes(p))
+    if (req.method === 'GET' && ['/style.css', '/home.js', '/exam.js', '/preview.js', '/admin.js', '/register.js', '/favicon.ico', '/favicon.svg', '/apple-touch-icon.png', '/icon-192.png', '/icon-512.png', '/site.webmanifest', '/admin.webmanifest'].includes(p))
       return serveFile(res, path.join(PUBLIC_DIR, p.slice(1)));
     // Hình minh họa của câu hỏi (public/img/...): chỉ phục vụ file nằm trong
     // thư mục img, chặn mọi đường dẫn leo ra ngoài (../)
