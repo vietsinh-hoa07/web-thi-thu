@@ -4193,6 +4193,69 @@ function buildKeyDocx(exam, variants) {
   ]);
 }
 
+// Phiếu soi đáp án theo mẫu SMAS/McMix (giáo viên nộp cho chuyên môn;
+// mẫu do anh Sinh gửi 04/12/2026): trang A4 dọc; đầu trang hai ô không
+// viền — trái là Sở/Trường/(Không kể thời gian phát đề) lấy từ header của
+// đề gốc, phải là "ĐÁP ÁN / MÔN <MÔN không dấu> <lớp> – Khối lớp <lớp> /
+// Thời gian làm bài : N phút"; tiếp theo hai dòng đậm "Phần đáp án câu
+// trắc nghiệm:" và "Tổng câu trắc nghiệm: N." (N = tổng câu Phần I+II+III);
+// bảng đáp án mọi ô đều đậm và canh giữa: cột đầu để trống, mỗi cột một mã
+// đề, đánh số lại từ 1 trong từng phần — Phần I ghi chữ cái đáp án, Phần
+// II ghi "A-Đ, B-Đ, C-S, D-S." theo thứ tự ý ĐÃ TRỘN của từng mã, Phần
+// III ghi số với dấu phẩy thập phân (32,4).
+function smasStripAccents(s) {
+  return String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D');
+}
+function buildSmasKeyDocx(exam, variants) {
+  const codes = variants.map((v) => v.code);
+  const head = exam.header || {};
+  const soLine = head.so ? String(head.so).toUpperCase() : 'SỞ GD&ĐT ..............................';
+  const schoolLine = head.school ? String(head.school).toUpperCase() : 'TRƯỜNG ..............................';
+  const noteLine = head.note ? String(head.note) : '(Không kể thời gian phát đề)';
+  const gradeNum = (String(exam.grade || '').match(/\d+/) || [''])[0];
+  const subjLine = ('MÔN ' + smasStripAccents(exam.subject || '').toUpperCase() + (gradeNum ? ' ' + gradeNum : '')).trim();
+  const C = { align: 'center' };
+  const cellParas = (paras, w) => `<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/><w:vAlign w:val="center"/></w:tcPr>${paras}</w:tc>`;
+  let body = '';
+  body += wTable([5330, 4590],
+    '<w:tr>'
+    + cellParas(wP(soLine, { bold: 1, sz: 26, ...C }) + wP(schoolLine, { bold: 1, sz: 26, ...C }) + wP(noteLine, { sz: 26, ...C }), 5330)
+    + cellParas(wP('ĐÁP ÁN', { bold: 1, sz: 26, ...C }) + wP(subjLine + (gradeNum ? ' – Khối lớp ' + gradeNum : ''), { bold: 1, sz: 26, ...C }) + (exam.durationMinutes ? wP('Thời gian làm bài : ' + exam.durationMinutes + ' phút', { bold: 1, sz: 26, ...C }) : ''), 4590)
+    + '</w:tr>', { borders: 'none' });
+  const v0 = variants[0] || { part1: [], part2: [], part3: [] };
+  const total = v0.part1.length + v0.part2.length + v0.part3.length;
+  body += wP('Phần đáp án câu trắc nghiệm: ', { bold: 1, sz: 26 });
+  body += wP('Tổng câu trắc nghiệm: ' + total + '.', { bold: 1, sz: 26 });
+  const firstW = 1100;
+  const colW = Math.max(900, Math.floor((9900 - firstW) / Math.max(1, codes.length)));
+  const widths = [firstW, ...codes.map(() => colW)];
+  const BC = { bold: 1, ...C };
+  let rows = '<w:tr>' + wCell('', { ...BC, w: firstW }) + codes.map((c) => wCell(String(c), { ...BC, w: colW })).join('') + '</w:tr>';
+  const maxP1 = Math.max(0, ...variants.map((v) => v.part1.length));
+  for (let i = 0; i < maxP1; i++) rows += '<w:tr>' + wCell(String(i + 1), { ...BC, w: firstW }) + variants.map((v) => wCell(v.part1[i] ? v.part1[i].answer : '', { ...BC, w: colW })).join('') + '</w:tr>';
+  const maxP2 = Math.max(0, ...variants.map((v) => v.part2.length));
+  for (let i = 0; i < maxP2; i++) rows += '<w:tr>' + wCell(String(i + 1), { ...BC, w: firstW }) + variants.map((v) => wCell(v.part2[i] ? v.part2[i].items.map((it, j) => SH_LETTERS[j] + '-' + it.answer).join(', ') + '.' : '', { ...BC, w: colW })).join('') + '</w:tr>';
+  const maxP3 = Math.max(0, ...variants.map((v) => v.part3.length));
+  for (let i = 0; i < maxP3; i++) rows += '<w:tr>' + wCell(String(i + 1), { ...BC, w: firstW }) + variants.map((v) => wCell(v.part3[i] ? String(v.part3[i].answer).replace('.', ',') : '', { ...BC, w: colW })).join('') + '</w:tr>';
+  body += wTable(widths, rows);
+  const sectPr = `<w:sectPr><w:pgSz w:w="11907" w:h="16840" w:orient="portrait"/><w:pgMar w:top="737" w:right="851" w:bottom="737" w:left="1134" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>`;
+  const doc = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${body}${sectPr}</w:body></w:document>`;
+  const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>`;
+  const pkgRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`;
+  const docRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`;
+  return zipBuffers([
+    { name: '[Content_Types].xml', data: contentTypes },
+    { name: '_rels/.rels', data: pkgRels },
+    { name: 'word/document.xml', data: doc },
+    { name: 'word/styles.xml', data: DOCX_STYLES },
+    { name: 'word/_rels/document.xml.rels', data: docRels },
+  ]);
+}
+
 // Trang thông báo đơn giản cho trang in (đề không tồn tại / đề đang đóng)
 function renderPrintNotice(title, msg) {
   return `<!DOCTYPE html>
@@ -4906,6 +4969,7 @@ const handler = async (req, res) => {
         const files = [];
         for (const v of variants) files.push({ name: `de-${v.code}.docx`, data: await buildExamDocx(examData, v, imgStore) });
         files.push({ name: 'bang-dap-an.docx', data: buildKeyDocx(examData, variants) });
+        if (body.smas === true) files.push({ name: 'phieu-soi-dap-an.docx', data: buildSmasKeyDocx(examData, variants) });
         const zip = zipBuffers(files);
         await bumpUsage(me.id, 'shuffles');
         res.writeHead(200, {
@@ -4930,6 +4994,7 @@ const handler = async (req, res) => {
         const files = [];
         for (const v of variants) files.push({ name: `de-${v.code}.docx`, data: await buildExamDocx(exam, v, imgStore) });
         files.push({ name: 'bang-dap-an.docx', data: buildKeyDocx(exam, variants) });
+        if (body && body.smas === true) files.push({ name: 'phieu-soi-dap-an.docx', data: buildSmasKeyDocx(exam, variants) });
         const zip = zipBuffers(files);
         await bumpUsage(me.id, 'shuffles');
         res.writeHead(200, {
@@ -5285,6 +5350,8 @@ module.exports.validateExam = validateExam;
 module.exports.cfbReadStream = cfbReadStream;
 module.exports.mtefToText = mtefToText;
 module.exports.mergeEditedContent = mergeEditedContent;
+module.exports.buildSmasKeyDocx = buildSmasKeyDocx;
+module.exports.makeVariant = makeVariant;
 module.exports.shrinkImage = shrinkImage;
 module.exports.pngDecode = pngDecode;
 module.exports.jpegDecode = jpegDecode;
