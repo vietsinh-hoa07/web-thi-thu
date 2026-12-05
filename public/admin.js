@@ -1612,10 +1612,18 @@ async function repRefreshClasses() {
   if (!exams.length) return;
   await repFetchSubs(exams);
   const classes = [...new Set(exams.flatMap((e) => (repSubsCache[e.id] || []).map((s) => normClassKey(s.className))).filter(Boolean))].sort();
-  const sel = $('repClass');
-  const cur = sel.value;
-  sel.innerHTML = '<option value="">— Tất cả các lớp —</option>' + classes.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
-  if (classes.includes(cur)) sel.value = cur;
+  const box = $('repClasses');
+  if (!box) return;
+  // Giữ nguyên các lớp đang tích khi danh sách lớp được nạp lại.
+  const prev = new Set([...box.querySelectorAll('input:checked')].map((i) => i.value));
+  box.innerHTML = classes.map((c) => `<label style="font-weight:normal"><input type="checkbox" value="${esc(c)}"${prev.has(c) ? ' checked' : ''} style="width:auto;margin:0 6px 0 0">${esc(c)}</label>`).join('');
+}
+// Các lớp đang được tích chọn trong báo cáo chuyên cần (anh Sinh yêu
+// cầu 06/12/2026: chọn được NHIỀU lớp). Không tích lớp nào = tất cả.
+function repSelectedClasses() {
+  const box = $('repClasses');
+  if (!box) return [];
+  return [...box.querySelectorAll('input:checked')].map((i) => i.value);
 }
 
 let repLastRows = [];
@@ -1665,13 +1673,14 @@ $('repBtn').addEventListener('click', async () => {
   try {
     await repFetchSubs(exams);
     await repRefreshClasses();
-    const cls = $('repClass').value;
+    const selClasses = repSelectedClasses();
+    const cls = selClasses.length === 1 ? selClasses[0] : '';
     const subsByExam = {};
-    for (const e of exams) subsByExam[e.id] = (repSubsCache[e.id] || []).filter((s) => !cls || normClassKey(s.className) === cls);
+    for (const e of exams) subsByExam[e.id] = (repSubsCache[e.id] || []).filter((s) => !selClasses.length || selClasses.includes(normClassKey(s.className)));
     let roster = [];
     const rosterText = $('repRoster').value.trim();
     if (rosterText) {
-      if (!cls) { $('repResult').innerHTML = '<p class="err">Bạn đã dán danh sách lớp — chọn đúng 1 lớp ở ô Lớp phía trên rồi bấm Tạo báo cáo lại giúp mình.</p>'; return; }
+      if (!cls) { $('repResult').innerHTML = '<p class="err">Bạn đã dán danh sách lớp — hãy tích chọn đúng 1 lớp ở phần Các lớp phía trên rồi bấm Tạo báo cáo lại giúp mình.</p>'; return; }
       const seen = new Set();
       for (const line of rosterText.split(/\r?\n/)) {
         const n = line.trim();
@@ -1707,7 +1716,7 @@ $('repBtn').addEventListener('click', async () => {
       </tr>
       <tr id="repDetail${i}" style="display:none"><td colspan="10" style="background:#f8fafc">${r.detail.length ? `<table><tr><th>Đề</th><th>Lượt làm</th><th>Điểm lần đầu</th><th>Điểm cao nhất</th><th>Điểm từng phần (bài cao nhất)</th><th>Thời gian làm TB</th><th>Rời tab</th></tr>${r.detail.map((d) => `<tr><td>${esc(d.title)}</td><td>${d.attempts}</td><td>${d.first}</td><td><b>${d.best}</b></td><td>${[d.parts.p1, d.parts.p2, d.parts.p3].map((v) => (typeof v === 'number' ? v : '—')).join(' / ')}</td><td>${d.avgRatio === null ? '—' : Math.round(d.avgRatio * 100) + '% thời gian quy định'}</td><td>${d.violations}</td></tr>`).join('')}</table>` : '<span class="muted">Chưa làm đề nào trong báo cáo này.</span>'}</td></tr>`).join('');
     $('repResult').innerHTML = rows.length ? `
-      <p style="margin-top:12px">Báo cáo qua <b>${exams.length} đề</b>${cls ? ` • Lớp <b>${esc(cls)}</b>` : ' • Tất cả các lớp'}: <b>${rows.length} học sinh</b>${nNone ? ` • ${nNone} bạn chưa làm đề nào` : ''} • ${nWarn} bạn có dấu hiệu bất thường • ${nLazy} bạn làm cho có • ${nStar} bạn chuyên cần &amp; tiến bộ. Bấm vào tên học sinh để xem chi tiết từng đề; bấm biểu tượng ✓ hoặc ⚠ ở cột Nhận xét để xem nhận xét.</p>
+      <p style="margin-top:12px">Báo cáo qua <b>${exams.length} đề</b>${selClasses.length ? ` • Lớp <b>${selClasses.map((c) => esc(c)).join(', ')}</b>` : ' • Tất cả các lớp'}: <b>${rows.length} học sinh</b>${nNone ? ` • ${nNone} bạn chưa làm đề nào` : ''} • ${nWarn} bạn có dấu hiệu bất thường • ${nLazy} bạn làm cho có • ${nStar} bạn chuyên cần &amp; tiến bộ. Bấm vào tên học sinh để xem chi tiết từng đề; bấm biểu tượng ✓ hoặc ⚠ ở cột Nhận xét để xem nhận xét.</p>
       <table><tr><th>#</th><th>Họ tên</th><th>Lớp</th><th>Đề đã làm</th><th>Tổng lượt</th><th>Điểm TB (cao nhất)</th><th>Xu hướng so với lớp</th><th>Thời gian làm TB</th><th>Rời tab</th><th>Nhận xét gợi ý</th></tr>${body}</table>
       <p class="muted">Xu hướng: chênh lệch điểm của học sinh so với điểm trung bình của lớp, lấy đề cuối đã làm trừ đề đầu đã làm. Thời gian làm TB tính theo % thời gian quy định của đề, chỉ tính các bài nộp có ghi thời gian.</p>`
       : '<p class="muted" style="margin-top:12px">Chưa có bài nộp nào ở các đề và lớp đã chọn.</p>';
