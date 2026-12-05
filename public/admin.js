@@ -682,6 +682,188 @@ function slugifyIdClient(raw) {
   return s.length >= 2 ? s : '';
 }
 
+// ===== Nén hình trong file Word ngay trên trình duyệt trước khi gửi lên
+// (05/12/2026, sau sự cố một GV tải đề Vật lí bị báo "Lỗi 413"): file .docx
+// được gửi lên dạng base64 nên phình thêm ~1/3, mà máy chủ chứa web chỉ
+// nhận ~4,5 MB mỗi lần gửi — file Word quá ~3,1 MB là bị chặn ngay ở cửa,
+// trước khi máy chủ kịp tự nén hình, và GV chỉ thấy dòng "Lỗi 413" không
+// hiểu gì (anh Sinh dặn: lỗi phải báo rõ bằng lời thường). Xử lý ở đây:
+// file nặng thì mở gói zip ngay trên máy, thu nhỏ các hình lớn trong
+// word/media (đổi PNG chụp ảnh sang JPEG khi cần, sửa luôn rels +
+// content-types cho khớp), đóng gói lại rồi mới gửi. Mọi trục trặc đều
+// quay về gửi file gốc như trước. HEAVY_FILE_MSG là câu báo rõ ràng dùng
+// cho cả trường hợp nén rồi vẫn nặng và trường hợp máy chủ trả 413.
+const UPLOAD_DOCX_MAX = Math.floor(3.1 * 1024 * 1024);
+const HEAVY_FILE_MSG = 'File Word quá nặng — máy chủ chứa web chỉ nhận tối đa khoảng 3 MB cho mỗi lần tải lên, web đã tự nén hình trong file mà vẫn vượt. Thầy/cô hãy nén hình ngay trong Word (ấn vào hình → Format Picture → Compress Pictures) rồi tải lại, hoặc gửi file cho quản trị để được hỗ trợ.';
+
+const CRC_TABLE = (() => {
+  const t = new Int32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+    t[n] = c;
+  }
+  return t;
+})();
+function crc32(bytes) {
+  let c = -1;
+  for (let i = 0; i < bytes.length; i++) c = (c >>> 8) ^ CRC_TABLE[(c ^ bytes[i]) & 0xFF];
+  return (c ^ -1) >>> 0;
+}
+async function inflateRawZip(bytes) {
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+async function zipReadEntries(bytes) {
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let eocd = -1;
+  for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 66000); i--) {
+    if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) return null;
+  const count = dv.getUint16(eocd + 10, true);
+  let p = dv.getUint32(eocd + 16, true);
+  const dec = new TextDecoder();
+  const entries = [];
+  for (let i = 0; i < count; i++) {
+    if (dv.getUint32(p, true) !== 0x02014b50) return null;
+    const method = dv.getUint16(p + 10, true);
+    const compSize = dv.getUint32(p + 20, true);
+    const nameLen = dv.getUint16(p + 28, true);
+    const extraLen = dv.getUint16(p + 30, true);
+    const commentLen = dv.getUint16(p + 32, true);
+    const localOff = dv.getUint32(p + 42, true);
+    const name = dec.decode(bytes.subarray(p + 46, p + 46 + nameLen));
+    const lNameLen = dv.getUint16(localOff + 26, true);
+    const lExtraLen = dv.getUint16(localOff + 28, true);
+    const dataStart = localOff + 30 + lNameLen + lExtraLen;
+    const comp = bytes.subarray(dataStart, dataStart + compSize);
+    let data;
+    if (method === 0) data = new Uint8Array(comp);
+    else if (method === 8) data = await inflateRawZip(comp);
+    else return null;
+    entries.push({ name, data });
+    p += 46 + nameLen + extraLen + commentLen;
+  }
+  return entries;
+}
+function zipStoreEntries(entries) {
+  const enc = new TextEncoder();
+  const chunks = [];
+  const central = [];
+  let offset = 0;
+  const push = (u8) => { chunks.push(u8); offset += u8.length; };
+  for (const e of entries) {
+    const nameBytes = enc.encode(e.name);
+    const crc = crc32(e.data);
+    const head = new DataView(new ArrayBuffer(30));
+    head.setUint32(0, 0x04034b50, true);
+    head.setUint16(4, 20, true);
+    head.setUint16(6, 0x0800, true);
+    head.setUint16(8, 0, true);
+    head.setUint32(14, crc, true);
+    head.setUint32(18, e.data.length, true);
+    head.setUint32(22, e.data.length, true);
+    head.setUint16(26, nameBytes.length, true);
+    const localOff = offset;
+    push(new Uint8Array(head.buffer)); push(nameBytes); push(e.data);
+    central.push({ nameBytes, crc, size: e.data.length, localOff });
+  }
+  const cdStart = offset;
+  for (const c of central) {
+    const head = new DataView(new ArrayBuffer(46));
+    head.setUint32(0, 0x02014b50, true);
+    head.setUint16(4, 20, true);
+    head.setUint16(6, 20, true);
+    head.setUint16(8, 0x0800, true);
+    head.setUint16(10, 0, true);
+    head.setUint32(16, c.crc, true);
+    head.setUint32(20, c.size, true);
+    head.setUint32(24, c.size, true);
+    head.setUint16(28, c.nameBytes.length, true);
+    head.setUint32(42, c.localOff, true);
+    push(new Uint8Array(head.buffer)); push(c.nameBytes);
+  }
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true);
+  end.setUint16(8, central.length, true);
+  end.setUint16(10, central.length, true);
+  end.setUint32(12, offset - cdStart, true);
+  end.setUint32(16, cdStart, true);
+  push(new Uint8Array(end.buffer));
+  return new Blob(chunks, { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+}
+async function shrinkOneImageClient(blob, ext) {
+  const bmp = await createImageBitmap(blob);
+  const scale = Math.min(1, 1800 / Math.max(bmp.width, bmp.height));
+  if (scale >= 1 && blob.size <= 1024 * 1024) return null;
+  const w = Math.max(1, Math.round(bmp.width * scale));
+  const h = Math.max(1, Math.round(bmp.height * scale));
+  const cv = document.createElement('canvas');
+  cv.width = w; cv.height = h;
+  const ctx = cv.getContext('2d');
+  ctx.drawImage(bmp, 0, 0, w, h);
+  const toBlobP = (type, q) => new Promise((r) => cv.toBlob(r, type, q));
+  const asBytes = async (b) => new Uint8Array(await b.arrayBuffer());
+  if (ext === 'png') {
+    const pngOut = await toBlobP('image/png');
+    if (pngOut && pngOut.size < blob.size && pngOut.size <= 1100 * 1024) return { data: await asBytes(pngOut), ext: 'png' };
+    // PNG vẫn nặng (thường là ảnh chụp): lót nền trắng rồi chuyển JPEG.
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, w, h);
+    ctx.drawImage(bmp, 0, 0, w, h);
+    const jpgOut = await toBlobP('image/jpeg', 0.85);
+    if (jpgOut && jpgOut.size < blob.size) return { data: await asBytes(jpgOut), ext: 'jpg' };
+    return null;
+  }
+  const jpgOut = await toBlobP('image/jpeg', 0.85);
+  return (jpgOut && jpgOut.size < blob.size) ? { data: await asBytes(jpgOut), ext: 'jpg' } : null;
+}
+async function shrinkDocxForUpload(file) {
+  try {
+    if (typeof DecompressionStream === 'undefined' || typeof createImageBitmap === 'undefined') return file;
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const entries = await zipReadEntries(bytes);
+    if (!entries) return file;
+    const renames = [];
+    let changed = false;
+    for (const e of entries) {
+      const m = e.name.match(/^word\/media\/(.+)\.(png|jpe?g)$/i);
+      if (!m || e.data.length < 500 * 1024) continue;
+      const smaller = await shrinkOneImageClient(new Blob([e.data]), m[2].toLowerCase());
+      if (!smaller) continue;
+      const oldName = e.name;
+      e.data = smaller.data;
+      if (smaller.ext !== m[2].toLowerCase().replace('jpeg', 'jpg')) {
+        e.name = `word/media/${m[1]}.${smaller.ext}`;
+        renames.push([oldName, e.name]);
+      }
+      changed = true;
+    }
+    if (!changed) return file;
+    if (renames.length) {
+      const dec = new TextDecoder();
+      const enc = new TextEncoder();
+      for (const e of entries) {
+        if (/\.rels$/i.test(e.name) || e.name === '[Content_Types].xml') {
+          let text = dec.decode(e.data);
+          const before = text;
+          for (const [oldName, newName] of renames) {
+            text = text.split(oldName.replace('word/', '')).join(newName.replace('word/', ''));
+            text = text.split('/' + oldName).join('/' + newName);
+          }
+          if (e.name === '[Content_Types].xml' && !/Extension="jpg"/i.test(text)) {
+            text = text.replace('</Types>', '<Default Extension="jpg" ContentType="image/jpeg"/></Types>');
+          }
+          if (text !== before) e.data = enc.encode(text);
+        }
+      }
+    }
+    const blob = zipStoreEntries(entries);
+    return new File([blob], file.name, { type: file.type });
+  } catch { return file; }
+}
+
 $('uploadBtn').addEventListener('click', async () => {
   const f = $('examFile').files[0];
   const msg = $('uploadMsg');
@@ -720,13 +902,28 @@ $('uploadBtn').addEventListener('click', async () => {
   try {
     let res;
     if (/\.docx$/i.test(f.name)) {
+      // File nặng quá ngưỡng gửi: nén hình ngay trên máy trước (xem
+      // shrinkDocxForUpload ở trên); nén rồi vẫn nặng thì báo rõ bằng lời
+      // thường và dừng, không gửi lên để khỏi nhận "Lỗi 413" khó hiểu.
+      let upFile = f;
+      if (f.size > UPLOAD_DOCX_MAX) {
+        msg.innerHTML = '<span class="spinner"></span>File hơi nặng — web đang tự nén hình trong file ngay trên máy, chờ một chút…';
+        upFile = await shrinkDocxForUpload(f);
+        if (upFile.size > UPLOAD_DOCX_MAX) {
+          upBtn.disabled = false;
+          msg.className = 'err';
+          msg.textContent = HEAVY_FILE_MSG;
+          return;
+        }
+        msg.innerHTML = '<span class="spinner"></span>Đang tải đề lên, chờ một chút…';
+      }
       // File Word theo mẫu: gửi nội dung file dạng base64 kèm thông tin đã
       // nhập ở form, server tự phân tích và áp thông tin form cho đề
       const dataUrl = await new Promise((resolve, reject) => {
         const rd = new FileReader();
         rd.onload = () => resolve(rd.result);
         rd.onerror = () => reject(new Error('Không đọc được file đã chọn'));
-        rd.readAsDataURL(f);
+        rd.readAsDataURL(upFile);
       });
       const base64 = String(dataUrl).split(',')[1];
       if (!base64) throw new Error('Không đọc được nội dung file Word');
@@ -763,7 +960,7 @@ $('uploadBtn').addEventListener('click', async () => {
     $('upGrade').value = '';
     $('upDuration').value = '';
     showPanel();
-  } catch (e) { upBtn.disabled = false; msg.className = 'err'; msg.textContent = 'Tải đề thất bại: ' + e.message; }
+  } catch (e) { upBtn.disabled = false; msg.className = 'err'; msg.textContent = 'Tải đề thất bại: ' + (/\b413\b/.test(e.message) ? HEAVY_FILE_MSG : e.message); }
 });
 
 function renderFilter() {
@@ -1562,11 +1759,19 @@ async function doQuickShuffle() {
   // 04/12/2026); các thông báo kết quả/lỗi ghi đè sau đó sẽ thay thế nó.
   msg.innerHTML = '<span class="spinner"></span>Đang đọc file và trộn đề, chờ một chút…';
   try {
+    // File nặng: nén hình ngay trên máy trước khi gửi, như bên tab Tải đề.
+    let upFile = file;
+    if (file.size > UPLOAD_DOCX_MAX) {
+      msg.innerHTML = '<span class="spinner"></span>File hơi nặng — web đang tự nén hình trong file ngay trên máy, chờ một chút…';
+      upFile = await shrinkDocxForUpload(file);
+      if (upFile.size > UPLOAD_DOCX_MAX) { msg.textContent = HEAVY_FILE_MSG; return; }
+      msg.innerHTML = '<span class="spinner"></span>Đang đọc file và trộn đề, chờ một chút…';
+    }
     const dataUrl = await new Promise((resolve, reject) => {
       const r = new FileReader();
       r.onload = () => resolve(r.result);
       r.onerror = reject;
-      r.readAsDataURL(file);
+      r.readAsDataURL(upFile);
     });
     const docxBase64 = String(dataUrl).split(',')[1] || '';
     const qTitle = document.getElementById('shQTitle').value.trim();
@@ -1579,6 +1784,7 @@ async function doQuickShuffle() {
       body: JSON.stringify({ docxBase64, count, startCode, durationMinutes: qDuration, ...(qTitle ? { title: qTitle } : {}), ...(qSmas ? { smas: true } : {}), ...(qTnmaker ? { tnmaker: true } : {}) }),
     });
     if (!resp.ok) {
+      if (resp.status === 413) throw new Error(HEAVY_FILE_MSG);
       const d = await resp.json().catch(() => ({}));
       throw new Error(d.error || 'Không trộn được đề');
     }
