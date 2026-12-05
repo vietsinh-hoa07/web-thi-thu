@@ -1107,15 +1107,31 @@ window.viewSub = async (id) => {
     `Điểm: Phần I ${s.scorePart1} • Phần II ${s.scorePart2} • Phần III ${s.scorePart3} • Tổng ${s.total}`,
     ...(hasEssay(s) ? [`Điểm tự luận: ${typeof s.essayScore === 'number' ? s.essayScore : 'chưa chấm'} • Tổng điểm cuối: ${finalOf(s)}`] : []),
     `Số lần rời khỏi tab thi: ${s.violations ?? 0}`,
-    '',
-    'Đáp án học sinh đã làm:',
-    'Phần I: ' + (s.answers.part1 || []).map((a, i) => `${i + 1}:${a || '—'}`).join('  '),
-    'Phần II: ' + (s.answers.part2 || []).map((q, i) => `${i + 1}:${(q || []).join('') || '—'}`).join('  '),
-    'Phần III: ' + (s.answers.part3 || []).map((a, i) => `${i + 1}:${a || '—'}`).join('  '),
-    d.correctAnswers ? 'Đáp án đúng — Phần I: ' + d.correctAnswers.part1.join(' ') +
-      ' | Phần II: ' + d.correctAnswers.part2.map((q) => q.join('')).join(' ') +
-      ' | Phần III: ' + d.correctAnswers.part3.join('; ') : '',
   ].join('\n');
+  // Đáp án học sinh đã làm: dãy chữ cái trần kiểu cũ bị anh Sinh chê
+  // "hơi vô nghĩa" (tối 05/12/2026) vì phải tự đối chiếu với đáp án đúng
+  // ở dòng khác. Nay hiện từng câu kèm đúng/sai: đúng thì ✓ nền xanh,
+  // sai hoặc bỏ trống thì ✗ nền đỏ kèm đáp án đúng ngay bên cạnh. Đúng/sai
+  // lấy từ detail do máy chủ chấm lại (d.detail) cho khớp điểm đã lưu.
+  let ansHtml = '';
+  const ck = d.correctAnswers, det = d.detail;
+  if (ck && det) {
+    const chip = (label, given, ok, right) => (ok
+      ? `<span class="ans-chip ok">${label}: ${esc(given)} ✓</span>`
+      : `<span class="ans-chip bad">${label}: ${esc(given)} ✗ (đúng: ${esc(right)})</span>`);
+    const p1 = (s.answers.part1 || []).map((a, i) => chip(String(i + 1), a || '—', det.part1[i] === true, ck.part1[i]));
+    const p2 = (s.answers.part2 || []).map((q, i) => (q || []).map((v, j) => {
+      const given = (v === null || v === undefined || v === '') ? '—' : (v === true ? 'Đ' : v === false ? 'S' : String(v));
+      const right = ((ck.part2[i] || [])[j]) || '—';
+      const ok = det.part2[i] && det.part2[i].items[j] === true;
+      return chip(`${i + 1}${'abcd'[j] || ''}`, given, ok, right);
+    }).join('')).join('');
+    const p3 = (s.answers.part3 || []).map((a, i) => chip(String(i + 1), (a === '' || a === null || a === undefined) ? '—' : a, det.part3[i] === true, ck.part3[i]));
+    ansHtml = '<h4>Đáp án học sinh đã làm</h4>'
+      + (p1.length ? `<p style="margin:4px 0"><b>Phần I:</b> ${p1.join(' ')}</p>` : '')
+      + (p2 ? `<p style="margin:4px 0"><b>Phần II:</b> ${p2}</p>` : '')
+      + (p3.length ? `<p style="margin:4px 0"><b>Phần III:</b> ${p3.join(' ')}</p>` : '');
+  }
   // Phần IV tự luận: hiện bài làm (chữ + ảnh chụp) và form chấm điểm tay.
   // Chi tiết lấy từ endpoint bài nộp đơn lẻ nên có đủ ảnh đầy đủ (danh sách
   // bài nộp chỉ kèm số ảnh cho nhẹ).
@@ -1152,7 +1168,7 @@ window.viewSub = async (id) => {
   // Hiện chi tiết dạng cửa sổ bật ngay giữa màn hình (nhất là trên điện
   // thoại): bấm Xem là thấy ngay, bấm Đóng là quay lại đúng vị trí cũ
   // trong danh sách, khỏi cuộn lên xuống.
-  $('subModalBody').innerHTML = `<h4 style="margin-top:0">Chi tiết bài nộp</h4><pre class="detail">${esc(txt)}</pre>` + essayHtml;
+  $('subModalBody').innerHTML = `<h4 style="margin-top:0">Chi tiết bài nộp</h4><pre class="detail">${esc(txt)}</pre>` + ansHtml + essayHtml;
   $('subModal').style.display = 'block';
 };
 window.closeSubModal = () => { $('subModal').style.display = 'none'; };
@@ -1230,6 +1246,15 @@ function renderCompare() {
   const ids = examsCache.map((e) => e.id);
   a.value = ids.includes(curA) ? curA : (ids.includes('thi-thu-001') ? 'thi-thu-001' : (ids[0] || ''));
   b.value = ids.includes(curB) ? curB : (ids.includes('thi-thu-002') ? 'thi-thu-002' : (ids[1] || ids[0] || ''));
+  // Ba thẻ thống kê mới (phổ điểm / phân tích câu / xếp hạng) dùng chung
+  // danh sách đề này.
+  for (const sid of ['distExam', 'anaExam', 'rankExam']) {
+    const sel = $(sid);
+    if (!sel) continue;
+    const cur = sel.value;
+    sel.innerHTML = opts;
+    sel.value = ids.includes(cur) ? cur : (ids[0] || '');
+  }
 }
 
 let cmpSubs = { a: [], b: [] };
@@ -1605,6 +1630,99 @@ $('repCsvBtn').addEventListener('click', () => {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = 'bao-cao-chuyen-can-tien-bo.csv';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+});
+
+// ----- Thống kê một đề: phổ điểm / phân tích từng câu / xếp hạng -----
+// (anh Sinh chốt thêm cả 3 ý tối 05/12/2026; cả 3 thẻ đều thu gọn như
+// danh sách đề, ấn tiêu đề mới mở.) Dữ liệu lấy từ endpoint analytics:
+// mỗi học sinh chỉ tính bài tốt nhất.
+const anaDataCache = {};
+async function loadAnalytics(examId) {
+  if (!examId) throw new Error('Hãy chọn một đề.');
+  if (anaDataCache[examId]) return anaDataCache[examId];
+  const d = await api('/api/admin/exams/' + examId + '/analytics');
+  anaDataCache[examId] = d;
+  return d;
+}
+const fmtDurShort = (sec) => (typeof sec === 'number' ? Math.floor(sec / 60) + ' phút ' + String(sec % 60).padStart(2, '0') + ' giây' : '—');
+const anaNote = (d) => `<p style="margin-top:12px">Đề <b>${esc(d.title)}</b>: <b>${d.count} học sinh</b> (${d.attempts} lượt nộp, mỗi em tính bài tốt nhất).${d.pendingEssay ? ` Còn ${d.pendingEssay} bài chưa chấm tự luận nên điểm chưa gồm phần tự luận của các bài đó.` : ''}</p>`;
+const pctBar = (v) => `<div style="background:#e5e7eb;height:10px;border-radius:5px;min-width:80px"><div style="width:${v}%;height:10px;border-radius:5px;background:${v < 50 ? '#dc2626' : v < 75 ? '#f59e0b' : '#16a34a'}"></div></div>`;
+
+$('distBtn').addEventListener('click', async () => {
+  const box = $('distResult');
+  try {
+    const d = await loadAnalytics($('distExam').value);
+    if (!d.count) { box.innerHTML = '<p class="muted" style="margin-top:12px">Đề này chưa có bài nộp nào.</p>'; return; }
+    const bandRows = d.bands.map((b) => `<tr><td>${esc(b.label)}</td><td><b>${b.n}</b></td><td>${Math.round((b.n / d.count) * 1000) / 10}%</td></tr>`).join('');
+    const classRows = d.perClass.map((c) => `<tr><td>${esc(c.className)}</td><td>${c.count}</td><td><b>${c.avg}</b></td><td>${c.max}</td><td>${c.bands[0]}</td><td>${c.bands[1]}</td><td>${c.bands[2]}</td><td>${c.bands[3]}</td></tr>`).join('');
+    box.innerHTML = `${anaNote(d)}
+      <p>Điểm trung bình: <b>${d.avg}</b> • Cao nhất: <b>${d.max}</b> • Thấp nhất: <b>${d.min}</b></p>
+      <table><tr><th>Khoảng điểm</th><th>Số học sinh</th><th>Tỉ lệ</th></tr>${bandRows}</table>
+      <p style="margin-top:12px"><b>Theo từng lớp:</b></p>
+      <table><tr><th>Lớp</th><th>Số em</th><th>Điểm TB</th><th>Cao nhất</th><th>Dưới 5</th><th>5–6,5</th><th>6,5–8</th><th>≥ 8</th></tr>${classRows}</table>`;
+  } catch (e) { box.innerHTML = '<p class="err" style="margin-top:12px">Lỗi: ' + esc(e.message) + '</p>'; }
+});
+
+$('anaBtn').addEventListener('click', async () => {
+  const box = $('anaResult');
+  try {
+    const d = await loadAnalytics($('anaExam').value);
+    if (!d.count) { box.innerHTML = '<p class="muted" style="margin-top:12px">Đề này chưa có bài nộp nào.</p>'; return; }
+    const q = d.questions;
+    const rows13 = (arr) => arr.map((v, i) => `<tr><td>Câu ${i + 1}</td><td>${pctBar(v)}</td><td><b>${v}%</b></td></tr>`).join('');
+    const rows2 = q.part2.map((it, i) => `<tr><td>Câu ${i + 1}</td>${it.items.map((v) => `<td>${v}%</td>`).join('')}<td><b>${it.full}%</b></td></tr>`).join('');
+    box.innerHTML = `${anaNote(d)}
+      ${q.part1.length ? `<p style="margin-top:12px"><b>Phần I — trắc nghiệm:</b></p><table><tr><th>Câu</th><th>Tỉ lệ đúng</th><th></th></tr>${rows13(q.part1)}</table>` : ''}
+      ${q.part2.length ? `<p style="margin-top:12px"><b>Phần II — đúng/sai</b> (cột Trọn câu = % em đúng cả 4 ý):</p><table><tr><th>Câu</th><th>Ý a</th><th>Ý b</th><th>Ý c</th><th>Ý d</th><th>Trọn câu</th></tr>${rows2}</table>` : ''}
+      ${q.part3.length ? `<p style="margin-top:12px"><b>Phần III — trả lời ngắn:</b></p><table><tr><th>Câu</th><th>Tỉ lệ đúng</th><th></th></tr>${rows13(q.part3)}</table>` : ''}
+      <p class="muted">Thanh đỏ: dưới 50% làm đúng • vàng: 50–75% • xanh: trên 75%.</p>`;
+  } catch (e) { box.innerHTML = '<p class="err" style="margin-top:12px">Lỗi: ' + esc(e.message) + '</p>'; }
+});
+
+let rankLastRows = [];
+async function renderRanking() {
+  const box = $('rankResult');
+  const d = await loadAnalytics($('rankExam').value);
+  const clsSel = $('rankClass');
+  const classes = [...new Set(d.students.map((s) => s.className))].sort((x, y) => String(x).localeCompare(String(y), 'vi'));
+  const curCls = clsSel.value;
+  clsSel.innerHTML = '<option value="">— Tất cả các lớp —</option>' + classes.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
+  clsSel.value = classes.includes(curCls) ? curCls : '';
+  const cls = clsSel.value;
+  let rows = d.students.filter((s) => !cls || s.className === cls);
+  rows.sort((x, y) => (y.score - x.score) || ((x.durationSec === null ? 1e9 : x.durationSec) - (y.durationSec === null ? 1e9 : y.durationSec)) || String(x.name).localeCompare(String(y.name), 'vi'));
+  let rank = 0, prev = null;
+  rankLastRows = rows.map((s, i) => {
+    if (prev === null || s.score !== prev) { rank = i + 1; prev = s.score; }
+    return { rank, ...s };
+  });
+  $('rankCsvBtn').disabled = !rankLastRows.length;
+  box.innerHTML = rankLastRows.length
+    ? `${anaNote(d)}<p>${cls ? `Lớp <b>${esc(cls)}</b>: ` : 'Tất cả các lớp: '}<b>${rankLastRows.length} học sinh</b>. Đồng điểm thì em làm nhanh hơn xếp trên.</p>
+      <table><tr><th>Hạng</th><th>Họ tên</th><th>Lớp</th><th>Điểm</th><th>Thời gian làm</th></tr>${rankLastRows.map((r) => `<tr><td><b>${r.rank}</b></td><td>${esc(r.name)}</td><td>${esc(r.className)}</td><td><b>${r.score}</b></td><td>${fmtDurShort(r.durationSec)}</td></tr>`).join('')}</table>`
+    : '<p class="muted" style="margin-top:12px">Chưa có bài nộp nào ở lựa chọn này.</p>';
+}
+$('rankBtn').addEventListener('click', async () => {
+  try { await renderRanking(); }
+  catch (e) { $('rankResult').innerHTML = '<p class="err" style="margin-top:12px">Lỗi: ' + esc(e.message) + '</p>'; }
+});
+$('rankExam').addEventListener('change', () => {
+  $('rankClass').innerHTML = '<option value="">— Tất cả các lớp —</option>';
+  $('rankResult').innerHTML = '';
+  $('rankCsvBtn').disabled = true;
+  rankLastRows = [];
+});
+$('rankCsvBtn').addEventListener('click', () => {
+  if (!rankLastRows.length) return;
+  const q = (v) => '"' + String(v === null || v === undefined ? '' : v).replace(/"/g, '""') + '"';
+  const lines = [['Hạng', 'Họ tên', 'Lớp', 'Điểm', 'Thời gian làm (giây)'].join(',')];
+  for (const r of rankLastRows) lines.push([r.rank, q(r.name), q(r.className), r.score, r.durationSec === null ? '' : r.durationSec].join(','));
+  const blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'xep-hang-theo-lop.csv';
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 });

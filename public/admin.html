@@ -299,6 +299,41 @@
       <div id="repResult"></div>
       </div>
     </div>
+    <div class="card">
+      <h3 style="cursor:pointer" onclick="toggleCardBody('distBody', this)">📈 Phổ điểm của một đề <span class="exam-chev">▸</span></h3>
+      <div id="distBody" style="display:none">
+      <p class="muted">Chọn một đề để xem điểm trung bình, cao nhất, thấp nhất và số học sinh theo từng khoảng điểm, chung và riêng từng lớp. Mỗi học sinh tính theo bài tốt nhất; điểm là điểm tổng cuối (đã gồm tự luận nếu đã chấm).</p>
+      <div class="flex">
+        <label>Đề <select id="distExam" style="max-width:280px"></select></label>
+        <button class="btn small" id="distBtn">Xem phổ điểm</button>
+      </div>
+      <div id="distResult"></div>
+      </div>
+    </div>
+    <div class="card">
+      <h3 style="cursor:pointer" onclick="toggleCardBody('anaBody', this)">🔬 Phân tích từng câu hỏi <span class="exam-chev">▸</span></h3>
+      <div id="anaBody" style="display:none">
+      <p class="muted">Tỉ lệ học sinh làm đúng từng câu của một đề (tính theo bài tốt nhất của mỗi em). Câu nào tỉ lệ đúng thấp là câu khó, hoặc cả lớp đang hổng phần kiến thức đó.</p>
+      <div class="flex">
+        <label>Đề <select id="anaExam" style="max-width:280px"></select></label>
+        <button class="btn small" id="anaBtn">Phân tích</button>
+      </div>
+      <div id="anaResult"></div>
+      </div>
+    </div>
+    <div class="card">
+      <h3 style="cursor:pointer" onclick="toggleCardBody('rankBody', this)">🏆 Xếp hạng theo lớp <span class="exam-chev">▸</span></h3>
+      <div id="rankBody" style="display:none">
+      <p class="muted">Xếp hạng điểm của học sinh trong một đề, xem theo từng lớp hoặc tất cả các lớp. Học sinh nộp nhiều lần chỉ tính bài điểm cao nhất.</p>
+      <div class="flex">
+        <label>Đề <select id="rankExam" style="max-width:280px"></select></label>
+        <label>Lớp <select id="rankClass" style="max-width:170px"><option value="">— Tất cả các lớp —</option></select></label>
+        <button class="btn small" id="rankBtn">Xem xếp hạng</button>
+        <button class="btn secondary small" id="rankCsvBtn" disabled>⬇ Xuất CSV</button>
+      </div>
+      <div id="rankResult"></div>
+      </div>
+    </div>
     </div><!-- /tabStats -->
 
 

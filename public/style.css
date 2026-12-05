@@ -94,6 +94,9 @@ th, td { border-bottom: 1px solid #e2e8f0; padding: 8px; text-align: left; }
 .err { color: #dc2626; }
 .ok { color: #15803d; }
 pre.detail { white-space: pre-wrap; background: #f8fafc; padding: 12px; border-radius: 8px; font-size: .9rem; }
+.ans-chip { display: inline-block; padding: 2px 8px; margin: 2px 2px; border-radius: 999px; font-size: .9rem; white-space: nowrap; }
+.ans-chip.ok { background: #dcfce7; color: #166534; }
+.ans-chip.bad { background: #fee2e2; color: #991b1b; }
 
 /* Hình banner minh họa hóa học */
 .banner-img { width: 100%; height: auto; display: block; border-radius: 12px; margin: 0 0 14px; }
