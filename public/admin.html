@@ -59,6 +59,9 @@
         <button class="btn secondary small" id="logoutBtn" style="white-space:nowrap">Đăng xuất</button>
       </span>
     </div>
+    <!-- Thông báo/cảnh báo quản trị gửi cho giáo viên đang đăng nhập
+         (vd cảnh báo dung lượng) — nạp bằng JS, đọc xong ấn Đã hiểu -->
+    <div id="noticeBox"></div>
     <!-- Đổi mật khẩu của chính mình (giáo viên tự đổi sau khi đăng ký —
          anh Sinh yêu cầu 05/12/2026; nút này ẩn với tài khoản quản trị
          chính vì mật khẩu quản trị nằm ở cài đặt máy chủ) -->
@@ -261,7 +264,10 @@
         <a class="btn small" id="exportBtn" href="#" target="_blank">⬇ Xuất CSV (mở bằng Excel)</a>
       </div>
       <div class="flex" style="justify-content:space-between;margin-top:8px">
-        <span id="subCount" style="font-weight:600"></span>
+        <span class="flex" style="gap:8px;align-items:center">
+          <span id="subCount" style="font-weight:600"></span>
+          <button class="btn secondary small" onclick="loadSubs()">↻ Làm mới</button>
+        </span>
         <button class="btn danger small" id="deleteAllSubsBtn">🗑 Xoá hết bài nộp</button>
       </div>
       <div id="subList">Đang tải…</div>

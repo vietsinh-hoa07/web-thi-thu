@@ -48,6 +48,26 @@ let meCache = null;
 // cấu hình khoá Gemini; chưa cấu hình thì trang quản lý giữ nguyên như cũ)
 let aiStatus = { configured: false, model: null };
 
+// Thông báo quản trị gửi cho mình (vd cảnh báo dung lượng): hiện băng
+// vàng ở đầu trang quản lý, ấn "Đã hiểu" thì tắt hẳn thông báo đó.
+async function loadMyNotices() {
+  const box = $('noticeBox');
+  if (!box) return;
+  try {
+    const d = await api('/api/admin/notices');
+    const list = d.notices || [];
+    box.innerHTML = list.map((n) => `
+      <div class="card" style="border:2px solid #f59e0b;background:#fffbeb;margin-bottom:12px">
+        <p style="margin:0 0 6px"><strong>📩 Thông báo từ quản trị</strong> <span class="muted">(${new Date(n.createdAt).toLocaleString('vi-VN')})</span></p>
+        <p style="margin:0 0 8px">${esc(n.message)}</p>
+        <button class="btn secondary small" onclick="dismissNotice('${n.id}')">Đã hiểu</button>
+      </div>`).join('');
+  } catch (e) { /* không tải được thông báo thì bỏ qua, không chặn việc chính */ }
+}
+window.dismissNotice = async (id) => {
+  try { await api('/api/admin/notices/' + id + '/dismiss', { method: 'POST' }); } catch (e) { /* vẫn ẩn ở phía mình */ }
+  loadMyNotices();
+};
 async function showPanel() {
   try {
     meCache = await api('/api/admin/me');
@@ -67,6 +87,7 @@ async function showPanel() {
   if (boot) boot.style.display = 'none';
   $('loginBox').style.display = 'none';
   $('panel').style.display = 'block';
+  loadMyNotices();
   // Ẩn nút Đổi mật khẩu của quản trị chính NGAY khi khung quản lý hiện
   // (trước đây ẩn sau khi nạp xong danh sách đề nên nút chớp hiện một
   // thoáng với tài khoản quản trị — phát hiện khi kiểm chứng 05/12/2026).
@@ -136,6 +157,7 @@ window.switchTab = (name) => {
   try { sessionStorage.setItem('adminTab', name); } catch { /* bỏ qua nếu trình duyệt chặn */ }
   if (name === 'matrix') loadMatrixList();
   if (name === 'accounts') loadStudentCodes();
+  if (name === 'results') loadSubs();
   // Thanh nổi thống kê sử dụng: hiện thống nhất ở mọi tab (chỉ quản trị).
   if (meCache && meCache.role === 'admin') $('usageBar').style.display = 'block';
   };
@@ -1087,7 +1109,14 @@ $('deleteAllSubsBtn').addEventListener('click', async () => {
 const finalOf = (s) => Math.round(((s.total || 0) + (typeof s.essayScore === 'number' ? s.essayScore : 0)) * 100) / 100;
 const hasEssay = (s) => Object.prototype.hasOwnProperty.call(s, 'essayScore');
 
+// Chống chồng lần tải: nhiều nguồn gọi loadSubs cùng lúc (mở tab, bộ
+// lọc, tự làm mới định kỳ) — đang tải dở thì bỏ qua lần gọi mới.
 async function loadSubs() {
+  if (loadSubs._busy) return;
+  loadSubs._busy = true;
+  try { await loadSubsInner(); } finally { loadSubs._busy = false; }
+}
+async function loadSubsInner() {
   const id = $('filterExam').value;
   const list = await api('/api/admin/submissions' + (id ? '?examId=' + encodeURIComponent(id) : ''));
   // Tổng số bài nộp đang hiển thị, đặt ở vị trí cũ của nút Xoá hết (nút
@@ -1104,6 +1133,22 @@ async function loadSubs() {
       <button class="btn danger small" onclick="delSub('${s.id}')">Xoá</button></td></tr>`).join('')}
     </table>` : '<p>Chưa có bài nộp nào.</p>';
 }
+// TỰ làm mới danh sách bài nộp (anh Sinh chốt tối 05/12/2026: bài mới
+// phải TỰ HIỆN, không ấn nút gì): tab Kết quả đang mở thì cứ 20 giây tự
+// nạp lại một lần, và nạp lại ngay khi quay lại trang/trình duyệt. Đang
+// xem chi tiết một bài (subModal mở) thì không nạp lại để khỏi giật.
+setInterval(() => {
+  const t = $('tabResults');
+  if (!t || t.style.display === 'none' || document.hidden) return;
+  const modal = $('subModal');
+  if (modal && modal.style.display === 'block') return;
+  loadSubs();
+}, 20000);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  const t = $('tabResults');
+  if (t && t.style.display !== 'none') loadSubs();
+});
 window.viewSub = async (id) => {
   const d = await api('/api/admin/submissions/' + id);
   const s = d.submission;
@@ -2062,20 +2107,46 @@ window.openUsageModal = () => { $('usageModal').style.display = 'flex'; loadUsag
 window.closeUsageModal = () => { $('usageModal').style.display = 'none'; };
 $('usageModalClose').addEventListener('click', window.closeUsageModal);
 $('usageModal').addEventListener('click', (e) => { if (e.target === $('usageModal')) window.closeUsageModal(); });
+// Định dạng dung lượng: dưới 0,1 MB thì hiện KB cho dễ đọc, còn lại
+// hiện MB với 2 số lẻ.
+function fmtStorage(bytes) {
+  const b = Number(bytes) || 0;
+  if (b < 1024) return b + ' B';
+  if (b < 0.1 * 1024 * 1024) return (b / 1024).toFixed(1).replace('.', ',') + ' KB';
+  return (b / (1024 * 1024)).toFixed(2).replace('.', ',') + ' MB';
+}
+// Gửi cảnh báo cho một giáo viên (anh Sinh chốt tối 05/12/2026): nội
+// dung có sẵn câu mẫu nhắc xoá bớt bài nộp cũ nhất, quản trị sửa thêm
+// nếu muốn; giáo viên thấy ở đầu trang quản lý của họ.
+window.notifyTeacher = async (id, name, mb) => {
+  const def = `Dung lượng lưu trữ của bạn trên Trang Tri Thức - CMG đang ở mức ${mb}. Để giảm dung lượng, bạn vui lòng xoá bớt các bài nộp cũ nhất không còn cần nữa. Cảm ơn bạn!`;
+  const message = prompt(`Gửi cảnh báo cho ${name}:`, def);
+  if (message === null) return;
+  if (!message.trim()) { alert('Nội dung cảnh báo đang trống, chưa gửi.'); return; }
+  try {
+    await api('/api/admin/users/' + id + '/notify', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: message.trim() }),
+    });
+    alert('Đã gửi cảnh báo cho ' + name + ' ✓ — họ sẽ thấy ở đầu trang quản lý khi vào web.');
+  } catch (e) { alert('Gửi cảnh báo thất bại: ' + e.message); }
+};
 async function loadUsageStats() {
   const box = document.getElementById('usageStats');
   if (!box) return;
   try {
     const d = await api('/api/admin/usage-stats');
-    const rows = (d.rows || []).slice().sort((a, b) => b.submissions - a.submissions || b.exams - a.exams);
+    const rows = (d.rows || []).slice().sort((a, b) => (b.storageBytes || 0) - (a.storageBytes || 0) || b.submissions - a.submissions);
     const totE = rows.reduce((s, r) => s + r.exams, 0);
     const totS = rows.reduce((s, r) => s + r.submissions, 0);
     const totSh = rows.reduce((s, r) => s + (r.shuffles || 0), 0);
     const totMx = rows.reduce((s, r) => s + (r.matrices || 0), 0);
-    box.innerHTML = '<table><thead><tr><th>Giáo viên</th><th>Số đề đã đưa lên</th><th>Số lượt HS nộp</th><th>Số lượt trộn đề</th><th>Số ma trận đã tạo</th></tr></thead><tbody>' +
-      rows.map((r) => `<tr><td>${esc(r.displayName)} (${esc(r.username)})</td><td>${r.exams}</td><td>${r.submissions}</td><td>${r.shuffles || 0}</td><td>${r.matrices || 0}</td></tr>`).join('') +
-      `<tr><td><strong>Tổng cộng</strong></td><td><strong>${totE}</strong></td><td><strong>${totS}</strong></td><td><strong>${totSh}</strong></td><td><strong>${totMx}</strong></td></tr>` +
-      '</tbody></table>';
+    const totMB = fmtStorage(d.totalStorageBytes !== undefined ? d.totalStorageBytes : rows.reduce((s, r) => s + (r.storageBytes || 0), 0));
+    box.innerHTML = '<table><thead><tr><th>Giáo viên</th><th>Số đề đã đưa lên</th><th>Số lượt HS nộp</th><th>Số lượt trộn đề</th><th>Số ma trận đã tạo</th><th>Dung lượng đang lưu</th><th></th></tr></thead><tbody>' +
+      rows.map((r) => `<tr><td>${esc(r.displayName)} (${esc(r.username)})</td><td>${r.exams}</td><td>${r.submissions}</td><td>${r.shuffles || 0}</td><td>${r.matrices || 0}</td><td><strong>${fmtStorage(r.storageBytes)}</strong></td><td>${r.username === 'admin' ? '' : `<button class="btn secondary small" onclick="notifyTeacher('${r.id}', '${esc(r.displayName)}', '${fmtStorage(r.storageBytes)}')">📩 Gửi cảnh báo</button>`}</td></tr>`).join('') +
+      `<tr><td><strong>Tổng cộng</strong></td><td><strong>${totE}</strong></td><td><strong>${totS}</strong></td><td><strong>${totSh}</strong></td><td><strong>${totMx}</strong></td><td><strong>${totMB}</strong></td><td></td></tr>` +
+      '</tbody></table>' +
+      '<p class="muted" style="margin-top:6px">Dung lượng gồm đề, hình trong đề, bài nộp và ma trận của từng giáo viên. Tổng kho dữ liệu đang dùng chung một mức 250 MB.</p>';
   } catch (e) {
     box.textContent = 'Không tải được thống kê: ' + e.message;
   }
