@@ -21,6 +21,27 @@ $('logoutBtn').addEventListener('click', async () => {
   await fetch('/api/admin/logout', { method: 'POST' });
   location.reload();
 });
+// Đổi mật khẩu của chính mình: mở/đóng thẻ đổi mật khẩu ở thanh trên cùng
+// và gửi về máy chủ (máy chủ kiểm tra mật khẩu hiện tại). Nút ẩn với tài
+// khoản quản trị chính (xử lý trong showPanel).
+$('pwBtn').addEventListener('click', () => {
+  const c = $('pwCard');
+  c.style.display = c.style.display === 'none' ? 'block' : 'none';
+});
+$('pwCancelBtn').addEventListener('click', () => { $('pwCard').style.display = 'none'; });
+$('pwSaveBtn').addEventListener('click', async () => {
+  const msg = $('pwMsg');
+  const cur = $('pwCur').value;
+  const nw = $('pwNew').value;
+  if (nw.length < 6) { msg.className = 'err'; msg.textContent = 'Mật khẩu mới phải có ít nhất 6 ký tự.'; return; }
+  if (nw !== $('pwNew2').value) { msg.className = 'err'; msg.textContent = 'Hai ô mật khẩu mới chưa khớp nhau.'; return; }
+  try {
+    await api('/api/admin/change-password', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ currentPassword: cur, newPassword: nw }) });
+    msg.className = 'ok';
+    msg.textContent = '✓ Đã đổi mật khẩu. Lần đăng nhập sau hãy dùng mật khẩu mới.';
+    $('pwCur').value = ''; $('pwNew').value = ''; $('pwNew2').value = '';
+  } catch (e) { msg.className = 'err'; msg.textContent = e.message; }
+});
 
 let meCache = null;
 // Trạng thái tính năng duyệt đề bằng AI (chỉ hiện giao diện khi máy chủ đã
@@ -57,6 +78,9 @@ async function showPanel() {
   // Dòng thông tin tài khoản ở thanh trên cùng: chỉ còn họ tên — vai trò —
   // trường (anh Sinh yêu cầu 05/12/2026 bỏ chữ "Đăng nhập:" và "(admin)").
   $('meInfo').textContent = `${meCache.displayName} — ${meCache.role === 'admin' ? 'Quản trị' : 'Giáo viên'}${meCache.school ? ' — ' + meCache.school : ''}`;
+  // Nút Đổi mật khẩu chỉ cho tài khoản giáo viên; quản trị chính đổi mật
+  // khẩu ở cài đặt máy chủ nên ẩn nút cho đỡ rối.
+  if ($('pwBtn')) $('pwBtn').style.display = meCache.id === 'admin' ? 'none' : '';
   // Hai mục tài khoản giáo viên (tạo + danh sách) chỉ hiện với quản trị chính;
   // mục tạo mã HS thì giáo viên nào cũng thấy trong cùng tab TK GV và HS.
   // Tên ô tab tài khoản đổi theo quyền: giáo viên thường chỉ dùng mục tạo

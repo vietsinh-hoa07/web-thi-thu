@@ -54,7 +54,27 @@
          dưới banner — chỗ đánh dấu phía trên bên phải của anh) -->
     <div class="flex" style="justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px">
       <p class="muted" id="meInfo" style="margin:0;font-size:.8rem"></p>
-      <button class="btn secondary small" id="logoutBtn" style="white-space:nowrap">Đăng xuất</button>
+      <span style="display:flex;gap:8px">
+        <button class="btn secondary small" id="pwBtn" style="white-space:nowrap">Đổi mật khẩu</button>
+        <button class="btn secondary small" id="logoutBtn" style="white-space:nowrap">Đăng xuất</button>
+      </span>
+    </div>
+    <!-- Đổi mật khẩu của chính mình (giáo viên tự đổi sau khi đăng ký —
+         anh Sinh yêu cầu 05/12/2026; nút này ẩn với tài khoản quản trị
+         chính vì mật khẩu quản trị nằm ở cài đặt máy chủ) -->
+    <div class="card" id="pwCard" style="display:none;margin-bottom:12px">
+      <h3 style="margin-top:0">Đổi mật khẩu</h3>
+      <label for="pwCur">Mật khẩu hiện tại</label>
+      <input type="password" id="pwCur" autocomplete="current-password">
+      <label for="pwNew">Mật khẩu mới (ít nhất 6 ký tự)</label>
+      <input type="password" id="pwNew" autocomplete="new-password">
+      <label for="pwNew2">Nhập lại mật khẩu mới</label>
+      <input type="password" id="pwNew2" autocomplete="new-password">
+      <div class="flex" style="margin-top:10px">
+        <button class="btn small" id="pwSaveBtn">Lưu mật khẩu mới</button>
+        <button class="btn secondary small" id="pwCancelBtn">Huỷ</button>
+      </div>
+      <p id="pwMsg"></p>
     </div>
     <!-- Thanh tab -->
     <div class="tabbar" id="tabBar">
