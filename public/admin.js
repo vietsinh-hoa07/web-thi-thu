@@ -269,6 +269,18 @@ window.ansModeChanged = (id) => {
   if (msg) { msg.textContent = 'Hãy chọn ngày giờ mở đáp án — chọn xong sẽ tự lưu.'; msg.className = 'muted'; msg.style.opacity = '1'; }
 };
 // ----- Cài đặt đảo đề (trộn thứ tự câu và đáp án) -----
+// Chấm lại mọi bài nộp của đề theo đáp án hiện tại (sau khi sửa đáp án
+// của đề đã có học sinh nộp). Điểm tự luận không đổi.
+window.regradeExam = async (id) => {
+  const msg = $('regradeMsg_' + id);
+  if (!confirm('Chấm lại điểm của TẤT CẢ bài nộp của đề này theo đáp án hiện tại? Điểm đã lưu của các bài nộp trước sẽ thay đổi theo đáp án mới.')) return;
+  try {
+    if (msg) { msg.textContent = 'Đang chấm lại…'; msg.className = 'muted'; msg.style.opacity = '1'; }
+    const r = await api('/api/admin/exams/' + id + '/regrade', { method: 'POST' });
+    if (msg) { msg.textContent = `Đã chấm lại ${r.total} bài nộp — ${r.changed} bài thay đổi điểm ✓`; msg.className = 'muted'; msg.style.opacity = '1'; }
+    loadSubs();
+  } catch (e) { if (msg) { msg.textContent = 'Lỗi: ' + e.message; msg.className = 'err'; msg.style.opacity = '1'; } }
+};
 window.saveShuffleSettings = async (id) => {
   const on = $('shuffleSel_' + id).value === 'on';
   const msg = $('shuffleMsg_' + id);
@@ -693,6 +705,11 @@ function renderExams() {
           <input type="text" inputmode="decimal" id="ansMin_${e.id}" value="${e.answersMinScore ?? ''}" placeholder="VD: 8,5" onchange="saveAnswerSettings('${e.id}')" style="max-width:110px;margin:0">
         </span>
         <span class="muted" id="ansMsg_${e.id}"></span>
+      </div>
+      <div class="flex" style="margin-top:6px;align-items:center">
+        <span class="muted">Chấm lại điểm:</span>
+        <button class="btn secondary small" onclick="regradeExam('${e.id}')">🔁 Chấm lại tất cả bài nộp theo đáp án hiện tại</button>
+        <span class="muted" id="regradeMsg_${e.id}"></span>
       </div>
       <div class="flex" style="margin-top:6px;align-items:center">
         <select id="shuffleSel_${e.id}" onchange="saveShuffleSettings('${e.id}')" style="max-width:250px;margin:0">
