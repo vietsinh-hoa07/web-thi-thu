@@ -729,7 +729,11 @@ function answerKey(exam) {
 function answerSettings(exam) {
   const mode = ['off', 'immediate', 'scheduled'].includes(exam.showAnswers) ? exam.showAnswers : 'off';
   const at = exam.answersReleaseAt ? String(exam.answersReleaseAt) : null;
-  return { showAnswers: mode, answersReleaseAt: at };
+  // Điểm tối thiểu để xem đáp án (anh Sinh yêu cầu 05/12/2026, vd cài 8
+  // thì học sinh đạt từ 8 trở lên mới xem được): null = không cài ngưỡng.
+  const minRaw = Number(exam.answersMinScore);
+  const minScore = Number.isFinite(minRaw) && minRaw > 0 ? minRaw : null;
+  return { showAnswers: mode, answersReleaseAt: at, answersMinScore: minScore };
 }
 // Tự luận AI chấm tự động ngay khi học sinh nộp (mặc định BẬT cho đề có
 // Phần IV; giáo viên tắt được ở Cài đặt đề -> essayAuto = false thì quay
@@ -761,7 +765,13 @@ function normalizeAnswerSettings(src) {
     if (!at || Number.isNaN(Date.parse(at))) errs.push('Chế độ "scheduled" cần answersReleaseAt là thời điểm hợp lệ (dạng ISO)');
     else at = new Date(at).toISOString();
   }
-  return { showAnswers: mode, answersReleaseAt: at, errs };
+  let minScore = null;
+  if (src && src.answersMinScore !== undefined && src.answersMinScore !== null && src.answersMinScore !== '') {
+    const n = Number(src.answersMinScore);
+    if (!Number.isFinite(n) || n <= 0 || n > 100) errs.push('Điểm tối thiểu để xem đáp án phải là một số lớn hơn 0 (hoặc để trống nếu không cài)');
+    else minScore = n;
+  }
+  return { showAnswers: mode, answersReleaseAt: at, answersMinScore: minScore, errs };
 }
 
 // Chuẩn hoá một đáp án Đúng/Sai học sinh đã chọn để hiển thị khi xem lại bài
@@ -830,7 +840,7 @@ function examSummary(exam, subs) {
     part4Count: Array.isArray(exam.part4) ? exam.part4.length : 0,
     essayAuto: exam.essayAuto !== false,
     requireCode: exam.requireCode === true,
-    showAnswers: settings.showAnswers, answersReleaseAt: settings.answersReleaseAt,
+    showAnswers: settings.showAnswers, answersReleaseAt: settings.answersReleaseAt, answersMinScore: settings.answersMinScore,
     shuffle: exam.shuffle === true,
     submissionCount: subs ? subs.filter((s) => s.examId === exam.id).length : undefined,
   };
@@ -4606,13 +4616,22 @@ const handler = async (req, res) => {
       }
       if (!found) return send(res, 404, { error: 'Chưa tìm thấy bài nộp nào khớp họ tên và lớp này. Em kiểm tra lại đúng họ tên và lớp đã dùng khi nộp bài.' });
       const settings = answerSettings(exam);
-      const released = answersReleased(exam);
+      // Cổng điểm tối thiểu (05/12/2026): đáp án chỉ mở khi CẢ hai điều
+      // kiện đạt — chế độ/thời điểm cho phép VÀ điểm tổng cuối của bài nộp
+      // mới nhất đạt ngưỡng giáo viên cài (nếu có). scoreBlocked để trang
+      // thi báo rõ cho học sinh biết mình thiếu bao nhiêu điểm.
+      const myFinal = finalTotalOf(found);
+      const releasedByTime = answersReleased(exam);
+      const scoreOk = !settings.answersMinScore || myFinal >= settings.answersMinScore;
+      const released = releasedByTime && scoreOk;
       const common = {
         examId: exam.id, examTitle: exam.title,
         name: found.name, className: found.className,
         scorePart1: found.scorePart1, scorePart2: found.scorePart2, scorePart3: found.scorePart3,
         total: found.total, violations: found.violations ?? 0, submittedAt: found.submittedAt,
         answersMode: settings.showAnswers, answersReleaseAt: settings.answersReleaseAt,
+        answersMinScore: settings.answersMinScore,
+        scoreBlocked: settings.showAnswers !== 'off' && releasedByTime && !scoreOk,
         // Điểm tự luận là ĐIỂM SỐ nên hiện kể cả khi đáp án chưa mở: học sinh
         // xem lại bài là thấy điểm Phần IV ngay khi giáo viên chấm xong
         hasPart4: Array.isArray(exam.part4) && exam.part4.length > 0,
@@ -4982,7 +5001,7 @@ const handler = async (req, res) => {
         // giáo viên duyệt bằng AI và xem báo cáo trước khi mở cho học sinh
         // (trang quản lý nhận biết qua cờ aiHint trong phản hồi). Chưa cấu
         // hình AI thì giữ hành vi cũ: đề mở ngay sau khi tải lên.
-        const exam = { ...examData, active: !AI_CONFIGURED, ownerId: me.id, showAnswers: settings.showAnswers, answersReleaseAt: settings.answersReleaseAt, shuffle: examData.shuffle === true };
+        const exam = { ...examData, active: !AI_CONFIGURED, ownerId: me.id, showAnswers: settings.showAnswers, answersReleaseAt: settings.answersReleaseAt, answersMinScore: settings.answersMinScore, shuffle: examData.shuffle === true };
         exams.push(exam); await saveExams(exams);
         // Lưu hình trích từ file Word (nếu có) sau khi đề đã được tạo — tạo
         // đề thất bại ở các bước trên thì không có hình nào bị lưu mồ côi.
@@ -5011,6 +5030,7 @@ const handler = async (req, res) => {
         if (settings.errs.length) return send(res, 400, { error: settings.errs.join('; ') });
         exam.showAnswers = settings.showAnswers;
         exam.answersReleaseAt = settings.answersReleaseAt;
+        exam.answersMinScore = settings.answersMinScore;
         await saveExams(exams);
         return send(res, 200, { ok: true, exam: examSummary(exam, subs) });
       }
