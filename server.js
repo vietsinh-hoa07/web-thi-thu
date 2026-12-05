@@ -363,6 +363,13 @@ const REDIS_USAGE_KEY = 'web-thi-thu:usage-counters';
 const USAGE_FILE = path.join(DATA_DIR, 'usage-counters.json');
 const loadUsageCounters = () => (USE_REDIS ? redisGetJSON(REDIS_USAGE_KEY, {}) : Promise.resolve(readJSON(USAGE_FILE, {})));
 const saveUsageCounters = (x) => (USE_REDIS ? redisSetJSON(REDIS_USAGE_KEY, x) : Promise.resolve(writeJSON(USAGE_FILE, x)));
+// Thông báo quản trị gửi cho từng giáo viên (vd cảnh báo dung lượng —
+// anh Sinh chốt tối 05/12/2026): mảng [{ id, toUserId, message,
+// createdAt }]; giáo viên thấy ở đầu trang quản lý, đọc xong tự tắt.
+const REDIS_NOTICES_KEY = 'web-thi-thu:notices';
+const NOTICES_FILE = path.join(DATA_DIR, 'notices.json');
+const loadNotices = () => (USE_REDIS ? redisGetJSON(REDIS_NOTICES_KEY, []) : Promise.resolve(readJSON(NOTICES_FILE, [])));
+const saveNotices = (x) => (USE_REDIS ? redisSetJSON(REDIS_NOTICES_KEY, x) : Promise.resolve(writeJSON(NOTICES_FILE, x)));
 async function bumpUsage(userId, field) {
   try {
     const c = await loadUsageCounters();
@@ -4854,6 +4861,19 @@ const handler = async (req, res) => {
       if (req.method === 'GET' && p === '/api/admin/me')
         return send(res, 200, { id: me.id, username: me.username, displayName: me.displayName, role: me.role, school: me.id === SUPER_ADMIN.id ? "Trường THPT Cư M'gar, Đắk Lắk" : (me.school || '') });
 
+      // Thông báo quản trị gửi cho chính giáo viên đang đăng nhập.
+      if (req.method === 'GET' && p === '/api/admin/notices') {
+        const notices = await loadNotices();
+        return send(res, 200, { notices: notices.filter((n) => n.toUserId === me.id) });
+      }
+      const noticeDismissMatch = p.match(/^\/api\/admin\/notices\/([0-9a-f-]+)\/dismiss$/i);
+      if (noticeDismissMatch && req.method === 'POST') {
+        const notices = await loadNotices();
+        const kept = notices.filter((n) => !(n.id === noticeDismissMatch[1] && n.toUserId === me.id));
+        if (kept.length !== notices.length) await saveNotices(kept);
+        return send(res, 200, { ok: true });
+      }
+
       // Đổi mật khẩu của chính mình (anh Sinh yêu cầu 05/12/2026: giáo
       // viên đăng ký xong phải tự đổi được mật khẩu, khỏi nhờ quản trị đặt
       // lại). Phải nhập đúng mật khẩu hiện tại; mật khẩu mới tối thiểu 6
@@ -5573,7 +5593,33 @@ const handler = async (req, res) => {
           const counters = await loadUsageCounters();
           for (const r of rows.values()) r.shuffles = (counters[r.id] && counters[r.id].shuffles) || 0;
           for (const r of rows.values()) if (r.matrices === undefined) r.matrices = 0;
-          return send(res, 200, { rows: [...rows.values()] });
+          // Dung lượng từng giáo viên đang lưu (anh Sinh yêu cầu tối
+          // 05/12/2026): cộng byte của đề + hình trong đề + bài nộp của
+          // đề đó + ma trận, đúng như đang nằm trong kho dữ liệu, để
+          // quản trị biết ai lưu nhiều mà gửi cảnh báo xoá bớt.
+          const imgStore = await loadExamImages().catch(() => ({}));
+          const bytesOf = (x) => Buffer.byteLength(JSON.stringify(x === undefined ? null : x));
+          for (const e of allExams) { const r = rows.get(ownerOf(e)); if (r) r.storageBytes = (r.storageBytes || 0) + bytesOf(e) + bytesOf(imgStore[e.id] || {}); }
+          for (const s of subs) { const r = rows.get(ownerByExam.get(s.examId)); if (r) r.storageBytes = (r.storageBytes || 0) + bytesOf(s); }
+          for (const m of allMatrices) { const r = rows.get(m.ownerId); if (r) r.storageBytes = (r.storageBytes || 0) + bytesOf(m); }
+          for (const r of rows.values()) if (r.storageBytes === undefined) r.storageBytes = 0;
+          const totalStorageBytes = [...rows.values()].reduce((a, r) => a + (r.storageBytes || 0), 0);
+          return send(res, 200, { rows: [...rows.values()], totalStorageBytes });
+        }
+
+        // Gửi cảnh báo cho một giáo viên (hiện ở đầu trang quản lý của
+        // họ cho đến khi họ ấn Đã hiểu).
+        const notifyMatch = p.match(/^\/api\/admin\/users\/([0-9a-f-]+)\/notify$/i);
+        if (notifyMatch && req.method === 'POST') {
+          const body = await readBody(req);
+          const message = String((body && body.message) || '').trim().slice(0, 500);
+          if (!message) return send(res, 400, { error: 'Nội dung cảnh báo không được để trống' });
+          const user = users.find((u) => u.id === notifyMatch[1]);
+          if (!user) return send(res, 404, { error: 'Không tìm thấy tài khoản' });
+          const notices = await loadNotices();
+          notices.push({ id: crypto.randomUUID(), toUserId: user.id, message, createdAt: new Date().toISOString() });
+          await saveNotices(notices);
+          return send(res, 201, { ok: true });
         }
 
         if (req.method === 'POST' && p === '/api/admin/users') {
