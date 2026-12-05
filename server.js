@@ -4802,6 +4802,27 @@ const handler = async (req, res) => {
       if (req.method === 'GET' && p === '/api/admin/me')
         return send(res, 200, { id: me.id, username: me.username, displayName: me.displayName, role: me.role, school: me.id === SUPER_ADMIN.id ? "Trường THPT Cư M'gar, Đắk Lắk" : (me.school || '') });
 
+      // Đổi mật khẩu của chính mình (anh Sinh yêu cầu 05/12/2026: giáo
+      // viên đăng ký xong phải tự đổi được mật khẩu, khỏi nhờ quản trị đặt
+      // lại). Phải nhập đúng mật khẩu hiện tại; mật khẩu mới tối thiểu 6
+      // ký tự như khi đăng ký. Quản trị chính đăng nhập bằng mật khẩu quản
+      // trị của máy chủ (biến môi trường) nên không đổi tại đây.
+      if (req.method === 'POST' && p === '/api/admin/change-password') {
+        if (me.id === SUPER_ADMIN.id) return send(res, 400, { error: 'Tài khoản quản trị đổi mật khẩu ở phần cài đặt của máy chủ, không đổi tại đây.' });
+        const body = await readBody(req);
+        const currentPassword = String(body.currentPassword || '');
+        const newPassword = String(body.newPassword || '');
+        if (!verifyPassword(currentPassword, me.passwordHash)) return send(res, 400, { error: 'Mật khẩu hiện tại chưa đúng.' });
+        if (newPassword.length < 6) return send(res, 400, { error: 'Mật khẩu mới phải có ít nhất 6 ký tự.' });
+        if (newPassword === currentPassword) return send(res, 400, { error: 'Mật khẩu mới trùng với mật khẩu hiện tại.' });
+        const freshUsers = await loadUsers();
+        const user = freshUsers.find((u) => u.id === me.id);
+        if (!user) return send(res, 404, { error: 'Không tìm thấy tài khoản' });
+        user.passwordHash = hashPassword(newPassword);
+        await saveUsers(freshUsers);
+        return send(res, 200, { ok: true });
+      }
+
       // ===== Ma trận & bản đặc tả (mỗi giáo viên quản lý của mình) =====
       if (p === '/api/admin/matrices' || p.startsWith('/api/admin/matrices/')) {
         const matrices = await loadMatrices();
