@@ -2146,10 +2146,10 @@ async function loadUsageStats() {
     const totSh = rows.reduce((s, r) => s + (r.shuffles || 0), 0);
     const totMx = rows.reduce((s, r) => s + (r.matrices || 0), 0);
     const totMB = fmtStorage(d.totalStorageBytes !== undefined ? d.totalStorageBytes : rows.reduce((s, r) => s + (r.storageBytes || 0), 0));
-    box.innerHTML = '<table><thead><tr><th>Giáo viên</th><th>Số đề đã đưa lên</th><th>Số lượt HS nộp</th><th>Số lượt trộn đề</th><th>Số ma trận đã tạo</th><th>Dung lượng đang lưu</th><th></th></tr></thead><tbody>' +
+    box.innerHTML = '<div style="overflow-x:auto"><table style="min-width:600px"><thead><tr><th>Giáo viên (' + rows.length + ')</th><th>Số đề đã đưa lên</th><th>Số lượt HS nộp</th><th>Số lượt trộn đề</th><th>Số ma trận đã tạo</th><th>Dung lượng đang lưu</th><th></th></tr></thead><tbody>' +
       rows.map((r) => `<tr><td>${esc(r.displayName)} (${esc(r.username)})</td><td>${r.exams}</td><td>${r.submissions}</td><td>${r.shuffles || 0}</td><td>${r.matrices || 0}</td><td><strong>${fmtStorage(r.storageBytes)}</strong></td><td>${r.username === 'admin' ? '' : `<button class="btn secondary small" onclick="notifyTeacher('${r.id}', '${esc(r.displayName)}', '${fmtStorage(r.storageBytes)}')">📩 Gửi cảnh báo</button>`}</td></tr>`).join('') +
       `<tr><td><strong>Tổng cộng</strong></td><td><strong>${totE}</strong></td><td><strong>${totS}</strong></td><td><strong>${totSh}</strong></td><td><strong>${totMx}</strong></td><td><strong>${totMB}</strong></td><td></td></tr>` +
-      '</tbody></table>' +
+      '</tbody></table></div>' +
       '<p class="muted" style="margin-top:6px">Dung lượng gồm đề, hình trong đề, bài nộp và ma trận của từng giáo viên. Tổng kho dữ liệu đang dùng chung một mức 250 MB.</p>';
   } catch (e) {
     box.textContent = 'Không tải được thống kê: ' + e.message;
