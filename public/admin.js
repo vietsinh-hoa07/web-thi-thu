@@ -1574,7 +1574,7 @@ async function doQuickShuffle() {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-    msg.textContent = `Đã tạo ${count} mã đề (${startCode}–${startCode + count - 1}) kèm bảng đáp án${qSmas ? ' và phiếu soi Smastest' : ''}${qTnmaker ? ' và file đáp án TNMaker (dap-an-tnmaker.xlsx)' : ''}. Đề không được lưu lên hệ thống.${qTnmaker ? ' File TNMaker: nếu nạp trực tiếp vào app không được thì đưa file lên tnmaker.net lấy mã QR rồi quét trong app.' : ''}`;
+    msg.textContent = `Đã tạo ${count} mã đề (${startCode}–${startCode + count - 1}) kèm bảng đáp án${qSmas ? ' và phiếu soi Smastest' : ''}${qTnmaker ? ' và file đáp án TNMaker (dap-an-tnmaker.xlsx)' : ''}.${qTnmaker ? ' File TNMaker: nếu nạp trực tiếp vào app không được thì đưa file lên tnmaker.net lấy mã QR rồi quét trong app.' : ''}`;
   } catch (e) {
     msg.textContent = 'Lỗi: ' + e.message;
   } finally {
