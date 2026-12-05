@@ -1165,10 +1165,34 @@ window.viewSub = async (id) => {
           <div id="aiGradeResult" style="margin-top:8px"></div>
         </div>` : '');
   }
+  // Hai thông tin anh Sinh chọn thêm tối 05/12/2026 cho chi tiết bài nộp:
+  // (ý 5) dòng cảnh báo bất thường ngay đầu chi tiết — làm bài quá nhanh
+  // mà điểm cao, hoặc rời tab từ 2 lần (mức tự nộp bài); (ý 2) vị trí của
+  // bài này so với cả đề — thứ hạng theo điểm và điểm trung bình của đề,
+  // lấy từ cùng dữ liệu analytics của tab Thống kê (mỗi em tính bài tốt
+  // nhất). Lỗi lấy analytics thì bỏ qua lặng lẽ, chi tiết vẫn hiện đủ.
+  const warnFlags = [];
+  const durMin = d.exam && d.exam.durationMinutes;
+  if (durMin && typeof s.durationSec === 'number' && s.durationSec < durMin * 60 * 0.4 && finalOf(s) >= 8) {
+    warnFlags.push(`làm bài rất nhanh — chỉ ${Math.round(s.durationSec / 60)} phút trong ${durMin} phút quy định mà đạt ${finalOf(s)} điểm`);
+  }
+  if ((s.violations ?? 0) >= 2) warnFlags.push(`rời khỏi tab thi ${s.violations} lần`);
+  const warnHtml = warnFlags.length
+    ? `<div style="border:1px solid #f59e0b;background:#fffbeb;border-radius:8px;padding:8px 12px;margin:0 0 10px"><b>⚠ Cần lưu ý:</b> ${esc(warnFlags.join(' • '))}.</div>`
+    : '';
+  let standHtml = '';
+  try {
+    const an = await loadAnalytics(s.examId);
+    if (an && an.count) {
+      const my = finalOf(s);
+      const rank = 1 + an.students.filter((x) => x.score > my).length;
+      standHtml = `<p class="muted" style="margin:2px 0 8px">So với cả đề: bài này đứng thứ <b>${rank}/${an.count}</b> học sinh • Điểm trung bình của đề là <b>${an.avg}</b>.</p>`;
+    }
+  } catch { /* bỏ qua */ }
   // Hiện chi tiết dạng cửa sổ bật ngay giữa màn hình (nhất là trên điện
   // thoại): bấm Xem là thấy ngay, bấm Đóng là quay lại đúng vị trí cũ
   // trong danh sách, khỏi cuộn lên xuống.
-  $('subModalBody').innerHTML = `<h4 style="margin-top:0">Chi tiết bài nộp</h4><pre class="detail">${esc(txt)}</pre>` + ansHtml + essayHtml;
+  $('subModalBody').innerHTML = `<h4 style="margin-top:0">Chi tiết bài nộp</h4>` + warnHtml + `<pre class="detail">${esc(txt)}</pre>` + standHtml + ansHtml + essayHtml;
   $('subModal').style.display = 'block';
 };
 window.closeSubModal = () => { $('subModal').style.display = 'none'; };
