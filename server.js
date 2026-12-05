@@ -543,6 +543,39 @@ const round2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
 // Điểm Phần II theo số ý đúng trong 1 câu: 0->0, 1->0.10, 2->0.25, 3->0.50, 4->1.00
 const PART2_SCALE = [0, 0.10, 0.25, 0.50, 1.00];
 
+// Chữ ký của toàn bộ ĐÁP ÁN của đề (Phần I/II/III) — dùng để phát hiện
+// lần lưu sửa đề nào có đổi đáp án so với trước (đổi lời giải/nội dung
+// câu hỏi thì chữ ký không đổi).
+function answersSignature(exam) {
+  // Chuẩn hoá theo đúng cách gradeExam so đáp án (Phần II qua isTrueVal,
+  // Phần I viết hoa, Phần III cắt khoảng trắng) để khác biệt dạng lưu trữ
+  // (vd "Đ" vs true) không bị tính nhầm là đổi đáp án.
+  return JSON.stringify({
+    p1: (exam.part1 || []).map((q) => String(q.answer || '').toUpperCase()),
+    p2: (exam.part2 || []).map((q) => (q.items || []).map((it) => (isTrueVal(it.answer) ? 'Đ' : 'S'))),
+    p3: (exam.part3 || []).map((q) => String(q.answer || '').trim()),
+  });
+}
+
+// Chấm lại mọi bài nộp của đề theo đáp án hiện tại của đề; chỉ cập nhật
+// scorePart1/2/3 + total của bài nào lệch, điểm tự luận giữ nguyên.
+// Trả { total, changed }. Dùng cho endpoint chấm lại thủ công VÀ cho cơ
+// chế TỰ chấm lại khi lưu sửa đề có đổi đáp án (anh Sinh chốt tối
+// 05/12/2026: sửa đáp án xong điểm phải tự chạy theo, không ấn nút).
+async function regradeExamSubs(exam, allSubs) {
+  let changed = 0; let total = 0;
+  for (const s of allSubs.filter((x) => x.examId === exam.id)) {
+    total++;
+    const g = gradeExam(exam, s.answers);
+    if (g.scorePart1 !== s.scorePart1 || g.scorePart2 !== s.scorePart2 || g.scorePart3 !== s.scorePart3 || g.total !== s.total) {
+      s.scorePart1 = g.scorePart1; s.scorePart2 = g.scorePart2; s.scorePart3 = g.scorePart3; s.total = g.total;
+      await addSub(s);
+      changed++;
+    }
+  }
+  return { total, changed };
+}
+
 function gradeExam(exam, answers) {
   const a1 = Array.isArray(answers.part1) ? answers.part1 : [];
   const a2 = Array.isArray(answers.part2) ? answers.part2 : [];
@@ -5036,17 +5069,8 @@ const handler = async (req, res) => {
       if (regradeMatch && req.method === 'POST') {
         const exams = await loadExams(); const exam = exams.find((e) => e.id === regradeMatch[1]);
         if (!exam || !canManage(exam)) return send(res, 404, { error: 'Không tìm thấy đề' });
-        let changed = 0; let totalSubs = 0;
-        for (const s of subs.filter((x) => x.examId === exam.id)) {
-          totalSubs++;
-          const g = gradeExam(exam, s.answers);
-          if (g.scorePart1 !== s.scorePart1 || g.scorePart2 !== s.scorePart2 || g.scorePart3 !== s.scorePart3 || g.total !== s.total) {
-            s.scorePart1 = g.scorePart1; s.scorePart2 = g.scorePart2; s.scorePart3 = g.scorePart3; s.total = g.total;
-            await addSub(s);
-            changed++;
-          }
-        }
-        return send(res, 200, { ok: true, total: totalSubs, changed });
+        const r = await regradeExamSubs(exam, subs);
+        return send(res, 200, { ok: true, total: r.total, changed: r.changed });
       }
       const analyticsMatch = p.match(/^\/api\/admin\/exams\/([a-z0-9-]+)\/analytics$/i);
       if (analyticsMatch && req.method === 'GET') {
@@ -5360,6 +5384,7 @@ const handler = async (req, res) => {
         const body = await readBody(req);
         const exams = await loadExams(); const exam = exams.find((e) => e.id === contentMatch[1]);
         if (!exam || !canManage(exam)) return send(res, 404, { error: 'Không tìm thấy đề' });
+        const sigBefore = answersSignature(exam);
         const merged = mergeEditedContent(exam, body || {});
         if (merged.errs.length) return send(res, 400, { error: merged.errs.join('; ') });
         exam.part1 = merged.part1; exam.part2 = merged.part2; exam.part3 = merged.part3;
@@ -5367,7 +5392,15 @@ const handler = async (req, res) => {
         // Nội dung đã đổi thì báo cáo duyệt AI cũ không còn khớp với đề nữa
         delete exam.aiReview;
         await saveExams(exams);
-        return send(res, 200, { ok: true });
+        // TỰ ĐỘNG chấm lại (anh Sinh chốt tối 05/12/2026): lần lưu này có
+        // đổi ĐÁP ÁN thì chấm lại ngay toàn bộ bài nộp của đề theo đáp án
+        // mới — điểm tự chạy theo đáp án, không cần ai ấn nút chấm lại.
+        // Chỉ sửa nội dung/lời giải (đáp án giữ nguyên) thì không chấm lại.
+        let regraded = null;
+        if (answersSignature(exam) !== sigBefore) {
+          regraded = await regradeExamSubs(exam, await loadSubs());
+        }
+        return send(res, 200, { ok: true, ...(regraded ? { regraded } : {}) });
       }
       // Báo cáo duyệt AI đầy đủ của một đề (danh sách đề chỉ kèm bản tóm tắt
       // đếm số lỗi/lưu ý; trang quản lý gọi endpoint này khi mở báo cáo)
