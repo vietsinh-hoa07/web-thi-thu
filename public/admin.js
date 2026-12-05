@@ -435,12 +435,15 @@ window.saveAnswerSettings = async (id) => {
     at = new Date(v).toISOString();
   }
   // Điểm tối thiểu để xem đáp án: để trống = không cài ngưỡng (đạt bao
-  // nhiêu cũng xem được khi chế độ cho phép).
+  // nhiêu cũng xem được khi chế độ cho phép). Ô nhập là ô chữ thường và
+  // dấu phẩy được hiểu là dấu thập phân kiểu Việt Nam ("8,5" -> 8.5):
+  // trước đây ô type=number đọc "8,5" thành 85 (phẩy nghìn) nên học
+  // sinh đạt 9.5 vẫn bị chặn vì ngưỡng lưu thành 85 — sửa 05/12/2026.
   const minEl = $('ansMin_' + id);
   const minRaw = minEl ? minEl.value.trim() : '';
-  const minScore = minRaw === '' ? null : Number(minRaw);
+  const minScore = minRaw === '' ? null : Number(minRaw.replace(/\s/g, '').replace(',', '.'));
   if (minScore !== null && (!Number.isFinite(minScore) || minScore <= 0)) {
-    msg.textContent = 'Điểm tối thiểu phải là số lớn hơn 0, hoặc để trống nếu không cài.';
+    msg.textContent = 'Điểm tối thiểu phải là số lớn hơn 0 (gõ 8,5 hay 8.5 đều được), hoặc để trống nếu không cài.';
     msg.className = 'err'; msg.style.opacity = '1';
     return;
   }
@@ -687,7 +690,7 @@ function renderExams() {
         <input type="datetime-local" id="ansAt_${e.id}" value="${toLocalInput(e.answersReleaseAt)}" onchange="saveAnswerSettings('${e.id}')" style="max-width:230px;margin:0;${e.showAnswers === 'scheduled' ? '' : 'display:none'}">
         <span id="ansMinWrap_${e.id}" style="align-items:center;gap:6px;${e.showAnswers && e.showAnswers !== 'off' ? 'display:flex' : 'display:none'}">
           <span class="muted">Điểm tối thiểu để xem:</span>
-          <input type="number" id="ansMin_${e.id}" min="0" max="100" step="0.25" value="${e.answersMinScore ?? ''}" placeholder="VD: 8" onchange="saveAnswerSettings('${e.id}')" style="max-width:110px;margin:0">
+          <input type="text" inputmode="decimal" id="ansMin_${e.id}" value="${e.answersMinScore ?? ''}" placeholder="VD: 8,5" onchange="saveAnswerSettings('${e.id}')" style="max-width:110px;margin:0">
         </span>
         <span class="muted" id="ansMsg_${e.id}"></span>
       </div>
