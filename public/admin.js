@@ -263,6 +263,34 @@ window.clearOpenSchedule = async (id) => {
   } catch (e) { if (msg) { msg.textContent = 'Lỗi: ' + e.message; msg.className = 'err'; msg.style.opacity = '1'; } }
 };
 
+// ----- Đặt lịch tự tắt đề (nút đặt ngay sau nút hẹn giờ mở đề) -----
+window.saveCloseSchedule = async (id) => {
+  const v = $('closeAt_' + id).value;
+  const msg = $('closeMsg_' + id);
+  if (!v) { msg.textContent = 'Hãy chọn ngày giờ tắt đề.'; msg.className = 'muted'; msg.style.opacity = '1'; return; }
+  try {
+    const res = await api('/api/admin/exams/' + id + '/close-schedule', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ closeAt: new Date(v).toISOString() }),
+    });
+    examsCache = examsCache.map((x) => (x.id === id ? { ...x, ...res.exam } : x));
+    renderExams();
+    flashSavedMsg('closeMsg_' + id);
+  } catch (e) { msg.textContent = 'Lỗi: ' + e.message; msg.className = 'err'; msg.style.opacity = '1'; }
+};
+window.clearCloseSchedule = async (id) => {
+  const msg = $('closeMsg_' + id);
+  try {
+    const res = await api('/api/admin/exams/' + id + '/close-schedule', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ closeAt: null }),
+    });
+    examsCache = examsCache.map((x) => (x.id === id ? { ...x, ...res.exam } : x));
+    renderExams();
+    flashSavedMsg('closeMsg_' + id);
+  } catch (e) { if (msg) { msg.textContent = 'Lỗi: ' + e.message; msg.className = 'err'; msg.style.opacity = '1'; } }
+};
+
 // ----- Bật/tắt AI chấm tự luận tự động -----
 window.saveEssaySettings = async (id) => {
   const auto = $('essaySel_' + id).value === 'auto';
@@ -539,7 +567,7 @@ function renderExams() {
   const link = (e) => `${location.origin}/thi/${e.id}`;
   $('examList').innerHTML = examsCache.length ? examsCache.map((e) => `
     <div style="border-bottom:1px solid #e2e8f0;padding:10px 0">
-      <b>${esc(e.title)}</b> ${e.active ? '<span class="ok">● Đang mở</span>' : '<span class="err">● Đang tắt</span>'}${!e.active && e.openAt ? ` <span class="muted">⏰ Sẽ mở lúc ${new Date(e.openAt).toLocaleString('vi-VN')}</span>` : ''}<br>
+      <b>${esc(e.title)}</b> ${e.active ? '<span class="ok">● Đang mở</span>' : '<span class="err">● Đang tắt</span>'}${!e.active && e.openAt ? ` <span class="muted">⏰ Sẽ mở lúc ${new Date(e.openAt).toLocaleString('vi-VN')}</span>` : ''}${e.active && e.closeAt ? ` <span class="muted">⏰ Sẽ tắt lúc ${new Date(e.closeAt).toLocaleString('vi-VN')}</span>` : ''}<br>
       <span class="muted">${esc(e.subject || '')} • ${esc(e.grade || '')} • Mã: ${esc(e.code || '')} • ${e.durationMinutes} phút • ${e.submissionCount} bài nộp</span><br>
       <span class="muted">Link thi: <a href="/thi/${e.id}" target="_blank">${link(e)}</a></span><br>
       <span class="muted">Xem đáp án của học sinh: <b>${esc(ansModeLabel(e))}</b></span><br>
@@ -574,7 +602,14 @@ function renderExams() {
         <button class="btn secondary small" onclick="saveOpenSchedule('${e.id}')">Đặt lịch mở</button>
         ${e.openAt ? `<button class="btn secondary small" onclick="clearOpenSchedule('${e.id}')">Huỷ lịch</button>` : ''}
         <span class="muted" id="openMsg_${e.id}"></span>
-      </div>`}${e.part4Count ? `
+      </div>`}${e.active ? `
+      <div class="flex" style="margin-top:6px;align-items:center">
+        <span class="muted">⏰ Lịch tắt đề:</span>
+        <input type="datetime-local" id="closeAt_${e.id}" value="${toLocalInput(e.closeAt)}" style="max-width:230px;margin:0">
+        <button class="btn secondary small" onclick="saveCloseSchedule('${e.id}')">Đặt lịch tắt</button>
+        ${e.closeAt ? `<button class="btn secondary small" onclick="clearCloseSchedule('${e.id}')">Huỷ lịch</button>` : ''}
+        <span class="muted" id="closeMsg_${e.id}"></span>
+      </div>` : ''}${e.part4Count ? `
       <div class="flex" style="margin-top:6px;align-items:center">
         <span class="muted">✍️ Tự luận:</span>
         <select id="essaySel_${e.id}" onchange="saveEssaySettings('${e.id}')" style="max-width:330px;margin:0">
