@@ -1947,7 +1947,7 @@ function shrinkImage(data, ext, maxBytes) {
 // dưới đây chỉ dùng module có sẵn của Node: tự giải nén zip (zlib) và đọc
 // word/document.xml, giữ lại định dạng đỏ/gạch chân của từng run chữ.
 // Đọc toàn bộ các phần (entry) của file zip .docx thành Map tên -> Buffer
-function docxEntries(buf) {
+function docxEntries(buf, requireDocument = true) {
   // Tìm bản ghi End Of Central Directory ở cuối file zip
   let eocd = -1;
   const scanFrom = Math.max(0, buf.length - 66000);
@@ -1978,7 +1978,7 @@ function docxEntries(buf) {
     entries.set(name, data);
     off += 46 + nlen + elen + clen;
   }
-  if (!entries.has('word/document.xml'))
+  if (requireDocument && !entries.has('word/document.xml'))
     throw new Error('file .docx thiếu phần nội dung (word/document.xml) — hãy dùng file Word mẫu của hệ thống');
   return entries;
 }
@@ -4313,6 +4313,51 @@ function buildSmasKeyDocx(exam, variants) {
   ]);
 }
 
+// ===== File đáp án TNMaker (.xlsx) theo đúng file mẫu của anh Sinh =====
+// Anh gửi file mẫu TNMaker-2025 và dặn lấy mẫu của anh làm chuẩn (05/12/2026):
+// nhân bản NGUYÊN khung file mẫu tnmaker-template.xlsx (mọi phần trong gói
+// zip giữ nguyên, kể cả styles và workbook), chỉ thay sharedStrings và hai
+// sheet bằng ma trận đáp án mới. Ma trận: hàng 1 là "Câu\Mã Đề" + các mã đề;
+// sau đó Phần I (đánh số lại từ 1, đáp án A/B/C/D), Phần II (đánh số lại từ
+// 1, đáp án là chuỗi Đ/S liền nhau theo thứ tự ý đã trộn), Phần III (đánh số
+// lại từ 1, đáp án nguyên văn). MỌI giá trị đều là CHỮ (shared strings) như
+// file mẫu — không để dạng số, không dấu nháy đơn. Sheet1 và Sheet2 ghi
+// giống hệt nhau như file mẫu.
+let tnmTemplateCache = null;
+function tnmTemplateEntries() {
+  if (tnmTemplateCache) return tnmTemplateCache;
+  const buf = fs.readFileSync(path.join(ROOT, 'tnmaker-template.xlsx'));
+  tnmTemplateCache = [...docxEntries(buf, false).entries()].map(([name, data]) => ({ name, data }));
+  return tnmTemplateCache;
+}
+function tnmColName(idx) { // 0 -> A, 1 -> B, ... (cột Câu + tối đa 24 mã đề)
+  let s = ''; let n = idx;
+  do { s = String.fromCharCode(65 + (n % 26)) + s; n = Math.floor(n / 26) - 1; } while (n >= 0);
+  return s;
+}
+function buildTnmakerXlsx(exam, variants) {
+  const rows = [];
+  rows.push(['Câu\\Mã Đề', ...variants.map((v) => String(v.code))]);
+  (exam.part1 || []).forEach((q, i) => rows.push([String(i + 1), ...variants.map((v) => v.part1[i].answer)]));
+  (exam.part2 || []).forEach((q, i) => rows.push([String(i + 1), ...variants.map((v) => v.part2[i].items.map((it) => it.answer).join(''))]));
+  (exam.part3 || []).forEach((q, i) => rows.push([String(i + 1), ...variants.map((v) => String(v.part3[i].answer))]));
+  const sIdx = new Map(); const sList = [];
+  const sId = (s) => { if (!sIdx.has(s)) { sIdx.set(s, sList.length); sList.push(s); } return sIdx.get(s); };
+  rows.forEach((r) => r.forEach(sId));
+  const totalCells = rows.reduce((a, r) => a + r.length, 0);
+  const sst = `<?xml version="1.0" encoding="UTF-8"?>\n<sst count="${totalCells * 2}" uniqueCount="${sList.length}" xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">` +
+    sList.map((s) => `<si><t>${xesc(s)}</t></si>`).join('') + '</sst>';
+  const sheetXml = (tabSelected) => `<?xml version="1.0" encoding="UTF-8"?>\n<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><dimension ref="A1"/><sheetViews><sheetView workbookViewId="0"${tabSelected ? ' tabSelected="true"' : ''}/></sheetViews><sheetFormatPr defaultRowHeight="15.0"/><sheetData>` +
+    rows.map((r, ri) => `<row r="${ri + 1}">` + r.map((v, ci) => `<c r="${tnmColName(ci)}${ri + 1}" t="s"><v>${sId(v)}</v></c>`).join('') + '</row>').join('') +
+    '</sheetData></worksheet>';
+  const out = tnmTemplateEntries().map((e) => ({ name: e.name, data: e.data }));
+  const put = (name, text) => { const t = out.find((e) => e.name === name); const b = Buffer.from(text, 'utf8'); if (t) t.data = b; else out.push({ name, data: b }); };
+  put('xl/sharedStrings.xml', sst);
+  put('xl/worksheets/sheet1.xml', sheetXml(true));
+  put('xl/worksheets/sheet2.xml', sheetXml(false));
+  return zipBuffers(out);
+}
+
 // Trang thông báo đơn giản cho trang in (đề không tồn tại / đề đang đóng)
 function renderPrintNotice(title, msg) {
   return `<!DOCTYPE html>
@@ -5025,6 +5070,7 @@ const handler = async (req, res) => {
         for (const v of variants) files.push({ name: `de-${v.code}.docx`, data: await buildExamDocx(examData, v, imgStore) });
         files.push({ name: 'bang-dap-an.docx', data: buildKeyDocx(examData, variants) });
         if (body.smas === true) files.push({ name: 'phieu-soi-dap-an.docx', data: buildSmasKeyDocx(examData, variants) });
+        if (body.tnmaker === true) files.push({ name: 'dap-an-tnmaker.xlsx', data: buildTnmakerXlsx(examData, variants) });
         const zip = zipBuffers(files);
         await bumpUsage(me.id, 'shuffles');
         res.writeHead(200, {
@@ -5050,6 +5096,7 @@ const handler = async (req, res) => {
         for (const v of variants) files.push({ name: `de-${v.code}.docx`, data: await buildExamDocx(exam, v, imgStore) });
         files.push({ name: 'bang-dap-an.docx', data: buildKeyDocx(exam, variants) });
         if (body && body.smas === true) files.push({ name: 'phieu-soi-dap-an.docx', data: buildSmasKeyDocx(exam, variants) });
+        if (body && body.tnmaker === true) files.push({ name: 'dap-an-tnmaker.xlsx', data: buildTnmakerXlsx(exam, variants) });
         const zip = zipBuffers(files);
         await bumpUsage(me.id, 'shuffles');
         res.writeHead(200, {
@@ -5403,6 +5450,7 @@ module.exports.cfbReadStream = cfbReadStream;
 module.exports.mtefToText = mtefToText;
 module.exports.mergeEditedContent = mergeEditedContent;
 module.exports.buildSmasKeyDocx = buildSmasKeyDocx;
+module.exports.buildTnmakerXlsx = buildTnmakerXlsx;
 module.exports.buildExamDocx = buildExamDocx;
 module.exports.loadExamImages = loadExamImages;
 module.exports.saveExamImagesFor = saveExamImagesFor;
