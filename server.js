@@ -5027,6 +5027,27 @@ const handler = async (req, res) => {
       // điểm thì lấy bài nộp sớm hơn). Chấm lại bài đó bằng gradeExam —
       // đáp án học sinh lưu theo thứ tự gốc nên đề có đảo vẫn chấm đúng;
       // điểm phổ điểm/xếp hạng là finalTotalOf (gồm tự luận đã chấm).
+      // Chấm lại toàn bộ bài nộp của đề theo đáp án HIỆN TẠI (anh Sinh yêu
+      // cầu tối 05/12/2026 sau vụ sửa đáp án Phần II của Đề 01: điểm đã lưu
+      // chấm theo đáp án tại thời điểm nộp nên lệch với đáp án đã sửa —
+      // Khoa đúng hết Phần II mà điểm lưu chỉ 3,5). Chỉ cập nhật
+      // scorePart1/2/3 + total; điểm tự luận (essayScore) giữ nguyên.
+      const regradeMatch = p.match(/^\/api\/admin\/exams\/([a-z0-9-]+)\/regrade$/i);
+      if (regradeMatch && req.method === 'POST') {
+        const exams = await loadExams(); const exam = exams.find((e) => e.id === regradeMatch[1]);
+        if (!exam || !canManage(exam)) return send(res, 404, { error: 'Không tìm thấy đề' });
+        let changed = 0; let totalSubs = 0;
+        for (const s of subs.filter((x) => x.examId === exam.id)) {
+          totalSubs++;
+          const g = gradeExam(exam, s.answers);
+          if (g.scorePart1 !== s.scorePart1 || g.scorePart2 !== s.scorePart2 || g.scorePart3 !== s.scorePart3 || g.total !== s.total) {
+            s.scorePart1 = g.scorePart1; s.scorePart2 = g.scorePart2; s.scorePart3 = g.scorePart3; s.total = g.total;
+            await addSub(s);
+            changed++;
+          }
+        }
+        return send(res, 200, { ok: true, total: totalSubs, changed });
+      }
       const analyticsMatch = p.match(/^\/api\/admin\/exams\/([a-z0-9-]+)\/analytics$/i);
       if (analyticsMatch && req.method === 'GET') {
         const exams = await loadExams(); const exam = exams.find((e) => e.id === analyticsMatch[1]);
