@@ -1107,6 +1107,20 @@ async function loadSubs() {
 window.viewSub = async (id) => {
   const d = await api('/api/admin/submissions/' + id);
   const s = d.submission;
+  // Số lần học sinh này đã làm đề này (anh Sinh yêu cầu tối 05/12/2026):
+  // em làm lại nhiều lần thì đạt điểm cao trong thời gian ngắn là chấp
+  // nhận được, nên chi tiết bài nộp phải ghi rõ đây là lần thứ mấy.
+  let attemptLine = '';
+  try {
+    const all = await api('/api/admin/submissions?examId=' + encodeURIComponent(s.examId));
+    const mine = all
+      .filter((x) => normNameKey(x.name) === normNameKey(s.name) && normClassKey(x.className) === normClassKey(s.className))
+      .sort((a, b) => new Date(a.submittedAt) - new Date(b.submittedAt));
+    if (mine.length) {
+      const idx = mine.findIndex((x) => x.id === s.id);
+      attemptLine = `Số lần làm đề này: ${mine.length} lần${mine.length > 1 && idx >= 0 ? ` (bài đang xem là lần thứ ${idx + 1})` : ''}`;
+    }
+  } catch { /* không tải được danh sách thì bỏ qua dòng này */ }
   const txt = [
     `${s.name} — Lớp ${s.className} — Đề ${s.examId}`,
     `Nộp lúc: ${new Date(s.submittedAt).toLocaleString('vi-VN')}`,
@@ -1114,6 +1128,7 @@ window.viewSub = async (id) => {
     `Điểm: Phần I ${s.scorePart1} • Phần II ${s.scorePart2} • Phần III ${s.scorePart3} • Tổng ${s.total}`,
     ...(hasEssay(s) ? [`Điểm tự luận: ${typeof s.essayScore === 'number' ? s.essayScore : 'chưa chấm'} • Tổng điểm cuối: ${finalOf(s)}`] : []),
     `Số lần rời khỏi tab thi: ${s.violations ?? 0}`,
+    ...(attemptLine ? [attemptLine] : []),
   ].join('\n');
   // Đáp án học sinh đã làm: dãy chữ cái trần kiểu cũ bị anh Sinh chê
   // "hơi vô nghĩa" (tối 05/12/2026) vì phải tự đối chiếu với đáp án đúng
