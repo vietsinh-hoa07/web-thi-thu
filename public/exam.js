@@ -855,9 +855,11 @@ function renderReview(data) {
     ${data.aiGrade ? '<div style="margin:8px 0"><b>Nhận xét của AI cho phần tự luận:</b>' + data.aiGrade.questions.map((q) => `<div style="margin:6px 0">Câu ${q.num}: <b>${q.score}/${q.maxScore}</b> — ${esc(q.comment)}</div>`).join('') + (data.aiGrade.comment ? `<p class="muted"><i>${esc(data.aiGrade.comment)}</i></p>` : '') + '</div>' : ''}
     ${printExamBtn()}`;
   if (!data.released) {
-    box.innerHTML = head + (data.answersMode === 'scheduled' && data.answersReleaseAt
-      ? `<p>Đáp án và hướng dẫn giải sẽ mở lúc <b>${fmtDateTime(data.answersReleaseAt)}</b>. Em quay lại xem sau thời điểm đó nhé.</p>`
-      : '<p>Giáo viên chưa mở xem đáp án cho đề này.</p>');
+    box.innerHTML = head + (data.scoreBlocked
+      ? `<p>Em đạt <b>${data.finalTotal}</b> điểm. Giáo viên cài chỉ cho xem đáp án khi đạt từ <b>${data.answersMinScore}</b> điểm trở lên. Em ôn lại rồi làm lại đề để đạt điểm cao hơn, sau đó quay lại xem đáp án nhé.</p>`
+      : data.answersMode === 'scheduled' && data.answersReleaseAt
+        ? `<p>Đáp án và hướng dẫn giải sẽ mở lúc <b>${fmtDateTime(data.answersReleaseAt)}</b>. Em quay lại xem sau thời điểm đó nhé.</p>`
+        : '<p>Giáo viên chưa mở xem đáp án cho đề này.</p>');
     box.style.display = 'block';
     box.scrollIntoView({ behavior: 'smooth' });
     return;

@@ -67,6 +67,10 @@ async function showPanel() {
   if (boot) boot.style.display = 'none';
   $('loginBox').style.display = 'none';
   $('panel').style.display = 'block';
+  // Ẩn nút Đổi mật khẩu của quản trị chính NGAY khi khung quản lý hiện
+  // (trước đây ẩn sau khi nạp xong danh sách đề nên nút chớp hiện một
+  // thoáng với tài khoản quản trị — phát hiện khi kiểm chứng 05/12/2026).
+  if ($('pwBtn')) $('pwBtn').style.display = meCache.id === 'admin' ? 'none' : '';
   try {
     examsCache = await api('/api/admin/exams');
     aiStatus = await api('/api/admin/ai-status').catch(() => ({ configured: false, model: null }));
@@ -221,9 +225,12 @@ window.deleteUser = async (id, username) => {
 
 // ----- Cài đặt mở đáp án cho học sinh -----
 function ansModeLabel(e) {
-  if (e.showAnswers === 'immediate') return 'Cho xem ngay sau khi nộp';
-  if (e.showAnswers === 'scheduled') return 'Cho xem từ ' + (e.answersReleaseAt ? new Date(e.answersReleaseAt).toLocaleString('vi-VN') : '(chưa đặt giờ)');
-  return 'Không cho xem';
+  let s;
+  if (e.showAnswers === 'immediate') s = 'Cho xem ngay sau khi nộp';
+  else if (e.showAnswers === 'scheduled') s = 'Cho xem từ ' + (e.answersReleaseAt ? new Date(e.answersReleaseAt).toLocaleString('vi-VN') : '(chưa đặt giờ)');
+  else return 'Không cho xem';
+  if (e.answersMinScore) s += ` — chỉ khi đạt từ ${e.answersMinScore} điểm trở lên`;
+  return s;
 }
 function toLocalInput(iso) {
   if (!iso) return '';
@@ -251,6 +258,8 @@ function flashSavedMsg(spanId) {
 window.ansModeChanged = (id) => {
   const mode = $('ansMode_' + id).value;
   $('ansAt_' + id).style.display = mode === 'scheduled' ? 'block' : 'none';
+  const minWrap = $('ansMinWrap_' + id);
+  if (minWrap) minWrap.style.display = mode === 'off' ? 'none' : 'flex';
   // Tự lưu ngay khi đổi chế độ (bỏ nút Lưu — anh Sinh yêu cầu 30/11/2026).
   // Riêng chế độ "từ thời điểm": nếu chưa có ngày giờ thì chờ giáo viên
   // chọn xong ở ô ngày giờ (ô đó cũng tự lưu khi đổi), chưa lưu vội.
@@ -412,10 +421,20 @@ window.saveAnswerSettings = async (id) => {
     if (!v) { msg.textContent = 'Hãy chọn thời điểm mở đáp án.'; msg.className = 'muted'; msg.style.opacity = '1'; return; }
     at = new Date(v).toISOString();
   }
+  // Điểm tối thiểu để xem đáp án: để trống = không cài ngưỡng (đạt bao
+  // nhiêu cũng xem được khi chế độ cho phép).
+  const minEl = $('ansMin_' + id);
+  const minRaw = minEl ? minEl.value.trim() : '';
+  const minScore = minRaw === '' ? null : Number(minRaw);
+  if (minScore !== null && (!Number.isFinite(minScore) || minScore <= 0)) {
+    msg.textContent = 'Điểm tối thiểu phải là số lớn hơn 0, hoặc để trống nếu không cài.';
+    msg.className = 'err'; msg.style.opacity = '1';
+    return;
+  }
   try {
     const res = await api('/api/admin/exams/' + id + '/answer-settings', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ showAnswers: mode, answersReleaseAt: at }),
+      body: JSON.stringify({ showAnswers: mode, answersReleaseAt: at, answersMinScore: minScore }),
     });
     examsCache = examsCache.map((x) => (x.id === id ? { ...x, ...res.exam } : x));
     renderExams();
@@ -641,6 +660,10 @@ function renderExams() {
           <option value="scheduled" ${e.showAnswers === 'scheduled' ? 'selected' : ''}>Cho xem từ thời điểm…</option>
         </select>
         <input type="datetime-local" id="ansAt_${e.id}" value="${toLocalInput(e.answersReleaseAt)}" onchange="saveAnswerSettings('${e.id}')" style="max-width:230px;margin:0;${e.showAnswers === 'scheduled' ? '' : 'display:none'}">
+        <span id="ansMinWrap_${e.id}" style="align-items:center;gap:6px;${e.showAnswers && e.showAnswers !== 'off' ? 'display:flex' : 'display:none'}">
+          <span class="muted">Điểm tối thiểu để xem:</span>
+          <input type="number" id="ansMin_${e.id}" min="0" max="100" step="0.25" value="${e.answersMinScore ?? ''}" placeholder="VD: 8" onchange="saveAnswerSettings('${e.id}')" style="max-width:110px;margin:0">
+        </span>
         <span class="muted" id="ansMsg_${e.id}"></span>
       </div>
       <div class="flex" style="margin-top:6px;align-items:center">
