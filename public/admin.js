@@ -39,7 +39,9 @@ async function showPanel() {
   try { savedTab = sessionStorage.getItem('adminTab'); } catch { savedTab = null; }
   $('loginBox').style.display = 'none';
   $('panel').style.display = 'block';
-  $('meInfo').textContent = `Đăng nhập: ${meCache.displayName} (${meCache.username}) — ${meCache.role === 'admin' ? 'Quản trị' : 'Giáo viên'}${meCache.school ? ' — ' + meCache.school : ''}`;
+  // Dòng thông tin tài khoản ở thanh trên cùng: chỉ còn họ tên — vai trò —
+  // trường (anh Sinh yêu cầu 05/12/2026 bỏ chữ "Đăng nhập:" và "(admin)").
+  $('meInfo').textContent = `${meCache.displayName} — ${meCache.role === 'admin' ? 'Quản trị' : 'Giáo viên'}${meCache.school ? ' — ' + meCache.school : ''}`;
   // Hai mục tài khoản giáo viên (tạo + danh sách) chỉ hiện với quản trị chính;
   // mục tạo mã HS thì giáo viên nào cũng thấy trong cùng tab TK GV và HS.
   // Tên ô tab tài khoản đổi theo quyền: giáo viên thường chỉ dùng mục tạo
