@@ -5021,6 +5021,72 @@ const handler = async (req, res) => {
         return send(res, 201, { ok: true, exam: { ...examSummary(exam, subs), ownerId: exam.ownerId, aiReview: aiReviewSummary(exam) }, link: `/thi/${exam.id}`, ...(AI_CONFIGURED ? { aiHint: true } : {}), ...(uploadWarnings.length ? { warnings: uploadWarnings } : {}) });
       }
       // Giáo viên chỉnh cài đặt mở đáp án của một đề
+      // Thống kê một đề cho tab Thống kê (anh Sinh chốt thêm cả 3 ý tối
+      // 05/12/2026): phổ điểm, phân tích độ khó từng câu, xếp hạng theo lớp.
+      // Mỗi học sinh chỉ tính BÀI TỐT NHẤT (điểm tổng cuối cao nhất, bằng
+      // điểm thì lấy bài nộp sớm hơn). Chấm lại bài đó bằng gradeExam —
+      // đáp án học sinh lưu theo thứ tự gốc nên đề có đảo vẫn chấm đúng;
+      // điểm phổ điểm/xếp hạng là finalTotalOf (gồm tự luận đã chấm).
+      const analyticsMatch = p.match(/^\/api\/admin\/exams\/([a-z0-9-]+)\/analytics$/i);
+      if (analyticsMatch && req.method === 'GET') {
+        const exams = await loadExams(); const exam = exams.find((e) => e.id === analyticsMatch[1]);
+        if (!exam || !canManage(exam)) return send(res, 404, { error: 'Không tìm thấy đề' });
+        const esubs = subs.filter((s) => s.examId === exam.id);
+        // Khóa gộp học sinh: cùng quy tắc với phía trang quản lý
+        // (normNameKey/normClassKey bên admin.js) — server chưa có hai
+        // hàm đó nên dựng tại chỗ từ smasStripAccents.
+        const nameKey = (v) => smasStripAccents(v).toLowerCase().replace(/\s+/g, ' ').trim();
+        const classKey = (v) => String(v || '').toUpperCase().replace(/\s+/g, '');
+        const bestByStudent = new Map();
+        for (const s of esubs) {
+          const key = nameKey(s.name) + '|' + classKey(s.className);
+          const cur = bestByStudent.get(key);
+          if (!cur || finalTotalOf(s) > finalTotalOf(cur)
+            || (finalTotalOf(s) === finalTotalOf(cur) && String(s.submittedAt) < String(cur.submittedAt))) {
+            bestByStudent.set(key, s);
+          }
+        }
+        const best = [...bestByStudent.values()];
+        const n = best.length;
+        const pct = (c) => (n ? Math.round((c / n) * 1000) / 10 : 0);
+        const graded = best.map((s) => ({ s, g: gradeExam(exam, s.answers || {}) }));
+        const cnt = (fn) => graded.reduce((acc, x) => acc + (fn(x.g) ? 1 : 0), 0);
+        const q1 = (exam.part1 || []).map((q, i) => pct(cnt((g) => g.detail.part1[i])));
+        const q2 = (exam.part2 || []).map((q, i) => ({
+          full: pct(cnt((g) => g.detail.part2[i].correctCount === q.items.length)),
+          items: q.items.map((it, j) => pct(cnt((g) => g.detail.part2[i].items[j]))),
+        }));
+        const q3 = (exam.part3 || []).map((q, i) => pct(cnt((g) => g.detail.part3[i])));
+        const students = graded.map(({ s }) => ({
+          name: s.name, className: s.className, score: finalTotalOf(s),
+          durationSec: typeof s.durationSec === 'number' ? s.durationSec : null,
+          submittedAt: s.submittedAt,
+        }));
+        const bandOf = (v) => (v < 5 ? 0 : v < 6.5 ? 1 : v < 8 ? 2 : 3);
+        const bandLabels = ['Dưới 5', 'Từ 5 đến dưới 6,5', 'Từ 6,5 đến dưới 8', 'Từ 8 trở lên'];
+        const scores = students.map((x) => x.score);
+        const byClass = new Map();
+        for (const st of students) {
+          const key = classKey(st.className) || '—';
+          if (!byClass.has(key)) byClass.set(key, { className: st.className || '—', scores: [] });
+          byClass.get(key).scores.push(st.score);
+        }
+        const perClass = [...byClass.values()].map((c) => ({
+          className: c.className, count: c.scores.length,
+          avg: round2(c.scores.reduce((a, b) => a + b, 0) / c.scores.length),
+          max: Math.max(...c.scores),
+          bands: [0, 1, 2, 3].map((b) => c.scores.filter((v) => bandOf(v) === b).length),
+        })).sort((a, b) => a.className.localeCompare(b.className, 'vi'));
+        return send(res, 200, {
+          examId: exam.id, title: exam.title, count: n, attempts: esubs.length,
+          avg: n ? round2(scores.reduce((a, b) => a + b, 0) / n) : null,
+          max: n ? Math.max(...scores) : null, min: n ? Math.min(...scores) : null,
+          bands: bandLabels.map((label, b) => ({ label, n: scores.filter((v) => bandOf(v) === b).length })),
+          perClass, questions: { part1: q1, part2: q2, part3: q3 }, students,
+          pendingEssay: (exam.part4 && exam.part4.length)
+            ? best.filter((s) => s.essayScore === null || s.essayScore === undefined).length : 0,
+        });
+      }
       const settingsMatch = p.match(/^\/api\/admin\/exams\/([a-z0-9-]+)\/answer-settings$/i);
       if (settingsMatch && req.method === 'POST') {
         const body = await readBody(req);
@@ -5394,7 +5460,7 @@ const handler = async (req, res) => {
         const sub = subs.find((s) => s.id === subMatch[1]);
         if (!sub || !subVisible(sub)) return send(res, 404, { error: 'Không tìm thấy bài nộp' });
         const exam = examById.get(sub.examId);
-        return send(res, 200, { submission: sub, correctAnswers: exam ? answerKey(exam) : null, exam: exam ? publicExam(exam) : null });
+        return send(res, 200, { submission: sub, correctAnswers: exam ? answerKey(exam) : null, exam: exam ? publicExam(exam) : null, detail: exam ? gradeExam(exam, sub.answers || {}).detail : null });
       }
       if (subMatch && req.method === 'DELETE') {
         const sub = subs.find((s) => s.id === subMatch[1]);
