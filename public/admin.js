@@ -1087,6 +1087,10 @@ const hasEssay = (s) => Object.prototype.hasOwnProperty.call(s, 'essayScore');
 async function loadSubs() {
   const id = $('filterExam').value;
   const list = await api('/api/admin/submissions' + (id ? '?examId=' + encodeURIComponent(id) : ''));
+  // Tổng số bài nộp đang hiển thị, đặt ở vị trí cũ của nút Xoá hết (nút
+  // đã chuyển sang phải) — anh Sinh yêu cầu tối 05/12/2026.
+  const sc = $('subCount');
+  if (sc) sc.textContent = 'Tổng số bài nộp: ' + list.length;
   $('subList').innerHTML = list.length ? `
     <table><tr><th>Thời gian nộp</th><th>Đề</th><th>Họ tên</th><th>Lớp</th><th>Điểm</th><th>Rời tab thi</th><th></th></tr>
     ${list.map((s) => `<tr>
