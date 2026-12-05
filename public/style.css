@@ -131,8 +131,9 @@ body:has(#usageBar) { padding-bottom: 48px; }
 .rep-flag.ok { background: #dcfce7; color: #16a34a; font-weight: 700; }
 .rep-flag.warn { background: #fef3c7; color: #d97706; }
 #repScrim { position: fixed; inset: 0; background: rgba(15, 23, 42, .18); opacity: 0; pointer-events: none; transition: opacity .25s; z-index: 60; }
-#repDrawer { position: fixed; top: 0; right: 0; width: 75%; max-width: 430px; height: 100dvh; background: #fff; z-index: 61; transform: translateX(105%); transition: transform .28s ease; box-shadow: -6px 0 24px rgba(15, 23, 42, .18); padding: 16px; overflow-y: auto; box-sizing: border-box; }
+#repDrawer { position: fixed; top: 0; right: 0; width: 75%; max-width: 430px; max-height: 84dvh; background: #fff; z-index: 61; transform: translateX(105%); transition: transform .28s ease; box-shadow: -6px 0 24px rgba(15, 23, 42, .18); padding: 16px; overflow-y: auto; box-sizing: border-box; border-radius: 0 0 0 14px; }
 body.rep-open #repScrim { opacity: 1; pointer-events: auto; }
 body.rep-open #repDrawer { transform: translateX(0); }
 .rep-drawer-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.rep-drawer-head b { min-width: 0; overflow-wrap: break-word; }
 .rep-note-item { padding: 10px 0; border-bottom: 1px solid #e5e7eb; }
