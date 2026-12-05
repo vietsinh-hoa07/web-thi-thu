@@ -639,6 +639,18 @@ function aiBlock(e) {
 // gom lên — 30 đề khỏi phải tua dài. expandedExams nhớ đề nào đang mở
 // để các lần vẽ lại danh sách (sau khi lưu cài đặt) không tự gom mất.
 const expandedExams = new Set();
+// Thu gọn/mở rộng hai thẻ dài trong tab Thống kê (Đối chiếu 2 đề, Báo
+// cáo chuyên cần) — anh Sinh yêu cầu tối 05/12/2026 làm giống danh sách
+// đề cho gọn: mặc định chỉ hiện tiêu đề, ấn vào tiêu đề mới xổ nội dung.
+window.toggleCardBody = (bodyId, headEl) => {
+  const body = $(bodyId);
+  if (!body) return;
+  const open = body.style.display !== 'none';
+  body.style.display = open ? 'none' : '';
+  const chev = headEl && headEl.querySelector('.exam-chev');
+  if (chev) chev.textContent = open ? '▸' : '▾';
+};
+
 window.toggleExamCard = (id, el) => {
   const body = $('examBody_' + id);
   const open = !!body && body.style.display === 'none';

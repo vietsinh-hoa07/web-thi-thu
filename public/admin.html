@@ -263,7 +263,8 @@
     <!-- TAB: Thống kê -->
     <div id="tabStats" style="display:none">
     <div class="card">
-      <h3>🔍 Đối chiếu 2 đề — điểm danh</h3>
+      <h3 style="cursor:pointer" onclick="toggleCardBody('cmpBody', this)">🔍 Đối chiếu 2 đề — điểm danh <span class="exam-chev">▸</span></h3>
+      <div id="cmpBody" style="display:none">
       <p class="muted">Chọn đề trước và đề sau để xem ai đã làm cả 2 đề, ai mới làm đề trước (chưa làm đề sau), ai chỉ làm đề sau. Học sinh được ghép theo họ tên + lớp, không phân biệt chữ hoa/thường và dấu tiếng Việt; nộp nhiều lần tính điểm cao nhất.</p>
       <div class="flex">
         <label>Đề trước <select id="cmpExamA" style="max-width:280px"></select></label>
@@ -277,9 +278,11 @@
         <textarea id="cmpRoster" rows="5" style="width:100%" placeholder="Mỗi dòng một họ tên học sinh…"></textarea>
       </details>
       <div id="cmpResult"></div>
+      </div>
     </div>
     <div class="card">
-      <h3>📊 Báo cáo chuyên cần &amp; tiến bộ</h3>
+      <h3 style="cursor:pointer" onclick="toggleCardBody('repBody', this)">📊 Báo cáo chuyên cần &amp; tiến bộ <span class="exam-chev">▸</span></h3>
+      <div id="repBody" style="display:none">
       <p class="muted">Tổng hợp qua các đề đã chọn: học sinh nào làm đủ đề (chuyên cần), làm bài có nghiêm túc không (thời gian làm so với thời gian quy định, số lần rời tab), có làm lại để ôn không và điểm có tiến bộ so với mặt bằng lớp không. Các nhãn chỉ là gợi ý để thầy/cô xem xét thêm, không phải kết luận. Bài nộp cũ từ trước khi web ghi thời gian làm bài thì không có dữ liệu thời gian nên không bị gắn cờ theo thời gian.</p>
       <p style="margin:6px 0"><b>Các đề đưa vào báo cáo:</b></p>
       <div id="repExams" class="flex" style="gap:4px 16px"></div>
@@ -294,6 +297,7 @@
         <textarea id="repRoster" rows="5" style="width:100%" placeholder="Mỗi dòng một họ tên học sinh…"></textarea>
       </details>
       <div id="repResult"></div>
+      </div>
     </div>
     </div><!-- /tabStats -->
 
