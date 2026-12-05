@@ -1166,19 +1166,34 @@ window.repToggle = (i) => {
   const tr = document.getElementById('repDetail' + i);
   if (tr) tr.style.display = tr.style.display === 'none' ? '' : 'none';
 };
-// Ngăn kéo nhận xét của báo cáo chuyên cần (anh Sinh yêu cầu 05/12/2026):
+// Ô nhận xét của báo cáo chuyên cần (anh Sinh yêu cầu 05/12/2026):
 // cột Nhận xét trong bảng chỉ còn một biểu tượng nhỏ — ✓ xanh khi bạn đó
 // ổn, ⚠ vàng khi có dấu hiệu bất thường / làm cho có / chưa làm đề nào —
-// để hàng không bị kéo dài tuột trên điện thoại. Ấn vào biểu tượng thì
-// nội dung nhận xét đầy đủ trượt từ bên phải vào chiếm 3/4 màn hình; ấn
-// vùng trống bên trái, vuốt phải trên bảng hoặc nút Đóng để đóng.
-window.repNote = (i) => {
+// để hàng không bị kéo dài tuột trên điện thoại. Ấn vào biểu tượng thì ô
+// nhận xét đầy đủ TRƯỢT TỪ BÊN TRÁI vào và dừng NGAY CHỖ VỪA ẤN (cạnh
+// biểu tượng đó): bản đầu để ô ở góc phải trên cùng, điện thoại của anh
+// phải zoom nhỏ mới thấy và nó nằm tít trên cùng, xa chỗ đang xem — anh
+// yêu cầu sửa lại như thế này. Ấn vùng trống xung quanh, vuốt trái trên
+// ô hoặc nút Đóng để đóng.
+window.repNote = (i, btn) => {
   const r = repLastRows[i];
   if (!r) return;
   $('repDrawerTitle').textContent = `${r.name} — ${r.className}`;
   $('repDrawerBody').innerHTML = r.labels.length
     ? r.labels.map((l) => `<div class="rep-note-item"><b>${esc(l.t)}</b><br><span class="muted">${esc(l.reason)}</span></div>`).join('')
     : '<p class="muted">Không có nhận xét nào — bạn này ổn.</p>';
+  const d = $('repDrawer');
+  const rect = btn && btn.getBoundingClientRect ? btn.getBoundingClientRect() : { left: 8, top: 8, bottom: 40 };
+  const w = Math.min(window.innerWidth * 0.75, 430);
+  d.style.width = w + 'px';
+  d.style.left = Math.max(4, Math.min(rect.left - 4, window.innerWidth - w - 4)) + 'px';
+  // Đo chiều cao thật (ô ôm theo nội dung) rồi chọn đặt ô ngay dưới biểu
+  // tượng vừa ấn; nếu sát đáy màn hình thì đặt ngay phía trên cho khỏi tràn.
+  d.style.top = '0px';
+  const h = d.offsetHeight;
+  let top = rect.bottom + 6;
+  if (top + h > window.innerHeight - 4) top = Math.max(4, rect.top - h - 6);
+  d.style.top = top + 'px';
   document.body.classList.add('rep-open');
 };
 window.repNoteClose = () => document.body.classList.remove('rep-open');
@@ -1186,7 +1201,7 @@ $('repScrim').addEventListener('click', () => window.repNoteClose());
 $('repDrawerClose').addEventListener('click', () => window.repNoteClose());
 let repTouchX = null;
 $('repDrawer').addEventListener('touchstart', (e) => { repTouchX = e.touches[0].clientX; }, { passive: true });
-$('repDrawer').addEventListener('touchend', (e) => { if (repTouchX !== null && e.changedTouches[0].clientX - repTouchX > 60) window.repNoteClose(); repTouchX = null; }, { passive: true });
+$('repDrawer').addEventListener('touchend', (e) => { if (repTouchX !== null && repTouchX - e.changedTouches[0].clientX > 60) window.repNoteClose(); repTouchX = null; }, { passive: true });
 $('repBtn').addEventListener('click', async () => {
   const exams = repSelectedExams();
   if (!exams.length) { alert('Bạn hãy chọn ít nhất 1 đề để làm báo cáo.'); return; }
@@ -1231,7 +1246,7 @@ $('repBtn').addEventListener('click', async () => {
         <td>${trendTxt(r)}</td>
         <td>${r.durAvg === null ? '—' : Math.round(r.durAvg * 100) + '%'}</td>
         <td>${r.violations || 0}</td>
-        <td><button type="button" class="rep-flag ${(r.attention || r.taken === 0) ? 'warn' : 'ok'}" onclick="repNote(${i});return false" title="Xem nhận xét">${(r.attention || r.taken === 0) ? '⚠' : '✓'}</button></td>
+        <td><button type="button" class="rep-flag ${(r.attention || r.taken === 0) ? 'warn' : 'ok'}" onclick="repNote(${i}, this);return false" title="Xem nhận xét">${(r.attention || r.taken === 0) ? '⚠' : '✓'}</button></td>
       </tr>
       <tr id="repDetail${i}" style="display:none"><td colspan="10" style="background:#f8fafc">${r.detail.length ? `<table><tr><th>Đề</th><th>Lượt làm</th><th>Điểm lần đầu</th><th>Điểm cao nhất</th><th>Điểm từng phần (bài cao nhất)</th><th>Thời gian làm TB</th><th>Rời tab</th></tr>${r.detail.map((d) => `<tr><td>${esc(d.title)}</td><td>${d.attempts}</td><td>${d.first}</td><td><b>${d.best}</b></td><td>${[d.parts.p1, d.parts.p2, d.parts.p3].map((v) => (typeof v === 'number' ? v : '—')).join(' / ')}</td><td>${d.avgRatio === null ? '—' : Math.round(d.avgRatio * 100) + '% thời gian quy định'}</td><td>${d.violations}</td></tr>`).join('')}</table>` : '<span class="muted">Chưa làm đề nào trong báo cáo này.</span>'}</td></tr>`).join('');
     $('repResult').innerHTML = rows.length ? `

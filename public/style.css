@@ -130,8 +130,8 @@ body:has(#usageBar) { padding-bottom: 48px; }
 .rep-flag { border: none; cursor: pointer; font-size: 16px; line-height: 1; width: 30px; height: 30px; border-radius: 50%; padding: 0; }
 .rep-flag.ok { background: #dcfce7; color: #16a34a; font-weight: 700; }
 .rep-flag.warn { background: #fef3c7; color: #d97706; }
-#repScrim { position: fixed; inset: 0; background: rgba(15, 23, 42, .18); opacity: 0; pointer-events: none; transition: opacity .25s; z-index: 60; }
-#repDrawer { position: fixed; top: 0; right: 0; width: 75%; max-width: 430px; max-height: 84dvh; background: #fff; z-index: 61; transform: translateX(105%); transition: transform .28s ease; box-shadow: -6px 0 24px rgba(15, 23, 42, .18); padding: 16px; overflow-y: auto; box-sizing: border-box; border-radius: 0 0 0 14px; }
+#repScrim { position: fixed; inset: 0; background: rgba(15, 23, 42, .12); opacity: 0; pointer-events: none; transition: opacity .25s; z-index: 60; }
+#repDrawer { position: fixed; left: 8px; top: 8px; width: min(75vw, 430px); max-height: 70dvh; background: #fff; z-index: 61; transform: translateX(-110%); transition: transform .25s ease; box-shadow: 0 10px 30px rgba(15, 23, 42, .25); padding: 14px 16px; overflow-y: auto; box-sizing: border-box; border-radius: 12px; }
 body.rep-open #repScrim { opacity: 1; pointer-events: auto; }
 body.rep-open #repDrawer { transform: translateX(0); }
 .rep-drawer-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
