@@ -138,3 +138,8 @@ body.rep-open #repDrawer { transform: translateX(0); opacity: 1; }
 .rep-drawer-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
 .rep-drawer-head b { min-width: 0; overflow-wrap: break-word; }
 .rep-note-item { padding: 10px 0; border-bottom: 1px solid #e5e7eb; }
+
+/* Tiêu đề 3 thẻ ở tab TK GV và HS: chữ nhỏ hơn một cỡ, nút ▸ không
+   rớt xuống dòng (anh Sinh yêu cầu 06/12/2026) */
+.acct-h { display: flex; align-items: center; gap: 8px; font-size: 1rem; }
+.acct-h .exam-chev { flex: none; }
