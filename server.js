@@ -3387,7 +3387,10 @@ function parseDocxExam(buf, formMeta, opts) {
       if ((m = t.match(/^tiêu đề\s*:\s*(.+)$/i))) meta.title = m[1].trim();
       else if ((m = t.match(/^môn\s*:\s*(.+)$/i))) meta.subject = m[1].trim();
       else if ((m = t.match(/^lớp\s*:\s*(.+)$/i))) meta.grade = m[1].trim();
-      else if ((m = t.match(/^mã đề\s*:\s*(.+)$/i))) meta.code = m[1].trim();
+      // Dòng "Mã đề:" trong file nguồn có khi dính liền "Họ và tên: ..."
+      // trên cùng một đoạn (đề sưu tầm mã 110, 05/12/2026: mã thành
+      // "110Họ và tên: ...") — cắt tại "Họ và tên" hoặc 2 dấu cách liền.
+      else if ((m = t.match(/^mã đề\s*:\s*(.+)$/i))) meta.code = m[1].trim().split(/\s*họ và tên/i)[0].split(/\s{2,}/)[0].trim();
       else if ((m = t.match(/^thời gian\s*\(phút\)\s*:\s*(\d+)/i))) meta.durationMinutes = parseInt(m[1], 10);
       else if ((m = t.match(/^id đề\s*:\s*(.+)$/i))) meta.id = m[1].trim();
       continue;
