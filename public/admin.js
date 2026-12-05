@@ -1149,6 +1149,10 @@ document.addEventListener('visibilitychange', () => {
   const t = $('tabResults');
   if (t && t.style.display !== 'none') loadSubs();
 });
+window.addEventListener('focus', () => {
+  const t = $('tabResults');
+  if (t && t.style.display !== 'none') loadSubs();
+});
 window.viewSub = async (id) => {
   const d = await api('/api/admin/submissions/' + id);
   const s = d.submission;
