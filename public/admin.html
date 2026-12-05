@@ -42,6 +42,13 @@
   </div>
 
   <div id="panel" style="display:none">
+    <!-- Thanh trên cùng: thông tin tài khoản + nút Đăng xuất (anh Sinh yêu
+         cầu 05/12/2026: để ở cuối trang bất tiện, dời lên trên cùng ngay
+         dưới banner — chỗ đánh dấu phía trên bên phải của anh) -->
+    <div class="flex" style="justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px">
+      <p class="muted" id="meInfo" style="margin:0;font-size:.8rem"></p>
+      <button class="btn secondary small" id="logoutBtn" style="white-space:nowrap">Đăng xuất</button>
+    </div>
     <!-- Thanh tab -->
     <div class="tabbar" id="tabBar">
       <button class="tabbtn active" id="tabBtnUpload" onclick="switchTab('upload')"><span class="tab-ic">📤</span><span class="tab-tx">Tải đề lên</span></button>
@@ -261,11 +268,6 @@
 
 
 
-    <!-- Thông tin đăng nhập + đăng xuất (để cuối trang) -->
-    <div class="flex" style="justify-content:space-between;align-items:center;margin-top:18px;border-top:1px solid #e5e7eb;padding-top:12px">
-      <p class="muted" id="meInfo" style="margin:0;font-size:.6rem"></p>
-      <button class="btn secondary small" id="logoutBtn">Đăng xuất</button>
-    </div>
   </div>
 </div>
 <!-- Cửa sổ bật xem chi tiết bài nộp: hiện ngay giữa màn hình, đóng là quay lại đúng vị trí cũ -->
