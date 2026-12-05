@@ -143,3 +143,9 @@ body.rep-open #repDrawer { transform: translateX(0); opacity: 1; }
    rớt xuống dòng (anh Sinh yêu cầu 06/12/2026) */
 .acct-h { display: flex; align-items: center; gap: 8px; font-size: 1rem; }
 .acct-h .exam-chev { flex: none; }
+
+/* 3 thẻ ở tab TK GV và HS: mỗi thẻ một màu viền trái + nền nhạt riêng
+   để nhìn là phân biệt được (anh Sinh chọn 06/12/2026) */
+.card-tint-amber { border-left: 6px solid #f59e0b; background: #fffbeb; }
+.card-tint-sky { border-left: 6px solid #0ea5e9; background: #f0f9ff; }
+.card-tint-green { border-left: 6px solid #22c55e; background: #f0fdf4; }
