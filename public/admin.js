@@ -1521,10 +1521,11 @@ async function doQuickShuffle() {
     const qTitle = document.getElementById('shQTitle').value.trim();
     const qDuration = parseInt(document.getElementById('shQDuration').value, 10) || 45;
     const qSmas = document.getElementById('shQSmas').checked;
+    const qTnmaker = document.getElementById('shQTnmaker').checked;
     const resp = await fetch('/api/admin/shuffle-quick', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ docxBase64, count, startCode, durationMinutes: qDuration, ...(qTitle ? { title: qTitle } : {}), ...(qSmas ? { smas: true } : {}) }),
+      body: JSON.stringify({ docxBase64, count, startCode, durationMinutes: qDuration, ...(qTitle ? { title: qTitle } : {}), ...(qSmas ? { smas: true } : {}), ...(qTnmaker ? { tnmaker: true } : {}) }),
     });
     if (!resp.ok) {
       const d = await resp.json().catch(() => ({}));
@@ -1538,7 +1539,7 @@ async function doQuickShuffle() {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-    msg.textContent = `Đã tạo ${count} mã đề (${startCode}–${startCode + count - 1}) kèm bảng đáp án${qSmas ? ' và phiếu soi Smastest' : ''}. Đề không được lưu lên hệ thống.`;
+    msg.textContent = `Đã tạo ${count} mã đề (${startCode}–${startCode + count - 1}) kèm bảng đáp án${qSmas ? ' và phiếu soi Smastest' : ''}${qTnmaker ? ' và file đáp án TNMaker (dap-an-tnmaker.xlsx)' : ''}. Đề không được lưu lên hệ thống.${qTnmaker ? ' File TNMaker: nếu nạp trực tiếp vào app không được thì đưa file lên tnmaker.net lấy mã QR rồi quét trong app.' : ''}`;
   } catch (e) {
     msg.textContent = 'Lỗi: ' + e.message;
   } finally {
