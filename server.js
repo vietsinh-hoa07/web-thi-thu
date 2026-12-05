@@ -237,6 +237,13 @@ async function activateDueExams(exams) {
       const t = new Date(e.openAt).getTime();
       if (Number.isFinite(t) && now >= t) { e.active = true; e.openAt = null; changed = true; }
     }
+    // Lịch tắt đề (anh Sinh yêu cầu 05/12/2026, đối xứng với lịch mở):
+    // đề đang mở có closeAt thì đến giờ tự tắt và xoá lịch, cùng cơ chế
+    // kích hoạt lười ở lần đọc danh sách đề kế tiếp.
+    if (e && e.active === true && e.closeAt) {
+      const t = new Date(e.closeAt).getTime();
+      if (Number.isFinite(t) && now >= t) { e.active = false; e.closeAt = null; changed = true; }
+    }
   }
   if (changed) await saveExams(exams);
   return exams;
@@ -819,6 +826,7 @@ function examSummary(exam, subs) {
     code: exam.code, durationMinutes: exam.durationMinutes, header: exam.header,
     active: exam.active !== false,
     openAt: exam.openAt || null,
+    closeAt: exam.closeAt || null,
     part4Count: Array.isArray(exam.part4) ? exam.part4.length : 0,
     essayAuto: exam.essayAuto !== false,
     requireCode: exam.requireCode === true,
@@ -5021,6 +5029,34 @@ const handler = async (req, res) => {
         await saveExams(exams);
         return send(res, 200, { ok: true, exam: examSummary(exam, subs) });
       }
+      // Giáo viên đặt lịch tự tắt đề (đề đang mở sẽ tự tắt khi đến giờ —
+      // xem activateDueExams; anh Sinh yêu cầu 05/12/2026, nút đặt ngay
+      // sau nút hẹn giờ mở đề). closeAt = null để huỷ lịch. Đặt giờ đã
+      // qua thì tắt đề ngay. Đề đang tắt thì không đặt lịch.
+      const closeScheduleMatch = p.match(/^\/api\/admin\/exams\/([a-z0-9-]+)\/close-schedule$/i);
+      if (closeScheduleMatch && req.method === 'POST') {
+        const body = await readBody(req);
+        const exams = await loadExams(); const exam = exams.find((e) => e.id === closeScheduleMatch[1]);
+        if (!exam || !canManage(exam)) return send(res, 404, { error: 'Không tìm thấy đề' });
+        if (!body || (body.closeAt !== null && typeof body.closeAt !== 'string'))
+          return send(res, 400, { error: 'closeAt phải là mốc thời gian ISO hoặc null (huỷ lịch)' });
+        if (body.closeAt === null || body.closeAt.trim() === '') {
+          exam.closeAt = null;
+          await saveExams(exams);
+          return send(res, 200, { ok: true, exam: examSummary(exam, subs) });
+        }
+        const t = new Date(body.closeAt).getTime();
+        if (!Number.isFinite(t)) return send(res, 400, { error: 'Thời gian tắt đề không hợp lệ' });
+        if (exam.active !== true) return send(res, 400, { error: 'Đề đang tắt — chỉ đặt lịch tắt cho đề đang mở' });
+        if (t <= Date.now()) {
+          exam.active = false;
+          exam.closeAt = null;
+        } else {
+          exam.closeAt = new Date(t).toISOString();
+        }
+        await saveExams(exams);
+        return send(res, 200, { ok: true, exam: examSummary(exam, subs) });
+      }
       // Bật/tắt chấm tự luận tự động bằng AI cho đề có Phần IV.
       const essaySettingsMatch = p.match(/^\/api\/admin\/exams\/([a-z0-9-]+)\/essay-settings$/i);
       if (essaySettingsMatch && req.method === 'POST') {
@@ -5215,9 +5251,9 @@ const handler = async (req, res) => {
         const body = await readBody(req);
         const exams = await loadExams(); const exam = exams.find((e) => e.id === examAdminMatch[1]);
         if (!exam || !canManage(exam)) return send(res, 404, { error: 'Không tìm thấy đề' });
-        // Bật/tắt tay thì lịch mở đề (nếu có) hết hiệu lực — giáo viên đã
-        // tự quyết định trạng thái, để lịch cũ sẽ gây khó hiểu về sau.
-        if (typeof body.active === 'boolean') { exam.active = body.active; exam.openAt = null; }
+        // Bật/tắt tay thì lịch mở/tắt đề (nếu có) hết hiệu lực — giáo
+        // viên đã tự quyết định trạng thái, để lịch cũ sẽ gây khó hiểu.
+        if (typeof body.active === 'boolean') { exam.active = body.active; exam.openAt = null; exam.closeAt = null; }
         await saveExams(exams);
         return send(res, 200, { ok: true, exam: examSummary(exam, subs) });
       }
