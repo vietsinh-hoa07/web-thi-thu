@@ -284,6 +284,19 @@ window.saveShuffleSettings = async (id) => {
 };
 
 // ----- Đặt lịch tự mở đề -----
+// Khi một thao tác lịch bị máy chủ từ chối vì trạng thái đề đã thay đổi
+// ở nơi khác — điển hình: đề TỰ MỞ đúng giờ hẹn trong lúc trang quản lý
+// còn hiện "Đang tắt" (anh Sinh gặp tối 05/12/2026 với đề ôn HSG 110:
+// màn hình cũ còn hàng đặt lịch mở, bấm vào thì báo lỗi khó hiểu) — nạp
+// lại danh sách đề cho khớp trạng thái thật rồi hiện lời báo lên hàng của
+// đề đó (sau khi vẽ lại, ô báo có thể đã đổi sang ô của lịch tắt).
+async function resyncExamsAndNote(id, note) {
+  try { examsCache = await api('/api/admin/exams'); } catch { /* giữ bản cũ */ }
+  renderExams();
+  const el = $('closeMsg_' + id) || $('openMsg_' + id) || $('ansMsg_' + id);
+  if (el && note) { el.textContent = note; el.className = 'err'; el.style.opacity = '1'; }
+}
+
 window.saveOpenSchedule = async (id) => {
   const v = $('openAt_' + id).value;
   const msg = $('openMsg_' + id);
@@ -296,7 +309,7 @@ window.saveOpenSchedule = async (id) => {
     examsCache = examsCache.map((x) => (x.id === id ? { ...x, ...res.exam } : x));
     renderExams();
     flashSavedMsg('openMsg_' + id);
-  } catch (e) { msg.textContent = 'Lỗi: ' + e.message; msg.className = 'err'; msg.style.opacity = '1'; }
+  } catch (e) { await resyncExamsAndNote(id, 'Lỗi: ' + e.message + ' (Danh sách đã tự cập nhật lại trạng thái mới nhất.)'); }
 };
 window.clearOpenSchedule = async (id) => {
   const msg = $('openMsg_' + id);
@@ -308,7 +321,7 @@ window.clearOpenSchedule = async (id) => {
     examsCache = examsCache.map((x) => (x.id === id ? { ...x, ...res.exam } : x));
     renderExams();
     flashSavedMsg('openMsg_' + id);
-  } catch (e) { if (msg) { msg.textContent = 'Lỗi: ' + e.message; msg.className = 'err'; msg.style.opacity = '1'; } }
+  } catch (e) { await resyncExamsAndNote(id, 'Lỗi: ' + e.message + ' (Danh sách đã tự cập nhật lại trạng thái mới nhất.)'); }
 };
 
 // ----- Đặt lịch tự tắt đề (nút đặt ngay sau nút hẹn giờ mở đề) -----
@@ -324,7 +337,7 @@ window.saveCloseSchedule = async (id) => {
     examsCache = examsCache.map((x) => (x.id === id ? { ...x, ...res.exam } : x));
     renderExams();
     flashSavedMsg('closeMsg_' + id);
-  } catch (e) { msg.textContent = 'Lỗi: ' + e.message; msg.className = 'err'; msg.style.opacity = '1'; }
+  } catch (e) { await resyncExamsAndNote(id, 'Lỗi: ' + e.message + ' (Danh sách đã tự cập nhật lại trạng thái mới nhất.)'); }
 };
 window.clearCloseSchedule = async (id) => {
   const msg = $('closeMsg_' + id);
@@ -336,7 +349,7 @@ window.clearCloseSchedule = async (id) => {
     examsCache = examsCache.map((x) => (x.id === id ? { ...x, ...res.exam } : x));
     renderExams();
     flashSavedMsg('closeMsg_' + id);
-  } catch (e) { if (msg) { msg.textContent = 'Lỗi: ' + e.message; msg.className = 'err'; msg.style.opacity = '1'; } }
+  } catch (e) { await resyncExamsAndNote(id, 'Lỗi: ' + e.message + ' (Danh sách đã tự cập nhật lại trạng thái mới nhất.)'); }
 };
 
 // ----- Bật/tắt AI chấm tự luận tự động -----
