@@ -30,15 +30,30 @@ let aiStatus = { configured: false, model: null };
 async function showPanel() {
   try {
     meCache = await api('/api/admin/me');
+  } catch {
+    // Chưa đăng nhập: tắt dòng "Đang kiểm tra đăng nhập…" (nếu còn) và
+    // hiện form đăng nhập. Trước đây form đăng nhập hiện sẵn ngay từ đầu
+    // nên người ĐÃ đăng nhập quay lại trang vẫn thấy nó chớp ~1 giây
+    // trong lúc chờ kiểm tra phiên (anh Sinh phản ánh 05/12/2026).
+    const boot0 = $('bootLoading');
+    if (boot0) boot0.style.display = 'none';
+    $('loginBox').style.display = 'block';
+    return;
+  }
+  // Đã đăng nhập: hiện khung quản lý NGAY, phần dữ liệu còn lại nạp tiếp
+  // bên dưới — không bắt người dùng nhìn form đăng nhập trong lúc chờ.
+  const boot = $('bootLoading');
+  if (boot) boot.style.display = 'none';
+  $('loginBox').style.display = 'none';
+  $('panel').style.display = 'block';
+  try {
     examsCache = await api('/api/admin/exams');
     aiStatus = await api('/api/admin/ai-status').catch(() => ({ configured: false, model: null }));
-  } catch { return; } // chưa đăng nhập thì giữ nguyên form
+  } catch { examsCache = []; }
   // Mục quản lý đang xem trước khi rời trang (vd sang xem trước một đề) —
   // đọc TRƯỚC mọi lần switchTab trong hàm này để không bị ghi đè.
   let savedTab = null;
   try { savedTab = sessionStorage.getItem('adminTab'); } catch { savedTab = null; }
-  $('loginBox').style.display = 'none';
-  $('panel').style.display = 'block';
   // Dòng thông tin tài khoản ở thanh trên cùng: chỉ còn họ tên — vai trò —
   // trường (anh Sinh yêu cầu 05/12/2026 bỏ chữ "Đăng nhập:" và "(admin)").
   $('meInfo').textContent = `${meCache.displayName} — ${meCache.role === 'admin' ? 'Quản trị' : 'Giáo viên'}${meCache.school ? ' — ' + meCache.school : ''}`;

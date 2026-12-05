@@ -18,8 +18,15 @@
   <p>Nền tảng thi thử, ma trận và trộn đề trực tuyến dành cho giáo viên và học sinh</p>
 </header>
 <div class="wrap">
+  <!-- Đang kiểm tra phiên đăng nhập: hiện trước tiên để form đăng nhập
+       không chớp lên khi người đã đăng nhập quay lại trang (anh Sinh phản
+       ánh 05/12/2026: về trang quản lý thấy form đăng nhập ~1 giây rồi mới
+       vào được). admin.js kiểm tra xong sẽ tắt dòng này và hiện đúng phần
+       cần hiện: form đăng nhập nếu chưa đăng nhập, khung quản lý nếu rồi. -->
+  <div class="card" id="bootLoading" style="text-align:center"><span class="spinner"></span>Đang kiểm tra đăng nhập…</div>
+
   <!-- Đăng nhập -->
-  <div class="card" id="loginBox">
+  <div class="card" id="loginBox" style="display:none">
     <label for="uname">Tên đăng nhập</label>
     <input type="text" id="uname" placeholder="Tên đăng nhập của thầy/cô" autocomplete="username">
     <p class="muted">Giáo viên: nhập tên đăng nhập và mật khẩu đã đăng ký.</p>
