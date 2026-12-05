@@ -3446,11 +3446,13 @@ function parseDocxExam(buf, formMeta, opts) {
         }
       }
     }
-    // Phần I: dòng phương án A–D (nhãn ghi "A." hay "A:" đều được)
+    // Phần I: dòng phương án A–D (nhãn ghi "A." hay "A:" đều được). Vùng
+    // tính đánh dấu gồm CẢ chữ cái nhãn (anh Sinh chốt nới 05/12/2026: tô
+    // đỏ/gạch chân mỗi chữ cái, mỗi nội dung hay cả hai đều tính như nhau).
     if (part === 1 && (m = t.match(/^([A-D])[.):]\s*/))) {
       const key = m[1];
       cur.options[key] = t.slice(m[0].length);
-      cur.marks[key] = spanMarked(para, lead + m[0].length, line.length);
+      cur.marks[key] = spanMarked(para, lead, line.length);
       curOptKey = key; sink = 'option';
       continue;
     }
@@ -3480,10 +3482,11 @@ function parseDocxExam(buf, formMeta, opts) {
         const correctWord = w1Marked ? w1 : w2;
         curItem = { label, text: itemText, answer: /đúng|true/i.test(correctWord) ? 'Đ' : 'S' };
       } else {
-        // Cách mới: nội dung ý có đoạn được tô đỏ/gạch chân ⇔ ý đó ĐÚNG;
-        // không có đánh dấu nào ⇔ ý đó SAI. Cờ _marked (xoá khi chốt câu)
-        // còn dùng để cộng dồn đánh dấu ở các dòng nối tiếp của ý.
-        const marked = spanMarked(para, lead + m[0].length, line.length);
+        // Cách mới: ý có đoạn được tô đỏ/gạch chân ⇔ ý đó ĐÚNG; không có
+        // đánh dấu nào ⇔ ý đó SAI. Vùng tính đánh dấu gồm cả chữ cái nhãn
+        // a) b)… (nới cùng đợt Phần I, 05/12/2026). Cờ _marked (xoá khi
+        // chốt câu) còn dùng để cộng dồn đánh dấu ở các dòng nối tiếp.
+        const marked = spanMarked(para, lead, line.length);
         curItem = { label, text: rest.trim(), answer: marked ? 'Đ' : 'S', _marked: marked };
       }
       cur.items.push(curItem);
