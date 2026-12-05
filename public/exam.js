@@ -1164,7 +1164,11 @@ window.pvSave = async () => {
     const data = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(data.error || 'Lưu thất bại');
     editDirty = false;
-    setEditMsg('Đã lưu thay đổi ✓ — đề trên hệ thống đã cập nhật, áp dụng cho các lượt thi từ bây giờ. Bài học sinh đã nộp trước đó giữ nguyên điểm.');
+    if (data.regraded) {
+      setEditMsg(`Đã lưu thay đổi ✓ — lần lưu này có đổi đáp án nên hệ thống đã tự chấm lại ${data.regraded.total} bài nộp theo đáp án mới: ${data.regraded.changed} bài thay đổi điểm.`);
+    } else {
+      setEditMsg('Đã lưu thay đổi ✓ — đề trên hệ thống đã cập nhật, áp dụng cho các lượt thi từ bây giờ. Bài học sinh đã nộp trước đó giữ nguyên điểm.');
+    }
   } catch (e) {
     setEditMsg('Lỗi: ' + e.message, true);
   } finally {
