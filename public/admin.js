@@ -1095,7 +1095,7 @@ async function loadSubs() {
     <table><tr><th>Thời gian nộp</th><th>Đề</th><th>Họ tên</th><th>Lớp</th><th>Điểm</th><th>Rời tab thi</th><th></th></tr>
     ${list.map((s) => `<tr>
       <td>${new Date(s.submittedAt).toLocaleString('vi-VN')}${typeof s.durationSec === 'number' ? ` <span style="color:#64748b">(${Math.round(s.durationSec / 60)}')</span>` : ''}</td><td>${esc(s.examId)}</td>
-      <td>${esc(s.name)}</td><td>${esc(s.className)}</td><td>${hasEssay(s) ? (typeof s.essayScore === 'number' ? `<b>${finalOf(s)}</b> <span class="muted">(TN ${s.total} + TL ${s.essayScore})</span>` : `<b>${s.total}</b> <span style="color:#b45309">(chưa chấm TL)</span>`) : `<b>${s.total}</b>`}</td>
+      <td>${esc(s.name)}</td><td>${esc(s.className)}</td><td>${hasEssay(s) ? (typeof s.essayScore === 'number' ? `<b>${finalOf(s)}</b> <span class="muted">(TN ${s.total} + TL ${s.essayScore})</span>` : `<b>${s.total}</b> <span style="color:#b45309">(chưa chấm TL)</span>`) : `<b>${s.total}</b>`}${typeof s.durationSec === 'number' ? ` <span style="color:#64748b">(${Math.round(s.durationSec / 60)}')</span>` : ''}</td>
       <td>${(s.violations ?? 0) > 0 ? `<b style="color:#b91c1c">${s.violations} lần</b>` : '0'}</td>
       <td class="flex"><button class="btn secondary small" onclick="viewSub('${s.id}')">Xem</button>
       <button class="btn danger small" onclick="delSub('${s.id}')">Xoá</button></td></tr>`).join('')}
