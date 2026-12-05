@@ -563,11 +563,26 @@ function aiBlock(e) {
       <div id="aiReport_${e.id}" style="display:none;border:1px solid #bbf7d0;background:#f0fdf4;border-radius:8px;padding:8px 12px;margin-top:6px"></div>`;
 }
 
+// Danh sách đề thu gọn (anh Sinh yêu cầu 05/12/2026): mặc định mỗi đề
+// chỉ hiện tiêu đề, ấn vào tiêu đề mới mở phần cài đặt xuống, ấn lại thì
+// gom lên — 30 đề khỏi phải tua dài. expandedExams nhớ đề nào đang mở
+// để các lần vẽ lại danh sách (sau khi lưu cài đặt) không tự gom mất.
+const expandedExams = new Set();
+window.toggleExamCard = (id, el) => {
+  const body = $('examBody_' + id);
+  const open = !!body && body.style.display === 'none';
+  if (body) body.style.display = open ? '' : 'none';
+  if (open) expandedExams.add(id); else expandedExams.delete(id);
+  const ch = el && el.querySelector('.exam-chev');
+  if (ch) ch.textContent = open ? '▾' : '▸';
+};
+
 function renderExams() {
   const link = (e) => `${location.origin}/thi/${e.id}`;
   $('examList').innerHTML = examsCache.length ? examsCache.map((e) => `
     <div style="border-bottom:1px solid #e2e8f0;padding:10px 0">
-      <b>${esc(e.title)}</b> ${e.active ? '<span class="ok">● Đang mở</span>' : '<span class="err">● Đang tắt</span>'}${!e.active && e.openAt ? ` <span class="muted">⏰ Sẽ mở lúc ${new Date(e.openAt).toLocaleString('vi-VN')}</span>` : ''}${e.active && e.closeAt ? ` <span class="muted">⏰ Sẽ tắt lúc ${new Date(e.closeAt).toLocaleString('vi-VN')}</span>` : ''}<br>
+      <div onclick="toggleExamCard('${e.id}', this)" style="cursor:pointer;display:flex;align-items:flex-start;gap:6px"><span style="flex:1"><b>${esc(e.title)}</b> ${e.active ? '<span class="ok">● Đang mở</span>' : '<span class="err">● Đang tắt</span>'}${!e.active && e.openAt ? ` <span class="muted">⏰ Sẽ mở lúc ${new Date(e.openAt).toLocaleString('vi-VN')}</span>` : ''}${e.active && e.closeAt ? ` <span class="muted">⏰ Sẽ tắt lúc ${new Date(e.closeAt).toLocaleString('vi-VN')}</span>` : ''}</span><span class="muted exam-chev">${expandedExams.has(e.id) ? '▾' : '▸'}</span></div>
+      <div id="examBody_${e.id}" style="${expandedExams.has(e.id) ? '' : 'display:none'}">
       <span class="muted">${esc(e.subject || '')} • ${esc(e.grade || '')} • Mã: ${esc(e.code || '')} • ${e.durationMinutes} phút • ${e.submissionCount} bài nộp</span><br>
       <span class="muted">Link thi: <a href="/thi/${e.id}" target="_blank">${link(e)}</a></span><br>
       <span class="muted">Xem đáp án của học sinh: <b>${esc(ansModeLabel(e))}</b></span><br>
@@ -626,6 +641,7 @@ function renderExams() {
         </select>
         <span class="muted" id="codeMsg_${e.id}"></span>
       </div>${aiBlock(e)}
+      </div>
     </div>`).join('') : '<p>Chưa có đề nào.</p>';
 }
 window.copyLink = (id) => {
