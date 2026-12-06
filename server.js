@@ -3264,6 +3264,140 @@ function spanMarked(para, from, to) {
 }
 // Phân tích file .docx theo mẫu thành object đề (cùng dạng file JSON đề).
 // Ném Error với thông báo tiếng Việt rõ ràng, nêu đúng câu/ý bị lỗi.
+// Chuyển công thức hóa học gõ PHẲNG trong chữ đề (Fe2+, H2SO4, SO42-)
+// sang chữ chỉ số Unicode (Fe²⁺, H₂SO₄, SO₄²⁻) để web và bản in hiển
+// thị đúng. Chỉ đổi khi TOÀN BỘ token đọc được như một công thức hóa
+// học (nguyên tố có thật + ít nhất một chỉ số hoặc một điện tích) —
+// số thường, lớp 12A1, số thập phân… không đọc được thành công thức
+// nên giữ nguyên. Áp cho chữ câu hỏi/phương án/ý/lời giải khi đọc
+// file Word; KHÔNG áp cho đáp án Phần III (chuỗi số so khớp tuyệt đối).
+const EL_SET = new Set(('H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Ge As Se Br Kr Rb Sr Y Zr Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb Te I Xe Cs Ba La Ce Pr Nd Pm Sm Eu Gd Tb Dy Ho Er Tm Yb Lu Hf Ta W Re Os Ir Pt Au Hg Tl Pb Bi Po At Rn Fr Ra Ac Th Pa U Np Pu Am Cm Bk Cf Es Fm Md No Lr Rf Db Sg Bh Hs Mt Ds Rg Cn Nh Fl Mc Lv Ts Og').split(' '));
+const SUB_D = { '0': '₀', '1': '₁', '2': '₂', '3': '₃', '4': '₄', '5': '₅', '6': '₆', '7': '₇', '8': '₈', '9': '₉' };
+const SUP_D = { '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴', '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹', '+': '⁺', '-': '⁻' };
+function parseUnits(s, i, inGroup) {
+  // Đọc dãy đơn vị từ vị trí i; trả {out, i, converted} hoặc null.
+  let out = '', converted = false, units = 0;
+  while (i < s.length) {
+    const ch = s[i];
+    if (ch === ')') { if (inGroup) break; return null; }
+    if (ch === '(') {
+      const inner = parseUnits(s, i + 1, true);
+      if (!inner || s[inner.i] !== ')') return null;
+      i = inner.i + 1;
+      let d = '';
+      while (i < s.length && /\d/.test(s[i])) d += s[i++];
+      out += '(' + inner.out + ')' + (d ? d.split('').map((c) => SUB_D[c]).join('') : '');
+      if (d || inner.converted) converted = true;
+      units++;
+      continue;
+    }
+    if (!/[A-Z]/.test(ch)) return null;
+    let el = null;
+    const two = s.slice(i, i + 2);
+    if (two.length === 2 && /[a-z]/.test(two[1]) && EL_SET.has(two)) el = two;
+    else if (EL_SET.has(ch)) el = ch;
+    if (!el) return null;
+    i += el.length;
+    let d = '';
+    while (i < s.length && /\d/.test(s[i])) d += s[i++];
+    out += el + (d ? d.split('').map((c) => SUB_D[c]).join('') : '');
+    if (d) converted = true;
+    units++;
+  }
+  if (!units) return null;
+  return { out, i, converted };
+}
+function parseSegment(seg) {
+  // [hệ số] đơn vị… — hệ số đứng đầu giữ nguyên, đoạn chỉ gồm số thì hỏng.
+  let i = 0, coeff = '';
+  while (i < seg.length && /\d/.test(seg[i])) coeff += seg[i++];
+  if (i >= seg.length) return null;
+  const u = parseUnits(seg, i, false);
+  if (!u || u.i !== seg.length) return null;
+  return { out: coeff + u.out, converted: u.converted };
+}
+function parseFormulaToken(core) {
+  // Tách điện tích ở cuối chuỗi: phần thân phải đọc được thành công
+  // thức, chữ số ngay trước dấu +/- thuộc về điện tích hay chỉ số thì
+  // xét theo thân: thân chỉ gồm MỘT nguyên tố (Fe, Al, Ca…) thì chữ số
+  // là điện tích (Fe2+, Al3+); thân còn nguyên tố/chỉ số khác thì chữ
+  // số là chỉ số (HCO3-, NO3-, NH4+). Dãy số cuối dài từ 2 chữ số thì
+  // chữ số cuối là điện tích (SO42-, Cr2O72-, Hg22+).
+  let body = core, chargeStr = '';
+  const sm = core.match(/([+-])$/);
+  if (sm && core.length > 1) {
+    const sign = sm[1];
+    const rest = core.slice(0, -1);
+    const runM = rest.match(/(\d+)$/);
+    const run = runM ? runM[1] : '';
+    const beforeRun = run ? rest.slice(0, -run.length) : rest;
+    body = rest;
+    if (run.length >= 2) { chargeStr = run[run.length - 1] + sign; body = beforeRun + run.slice(0, -1); }
+    else if (run.length === 1 && /^[A-Z][a-z]?$/.test(beforeRun) && EL_SET.has(beforeRun)) { chargeStr = run + sign; body = beforeRun; }
+    else chargeStr = sign;
+  }
+  const segs = body.split('.');
+  let converted = !!chargeStr, outSegs = [];
+  for (const seg of segs) {
+    if (!seg) return null;
+    const r = parseSegment(seg);
+    if (!r) return null;
+    if (r.converted) converted = true;
+    outSegs.push(r.out);
+  }
+  if (!converted) return null;
+  return outSegs.join('.') + (chargeStr ? chargeStr.split('').map((c) => SUP_D[c]).join('') : '');
+}
+function fixToken(tok) {
+  if (!tok || !/[A-Za-z]/.test(tok) || /[₀-₉⁰-⁹₊₋⁺⁻]/.test(tok)) return tok;
+  let pre = '', post = '', core = tok;
+  while (core && `"'“”‘’`.includes(core[0])) { pre += core[0]; core = core.slice(1); }
+  while (core && `.,;:!?"'”’`.includes(core[core.length - 1])) { post = core[core.length - 1] + post; core = core.slice(0, -1); }
+  if (!core) return tok;
+  const tries = [core];
+  if (core.startsWith('(')) tries.push(core.slice(1));
+  for (const t of tries) {
+    const parts = t.split('/');
+    let ok = true, anyConv = false; const outs = [];
+    for (const part of parts) {
+      if (!part) { ok = false; break; }
+      const r = parseFormulaToken(part);
+      if (r) { outs.push(r); anyConv = true; continue; }
+      // Phần không cần đổi vẫn phải đọc được như công thức (vd Fe trong Fe2+/Fe)
+      const chk = parseSegment(part.replace(/(\d*)([+-])$/, ''));
+      if (chk) { outs.push(part); continue; }
+      ok = false; break;
+    }
+    if (ok && anyConv) return pre + (t === core ? '' : '(') + outs.join('/') + post;
+  }
+  return tok;
+}
+function fixFlatFormulas(text) {
+  if (typeof text !== 'string' || !text) return text;
+  return text.split(/(\s+)/).map((w) => (/\s/.test(w) || !w ? w : fixToken(w))).join('');
+}
+
+function fixExamFormulas(exam) {
+  if (!exam) return exam;
+  for (const q of exam.part1 || []) {
+    q.question = fixFlatFormulas(q.question);
+    if (q.options) for (const k of Object.keys(q.options)) q.options[k] = fixFlatFormulas(q.options[k]);
+    if (q.explanation) q.explanation = fixFlatFormulas(q.explanation);
+  }
+  for (const q of exam.part2 || []) {
+    q.question = fixFlatFormulas(q.question);
+    for (const it of q.items || []) it.text = fixFlatFormulas(it.text);
+    if (q.explanation) q.explanation = fixFlatFormulas(q.explanation);
+  }
+  for (const q of exam.part3 || []) {
+    q.question = fixFlatFormulas(q.question);
+    if (q.explanation) q.explanation = fixFlatFormulas(q.explanation);
+    // KHÔNG đụng q.answer: đáp án Phần III so khớp tuyệt đối khi chấm.
+  }
+  for (const q of exam.part4 || []) q.question = fixFlatFormulas(q.question);
+  return exam;
+}
+
 function parseDocxExam(buf, formMeta, opts) {
   const entries = docxEntries(buf);
   const imgTargets = docxImageTargets(entries);
@@ -3641,6 +3775,9 @@ function parseDocxExam(buf, formMeta, opts) {
   // kho hình sau khi đề được tạo thành công — nó KHÔNG nằm trong đề lưu trữ.
   if (pendingImages.length) examObj._pendingImages = pendingImages;
   if (warnings.length) examObj._warnings = warnings;
+  // Công thức gõ phẳng trong file (Fe2+, H2SO4) -> chữ chỉ số đúng
+  // (Fe²⁺, H₂SO₄) cho cả web lẫn bản in trộn đề.
+  fixExamFormulas(examObj);
   return examObj;
 }
 
@@ -5358,6 +5495,23 @@ const handler = async (req, res) => {
       // Giáo viên nạp danh sách lớp một lần (mỗi dòng: Họ tên | Lớp, hoặc
       // chỉ họ tên kèm lớp mặc định) -> mỗi học sinh nhận một mã 6 số.
       // Quản trị thấy mọi mã; giáo viên chỉ thấy và xoá được mã của mình.
+      // MỘT LẦN (06/12/2026): sửa công thức gõ phẳng trong các đề đã
+      // tải lên trước khi bộ đọc file có chức năng tự sửa — chỉ đề của
+      // quản trị, chỉ sửa chữ hiển thị, đáp án giữ nguyên nên điểm đã
+      // nộp không đổi. Chạy xong sẽ gỡ endpoint này.
+      if (p === '/api/admin/fix-formulas-once' && req.method === 'GET') {
+        if (!isAdminRole) return send(res, 403, { error: 'Chỉ quản trị' });
+        const exams = await loadExams();
+        const fixed = [];
+        for (const e of exams) {
+          if ((e.ownerId || 'admin') !== 'admin') continue;
+          const before = JSON.stringify([e.part1, e.part2, e.part3, e.part4]);
+          fixExamFormulas(e);
+          if (JSON.stringify([e.part1, e.part2, e.part3, e.part4]) !== before) fixed.push(e.id);
+        }
+        if (fixed.length) await saveExams(exams);
+        return send(res, 200, { ok: true, fixed });
+      }
       if (p === '/api/admin/student-codes' && req.method === 'GET') {
         const map = await loadStudentCodes();
         // Mã học sinh cũng theo quy tắc riêng tư theo chủ sở hữu như đề
@@ -5728,6 +5882,7 @@ module.exports = handler;
 module.exports.handler = handler;
 // Xuất thêm vài hàm để kiểm thử tự động (không ảnh hưởng chạy thật)
 module.exports.parseDocxExam = parseDocxExam;
+module.exports.fixFlatFormulas = fixFlatFormulas;
 module.exports.validateExam = validateExam;
 module.exports.cfbReadStream = cfbReadStream;
 module.exports.mtefToText = mtefToText;
