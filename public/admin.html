@@ -229,6 +229,18 @@
         <div style="flex:1;min-width:120px"><label for="mxGradeSel">Lớp</label><select id="mxGradeSel" style="margin:0"><option value="">— Chọn lớp —</option><option>Lớp 10</option><option>Lớp 11</option><option>Lớp 12</option><option value="__custom">Khác (tự nhập)…</option></select><input type="text" id="mxGradeCustom" placeholder="Nhập lớp" style="margin:6px 0 0;display:none"></div>
         <div style="flex:1;min-width:120px"><label for="mxDuration">Thời gian (phút)</label><input type="number" id="mxDuration" min="1" max="300" placeholder="45" style="margin:0"></div>
       </div>
+      <p class="muted" style="margin:12px 0 4px"><b>Thông tin in trên bản ma trận &amp; đặc tả</b> (ô nào để trống, bản Word/in sẽ ghi …):</p>
+      <div class="flex">
+        <div style="flex:1;min-width:150px"><label for="mxOrg">Tổ chuyên môn</label><input type="text" id="mxOrg" placeholder="Ví dụ: Tổ Vật lí" style="margin:0"></div>
+        <div style="flex:1;min-width:150px"><label for="mxExamType">Loại kiểm tra</label><input type="text" id="mxExamType" placeholder="Ví dụ: Cuối học kỳ I" style="margin:0"></div>
+        <div style="flex:1;min-width:150px"><label for="mxTiming">Thời điểm kiểm tra</label><input type="text" id="mxTiming" placeholder="Ví dụ: Cuối học kỳ I" style="margin:0"></div>
+      </div>
+      <div class="flex" style="margin-top:8px">
+        <div style="flex:1;min-width:150px"><label for="mxForm">Hình thức kiểm tra</label><input type="text" id="mxForm" placeholder="Để trống = tự suy theo cấu trúc đề" style="margin:0"></div>
+        <div style="flex:2;min-width:220px"><label for="mxScope">Phạm vi kiến thức</label><input type="text" id="mxScope" placeholder="Ví dụ: Vật lí nhiệt (16 tiết) và Khí lí tưởng (18 tiết)" style="margin:0"></div>
+      </div>
+      <label for="mxNote" style="margin-top:8px">Lưu ý dưới bảng ma trận tổng quát (không bắt buộc)</label>
+      <input type="text" id="mxNote" placeholder="Để trống thì bản in ghi …" style="margin:0">
       <p style="margin:10px 0 2px"><label style="font-weight:normal"><input type="checkbox" id="mxHasP4" style="width:auto;margin:0 6px 0 0">Đề có Phần IV (tự luận)</label></p>
       <p class="muted" style="margin:4px 0"><b>Cấu trúc đề</b> (số câu và tổng điểm từng phần):</p>
       <div class="flex">
