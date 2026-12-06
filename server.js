@@ -2396,6 +2396,13 @@ const mtef5ToText = (() => {
 const MT_PUA_MAP = {
   0xE901: '⩲', 0xE902: '⩱', 0xE903: '⩦', 0xE904: '⩤', 0xE90B: '⊇', 0xE90C: '⊆',
   0xE922: '⋚', 0xE92D: '⋛', 0xE932: '≲', 0xE933: '≳', 0xE98F: '·',
+  // 0xEC07/0xEC08: vạch đứng trái/phải của trị tuyệt đối |x| trong
+  // MathType (thiếu hai mã này, đề Toán có |AB|, |u| là báo "không tự
+  // chuyển được" — gặp thật ở file Test chương 2 ngày 06/12/2026, đối
+  // chiếu ảnh WMF kèm công thức: |A⃗B|=|C⃗D|, u⃗.v⃗=|u⃗|.|v⃗|.sin(u⃗; v⃗)).
+  0xEC07: '|', 0xEC08: '|',
+  // 0xEF00: ký tự giãn cách vô hình cùng họ 0xEF01–0xEF06 ở dưới.
+  0xEF00: ' ',
 };
 
 const T_END = 0, T_LINE = 1, T_CHAR = 2, T_TMPL = 3, T_PILE = 4, T_MATRIX = 5,
@@ -3693,9 +3700,17 @@ function parseDocxExam(buf, formMeta, opts) {
     if (part === 3 && (m = t.match(/^(?:đáp án|answer)\s*:\s*(.*)$/i))) {
       const raw = m[1].trim();
       if (!raw) fail(`Phần III Câu ${cur.num}: dòng "Đáp án:" chưa ghi giá trị đáp án`);
-      if (!/^[+-]?\d+([.,]\d+)?$/.test(raw.replace(/\s/g, '')))
+      let numRaw = raw;
+      if (!/^[+-]?\d+([.,]\d+)?$/.test(numRaw.replace(/\s/g, ''))) {
+        // Giáo viên hay ghi kèm đơn vị sau đáp án ("0,35 m.", "5 kg"):
+        // phần số ở đầu là đáp án thật, cắt đơn vị ở cuối rồi đọc lại
+        // (gặp thật ở file Test chương 2 ngày 06/12/2026: "0,35 m.").
+        const stripped = raw.replace(/^([+-]?\d+(?:[.,]\d+)?)\s*[a-zA-ZÀ-ỹđĐ°%][^0-9]*$/, '$1').trim();
+        if (stripped !== raw && /^[+-]?\d+([.,]\d+)?$/.test(stripped.replace(/\s/g, ''))) numRaw = stripped;
+      }
+      if (!/^[+-]?\d+([.,]\d+)?$/.test(numRaw.replace(/\s/g, '')))
         fail(`Phần III Câu ${cur.num}: đáp án "${raw}" không phải là số hợp lệ — hãy ghi một số (ví dụ: 6 hoặc 6,8)`);
-      cur.answer = parseNum(raw);
+      cur.answer = parseNum(numRaw);
       sink = null;
       continue;
     }
