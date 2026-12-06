@@ -3546,6 +3546,7 @@ function parseDocxExam(buf, formMeta, opts) {
   const autoBase = {};
   let part = 0;
   let cur = null;      // câu đang đọc
+  let pendingShared = ''; // dòng hướng dẫn dùng chung chờ gắn vào câu tiếp theo
   let curItem = null;  // ý đang đọc (Phần II)
   let sink = null;     // dòng tiếp nối thuộc về: 'question' | 'item' | 'option' | 'explanation'
   let curOptKey = null;
@@ -3783,6 +3784,18 @@ function parseDocxExam(buf, formMeta, opts) {
       part = target;
       continue;
     }
+    // Tiêu đề mục đánh số thường: "2. Trắc nghiệm đúng – sai (HS trả
+    // lời từ câu 1 đến câu 4)" — hay nằm giữa thân đề KHTN THCS ngay
+    // sau câu cuối của mục trước; trước đây bị dính vào phương án
+    // cuối của câu trước (kiểm tra vai trò học sinh 07/12/2026).
+    if (t && cur && (m = t.match(/^\d+\s*[.)]\s*(trắc nghiệm|tự luận)\b/i))) {
+      finishQuestion();
+      const tail = t.toLowerCase();
+      const target = /tự luận/.test(tail) ? 4 : /đúng\s*[–-]?\s*sai/.test(tail) ? 2 : /trả lời ngắn/.test(tail) ? 3 : 1;
+      if (partNums[target].length) break;
+      part = target;
+      continue;
+    }
     // Tiêu đề mục kiểu đề chính thức BGD: "A. Câu hỏi – Trả lời trắc
     // nghiệm", "B. Câu hỏi – Trả lời đúng/sai", "C. Câu hỏi – Trả lời
     // ngắn" — chữ cái A/B/C là thứ tự mục, không phải nhãn phương án.
@@ -3910,6 +3923,9 @@ function parseDocxExam(buf, formMeta, opts) {
       else if (part === 2) cur = { num, question: qStart[2], items: [], explanation: '' };
       else if (part === 3) cur = { num, question: qStart[2], answer: undefined, explanation: '' };
       else cur = { num, question: qStart[2], explanation: '' }; // Phần IV tự luận: chỉ có nội dung câu hỏi, không có đáp án máy chấm
+      // Dòng hướng dẫn dùng chung của nhóm câu (đã giữ lại khi đóng
+      // câu trước) thuộc về thân câu mới này.
+      if (pendingShared && cur.question) { cur.question = pendingShared + '\n' + cur.question; pendingShared = ''; }
       curItem = null; curOptKey = null; sink = 'question';
       attachImages(para); // hình nằm ngay trên dòng "Câu ..." thuộc về câu mới
       // Phương án dính ngay trên chính dòng câu hỏi (đề sưu tầm hay
@@ -3934,6 +3950,22 @@ function parseDocxExam(buf, formMeta, opts) {
       sink = 'explanation';
       continue;
     }
+    // Dòng hướng dẫn dùng chung cho NHÓM câu tiếp theo ("Đọc thông
+    // tin và trả lời các câu hỏi 15, 16 bên dưới…", "Dựa vào bảng số
+    // liệu…"): trước đây bị dính vào phương án/ý cuối của câu trước
+    // (đề GDKT&PL sưu tầm, kiểm tra vai trò học sinh 07/12/2026).
+    // Câu hiện tại đã đủ phương án/ý thì đóng câu và giữ dòng này để
+    // gắn vào đầu câu hỏi tiếp theo.
+    if (cur && ((part === 1 && cur.options && Object.keys(cur.options).length === 4) || (part === 2 && cur.items && cur.items.length === 4))
+        && /^(đọc|dựa vào|sử dụng|cho)\s+(thông tin|đoạn|bảng|hình|dữ kiện|văn bản|nội dung)/i.test(t)) {
+      finishQuestion();
+      pendingShared = t;
+      continue;
+    }
+    // Dòng kết thúc đề ("------ HẾT ------", có khi dính cả tên
+    // trường của đề tiếp theo trong file gộp nhiều đề): đóng câu
+    // đang đọc và bỏ qua dòng này, không dính vào ý cuối của câu.
+    if (cur && (/^[-–—\s]*hết[-–—\s.]*$/i.test(t) || (/^[-–—]{3,}/.test(t) && /hết/i.test(t)))) { finishQuestion(); continue; }
     // Phần II: nhiều ý a) b) c) d) dính liền trong MỘT đoạn (đề
     // GDKT&PL sưu tầm: "a) ... .b) ... .c) ... .d) ...") — cắt đoạn
     // thành từng ý tại các nhãn ý, mỗi ý thành một đoạn tổng hợp
@@ -4122,6 +4154,19 @@ function parseDocxExam(buf, formMeta, opts) {
     // đỏ/gạch chân mỗi chữ cái, mỗi nội dung hay cả hai đều tính như nhau).
     if (part === 1 && (m = t.match(/^([A-D])[.):]\s*/))) {
       let key = m[1];
+      // Dòng mang nhãn phương án nhưng nội dung là TIÊU ĐỀ MỤC ("B. TỰ
+      // LUẬN (3 ĐIỂM)" ở đề Công nghệ sưu tầm — tác giả đánh số mục tự
+      // luận trùng chữ cái phương án): nhãn đã thu rồi thì đây là tiêu
+      // đề mục chứ không phải phương án — chuyển phần theo từ khóa
+      // như các tiêu đề mục khác (vai trò học sinh 07/12/2026).
+      if (key in cur.options && /^(tự luận|trắc nghiệm|trả lời ngắn)\b/i.test(t.slice(m[0].length))) {
+        finishQuestion();
+        const tail = t.toLowerCase();
+        const target = /tự luận/.test(tail) ? 4 : /trả lời ngắn/.test(tail) ? 3 : 1;
+        if (partNums[target].length) break;
+        part = target;
+        continue;
+      }
       // Nhãn gõ trùng (đề sưu tầm gõ hai phương án cùng chữ "C.",
       // thiếu "D."): dòng mang nhãn đã thu rồi mà vẫn còn phương án
       // thiếu thì dòng này chính là phương án thiếu tiếp theo.
@@ -4183,7 +4228,7 @@ function parseDocxExam(buf, formMeta, opts) {
     }
     // Phần III: dòng đáp án — giá trị bắt buộc phải có và phải là một số
     // (chấp nhận thập phân dấu phẩy hoặc dấu chấm, có thể có dấu +/-).
-    if (part === 3 && (m = t.match(/^(?:đáp án|answer)\s*:\s*(.*)$/i))) {
+    if (part === 3 && (m = t.match(/^(?:đáp án|answer|tl)\s*:\s*(.*)$/i))) {
       const raw = m[1].trim();
       if (!raw) fail(`Phần III Câu ${cur.num}: dòng "Đáp án:" chưa ghi giá trị đáp án`);
       let numRaw = raw;
@@ -4300,6 +4345,17 @@ function parseDocxExam(buf, formMeta, opts) {
   // Công thức gõ phẳng trong file (Fe2+, H2SO4) -> chữ chỉ số đúng
   // (Fe²⁺, H₂SO₄) cho cả web lẫn bản in trộn đề.
   fixExamFormulas(examObj);
+  // Chuẩn hoá Unicode về dạng dựng sẵn (NFC): nhiều file sưu tầm gõ
+  // tiếng Việt dạng tách dấu (NFD — chữ cái + dấu tổ hợp rời) làm dấu
+  // thanh hiển thị lơ lửng/tách rời trên trang thi (kiểm tra vai trò
+  // học sinh 07/12/2026 ở đề Toán và Lý sưu tầm).
+  const nfcWalk = (o) => {
+    if (typeof o === 'string') return o.normalize('NFC');
+    if (Array.isArray(o)) return o.map(nfcWalk);
+    if (o && typeof o === 'object') { for (const k of Object.keys(o)) o[k] = nfcWalk(o[k]); return o; }
+    return o;
+  };
+  for (const pk of ['part1', 'part2', 'part3', 'part4']) if (Array.isArray(examObj[pk])) examObj[pk] = nfcWalk(examObj[pk]);
   return examObj;
 }
 
