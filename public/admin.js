@@ -124,9 +124,9 @@ async function showPanel() {
     $('usersCard').style.display = 'none';
     $('userListCard').style.display = 'none';
     $('usageBar').style.display = 'none';
-    // Giáo viên thường: bỏ ô tích, hiện luôn form tạo mã cho HS.
-    $('scEnableLabel').style.display = 'none';
-    $('scBody').style.display = 'block';
+    // Form tạo mã cho HS hiện luôn khi mở thẻ — trước đây phía quản
+    // trị còn một ô tích "Dùng mã học sinh…" chỉ để hiện form, thừa
+    // một bước (anh Sinh chỉ ra 06/12/2026); ô tích đã bỏ hẳn.
     if (!savedTab) switchTab('upload');
   }
   renderExams();
@@ -406,14 +406,12 @@ window.saveCodeSettings = async (id) => {
 
 // ----- Mã học sinh: nạp danh sách, xem và xoá mã -----
 let stuCodesCache = [];
-$('scEnable').addEventListener('change', (e) => { $('scBody').style.display = e.target.checked ? 'block' : 'none'; });
 async function loadStudentCodes() {
   try {
     stuCodesCache = await api('/api/admin/student-codes');
     $('stuCodeList').innerHTML = stuCodesCache.length
       ? `<p style="margin:4px 0">Đã cấp <b>${stuCodesCache.length}</b> mã:</p>` + stuCodesCache.map((s) => `<div>${esc(s.name)} — ${esc(s.className)} — mã <b>${s.code}</b> <button class="btn danger small" onclick="delStudentCode('${s.code}')">Xoá</button></div>`).join('')
       : 'Chưa cấp mã nào.';
-    if (stuCodesCache.length) { $('scEnable').checked = true; $('scBody').style.display = 'block'; }
   } catch (e) { $('stuCodeList').textContent = 'Không tải được danh sách mã: ' + e.message; }
 }
 $('stuImportBtn').addEventListener('click', async () => {
