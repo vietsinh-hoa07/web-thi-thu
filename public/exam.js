@@ -530,6 +530,21 @@ document.getElementById('examForm').addEventListener('change', async (e) => {
 });
 
 function renderQuestions() {
+  // Tiêu đề các phần theo CẤU TRÚC THẬT của đề: phần nào đề không có
+  // thì ẩn hẳn thẻ của phần đó; số điểm tính theo số câu thật (trước
+  // đây exam.html in cứng 4,5/4,0/1,5 của dạng chuẩn 18–4–6 nên đề
+  // Sử/Địa chỉ có 2 phần vẫn hiện tiêu đề Phần III trống, đề 24 câu
+  // Phần I vẫn ghi 4,5 điểm — kiểm tra vai trò học sinh 07/12/2026).
+  const fmtPts = (v) => (Math.round(v * 100) / 100).toString().replace('.', ',');
+  const setHead = (pid, label, n, per) => {
+    const card = document.getElementById(pid).closest('.card');
+    if (!n) { card.style.display = 'none'; return; }
+    card.style.display = '';
+    card.querySelector('h2').textContent = `${label} (${fmtPts(n * per)} điểm)`;
+  };
+  setHead('part1', 'Phần I. Trắc nghiệm nhiều phương án lựa chọn', disp.part1.length, 0.25);
+  setHead('part2', 'Phần II. Trắc nghiệm đúng – sai', disp.part2.length, 1);
+  setHead('part3', 'Phần III. Trả lời ngắn', disp.part3.length, 0.25);
   document.getElementById('part1').innerHTML = disp.part1.map((q, d) => `
     <div class="q"><div class="qtext">Câu ${d + 1}. ${esc(q.question)}</div>${imgHtml(q)}
     ${q.options.map((op, oi) => `<label class="opt"><input type="radio" name="p1_${d}" value="${op.key}"> <b>${SHUFFLE_LETTERS[oi]}.</b> ${esc(op.text)}</label>`).join('')}
@@ -627,6 +642,34 @@ function startAttempt(saved) {
     tickTimer();
   }
   saveAttempt();
+}
+
+// Đề bật mã học sinh: học sinh gõ đủ 6 số của mã thì tra cứu ngay và
+// hiện họ tên + lớp vào hai ô (đang khóa gõ) — đúng như dòng hướng
+// dẫn "họ tên và lớp sẽ tự hiện" ghi trên trang. Trước đây phải bấm
+// "Bắt đầu làm bài" hai ô mới hiện, học sinh tưởng mã chưa đúng dù
+// hệ thống đã nhận (kiểm tra vai trò học sinh 07/12/2026).
+{
+  const scEl = document.getElementById('studentCode');
+  if (scEl) scEl.addEventListener('input', async () => {
+    if (!exam || !exam.requireCode || previewMode) return;
+    const code = scEl.value.trim();
+    const nameEl = document.getElementById('name');
+    const classEl = document.getElementById('className');
+    if (!/^\d{6}$/.test(code)) { nameEl.value = ''; classEl.value = ''; return; }
+    try {
+      const r = await fetch('/api/student-code/lookup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || 'Mã học sinh không đúng');
+      if (scEl.value.trim() !== code) return; // mã đã bị sửa trong lúc chờ tra
+      nameEl.value = d.name;
+      classEl.value = d.className;
+      document.getElementById('introErr').textContent = '';
+    } catch (e) {
+      nameEl.value = ''; classEl.value = '';
+      document.getElementById('introErr').textContent = e.message;
+    }
+  });
 }
 
 document.getElementById('startBtn').addEventListener('click', async () => {
