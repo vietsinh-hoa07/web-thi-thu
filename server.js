@@ -3491,7 +3491,13 @@ function parseDocxExam(buf, formMeta, opts) {
       const data = entryName ? entries.get(entryName) : null;
       if (!data) continue; // quan hệ không trỏ tới file hình trong gói — bỏ qua
       const ext = (entryName.split('.').pop() || '').toLowerCase();
-      if (!IMG_TYPES[ext]) fail(`${partName} Câu ${cur.num}: định dạng file hình ".${ext}" không được hỗ trợ — chỉ nhận png, jpg, jpeg, gif, webp`);
+      if (!IMG_TYPES[ext]) {
+        // Hình định dạng lạ (hay gặp .emf ở đề sưu tầm): bỏ qua hình đó
+        // kèm cảnh báo thay vì làm hỏng cả lần tải đề (trước đây báo lỗi
+        // và chặn luôn — gặp thật ở đề Toán Sở Ninh Bình 06/12/2026).
+        warnings.push(`${partName} Câu ${cur.num}: đã bỏ qua 1 hình định dạng .${ext} vì web không hiển thị được định dạng này — thầy/cô vào trang sửa đề thay hình đó bằng bản PNG/JPG`);
+        continue;
+      }
       let imgData = data, imgExt = ext;
       if (data.length > MAX_IMAGE_BYTES) {
         // Hình quá lớn: web tự giảm dung lượng (giải mã PNG/JPEG rồi nén
@@ -3573,9 +3579,24 @@ function parseDocxExam(buf, formMeta, opts) {
       part = (rn === 'i' || rn === '1') ? 1 : (rn === 'ii' || rn === '2') ? 2 : (rn === 'iii' || rn === '3') ? 3 : 4;
       continue;
     }
+    // Phần đáp án / lời giải ở cuối file (đề sưu tầm hay có "PHẦN ĐÁP
+    // ÁN", "HƯỚNG DẪN GIẢI/CHẤM", "BẢNG ĐÁP ÁN" sau phần câu hỏi): tới
+    // đó là hết thân đề — dừng đọc, kẻo các dòng "Câu 1:" trong phần
+    // lời giải bị đọc thành câu hỏi mới. Chỉ dừng khi đã đọc được ít
+    // nhất một câu; dòng "Đáp án: <số>" của Phần III không khớp các mẫu
+    // này (đòi cụm từ đầy đủ, hoặc cả dòng chỉ gồm chữ "Đáp án").
+    if (t && (part1.length || part2.length || part3.length || part4.length || cur) &&
+        (/^(?:phần\s+đáp án|đáp án\s+(?:và|&)|hướng dẫn\s+(?:giải|chấm)|lời giải chi tiết|bảng đáp án)\b/i.test(t) || /^đáp án\s*:?\s*$/i.test(t))) {
+      finishQuestion();
+      break;
+    }
     // Phần thông tin đề (trước PHẦN I)
     if (part === 0) {
-      if ((m = t.match(/^tiêu đề\s*:\s*(.+)$/i))) meta.title = m[1].trim();
+      // File không có dòng tiêu đề "PHẦN I" (rất hay gặp ở đề sưu tầm
+      // kiểu cũ): gặp nhãn câu hỏi đầu tiên thì coi như đã vào Phần I,
+      // thay vì bỏ qua mọi câu rồi báo "không đọc được câu nào".
+      if (/^(?:câu|question)\s+\d+(?:\s*[.):]|\s)/i.test(t)) part = 1;
+      else if ((m = t.match(/^tiêu đề\s*:\s*(.+)$/i))) meta.title = m[1].trim();
       else if ((m = t.match(/^môn\s*:\s*(.+)$/i))) meta.subject = m[1].trim();
       else if ((m = t.match(/^lớp\s*:\s*(.+)$/i))) meta.grade = m[1].trim();
       // Dòng "Mã đề:" trong file nguồn có khi dính liền "Họ và tên: ..."
@@ -3584,10 +3605,11 @@ function parseDocxExam(buf, formMeta, opts) {
       else if ((m = t.match(/^mã đề\s*:\s*(.+)$/i))) meta.code = m[1].trim().split(/\s*họ và tên/i)[0].split(/\s{2,}/)[0].trim();
       else if ((m = t.match(/^thời gian\s*\(phút\)\s*:\s*(\d+)/i))) meta.durationMinutes = parseInt(m[1], 10);
       else if ((m = t.match(/^id đề\s*:\s*(.+)$/i))) meta.id = m[1].trim();
-      continue;
+      if (part === 0) continue; // vẫn ở phần thông tin: bỏ qua đoạn này
+      // part vừa chuyển thành 1 ở trên: rơi xuống xử lý câu hỏi bên dưới
     }
     // Bắt đầu câu mới ("Câu 1." / "Câu 1:" — đề tiếng Anh: "Question 1.")
-    if (t && (m = t.match(/^(?:câu|question)\s+(\d+)\s*[.):]\s*(.*)$/i))) {
+    if (t && (m = t.match(/^(?:câu|question)\s+(\d+)(?:\s*[.):]\s*|\s+)(.*)$/i))) {
       finishQuestion();
       const num = parseInt(m[1], 10);
       if (part === 1) cur = { num, question: m[2], options: {}, marks: {}, explanation: '' };
@@ -3604,7 +3626,7 @@ function parseDocxExam(buf, formMeta, opts) {
     attachImages(para);
     if (!t) continue;
     // Dòng hướng dẫn giải (cả 3 phần; đề tiếng Anh: "Explanation:" / "Solution:")
-    if ((m = t.match(/^(?:lời giải|explanation|solution)\s*:\s*(.*)$/i))) {
+    if ((m = t.match(/^(?:lời giải|explanation|solution)(?:\s*[:.]\s*|\s*$)(.*)$/i))) {
       cur.explanation = m[1];
       sink = 'explanation';
       continue;
@@ -3625,6 +3647,10 @@ function parseDocxExam(buf, formMeta, opts) {
       const found = [];
       let lm;
       while ((lm = labelRe.exec(t))) found.push({ key: lm[1], letterStart: lm.index });
+      // Nhãn A trần ở đầu dòng, thiếu dấu "." ("A <công thức> B. ..." —
+      // đề Chuyên Phan Bội Châu 06/12/2026, Câu 1–2): chỉ nhận khi A
+      // đứng ngay đầu dòng và nhãn đầu tiên tìm được là B.
+      if (expect === 'A' && found.length && found[0].key === 'B' && /^A\s/.test(t)) found.unshift({ key: 'A', letterStart: 0 });
       if (found.length && found[0].key === expect && found[0].letterStart === 0) {
         const chain = [found[0]];
         for (let k = KEYS.indexOf(expect) + 1; k < 4; k++) {
@@ -3643,10 +3669,15 @@ function parseDocxExam(buf, formMeta, opts) {
             const segText = t.slice(prevTxt, cands[ci].letterStart).trim();
             // Chỉ coi là nhãn ma khi đoạn bị cắt là một mẩu CHỮ ngắn
             // ("Điểm", "câu", "trường hợp") — đoạn là công thức ngắn
-            // (có số hoặc dấu toán như = + | −) thì là nhãn thật,
-            // vd "|A⃗B|=|C⃗D|." dài đúng 12 ký tự mà vẫn là đáp án C
-            // của Câu 2 đề Test chương 2.
-            if (segText.length > 12 || /[0-9=+*\/^|<>≤≥×÷√−-]/.test(segText)) break;
+            // (có số hoặc dấu toán như = + | − ⊥ ∠, chữ Hy Lạp...) thì
+            // là nhãn thật, vd "|A⃗B|=|C⃗D|." dài đúng 12 ký tự mà vẫn
+            // là đáp án C của Câu 2 đề Test chương 2. Đoạn kết thúc
+            // bằng dấu chấm cũng là nhãn thật: phương án trước kết
+            // câu bằng "." rồi nhãn sau dính liền ("A. AC⊥SD.B. ..." —
+            // đề Sở Bà Rịa – Vũng Tàu 06/12/2026: chốt chặn cũ tưởng
+            // "AC⊥SD." là mẩu chữ nên nhảy tới nhãn B ma ở cuối dòng
+            // "…SB.", làm cả dòng dính thành một phương án).
+            if (segText.length > 12 || /[0-9=+*\/^|<>≤≥×÷√−-⊥∥∠°Δ→⇒∈⊂∪∩α-ωΑ-Ω]/.test(segText) || /[.!?…]$/.test(segText)) break;
             pick = cands[ci + 1];
           }
           // Chốt chặn thứ hai: nhãn của phương án SAU NỮA cũng có thể
@@ -3657,7 +3688,7 @@ function parseDocxExam(buf, formMeta, opts) {
           // có dấu chấm cuối) — khi đó dừng chuỗi, phần còn lại của
           // dòng thuộc về phương án hiện tại.
           const segPrev = t.slice(prevTxt, pick.letterStart).trim();
-          if (segPrev.length <= 12 && !/[0-9=+*\/^|<>≤≥×÷√−-]/.test(segPrev) && !/[.!?…]$/.test(segPrev)) break;
+          if (segPrev.length <= 12 && !/[0-9=+*\/^|<>≤≥×÷√−-⊥∥∠°Δ→⇒∈⊂∪∩α-ωΑ-Ω]/.test(segPrev) && !/[.!?…]$/.test(segPrev)) break;
           chain.push(pick);
         }
         const segs = chain.map((L, i) => {
@@ -3977,8 +4008,8 @@ function renderPrintExam(exam) {
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <style>
   body { font-family: "Times New Roman", Times, serif; font-size: 14pt; line-height: 1.45; color: #000; margin: 24px auto; max-width: 820px; padding: 0 16px; }
-  .vo { position: relative; display: inline-block; line-height: 1; }
-  .vo::after { position: absolute; left: 50%; transform: translateX(-50%); top: -0.52em; font-size: 0.68em; line-height: 1; }
+  .vo { position: relative; display: inline-block; line-height: 1; padding-top: 0.5em; margin-top: -0.5em; }
+  .vo::after { position: absolute; left: 50%; transform: translateX(-50%); top: 0.02em; font-size: 0.68em; line-height: 1; }
   .vo-arr::after { content: '→'; font-weight: 700; }
   .vo-hat::after { content: '^'; }
   .vo-til::after { content: '~'; }
@@ -4314,30 +4345,39 @@ function renderPrintMatrix(m) {
   th, td { border: 1px solid #000; padding: 4px 6px; vertical-align: middle; font-size: 11pt; overflow-wrap: break-word; }
   td.c, th.c { text-align: center; }
   .toolbar { text-align: right; margin-bottom: 8px; }
+  /* Bảng ma trận/đặc tả rất rộng (khổ A4 NGANG): trên màn hình điện
+     thoại dọc, ép bảng vào bề ngang màn hình làm mọi cột hẹp tới mức
+     chữ xếp dọc từng ký tự (bạn báo 06/12/2026 "Bản in ma trận lỗi —
+     xoay ngang đi"). Cho khung bảng cuộn ngang với bề rộng tối thiểu
+     như khổ ngang để đọc được; khi in/PDF vẫn nằm ngang A4 đầy đủ. */
+  .twrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .hint { font-family: Arial, sans-serif; font-size: 10.5pt; background: #fff7ed; border: 1px solid #fdba74; border-radius: 8px; padding: 8px 10px; margin: 0 0 10px; }
+  @media screen { .twrap table { min-width: 1180px; margin: 0; } }
   @page { size: A4 landscape; margin: 12mm 10mm; }
-  @media print { body { margin: 0; } .toolbar { display: none; } }
+  @media print { body { margin: 0; } .toolbar { display: none; } .hint { display: none; } .twrap { overflow: visible; } }
 </style>
 </head>
 <body>
 <div class="toolbar"><button type="button" onclick="window.print()">🖨 In / Lưu PDF</button></div>
+<p class="hint">📱 Bảng theo khổ A4 ngang: trên điện thoại, bạn vuốt ngang trong khung bảng để xem hết các cột; khi bấm In / Lưu PDF, bảng tự nằm ngang đúng khổ giấy.</p>
 <p class="org">${esc(mxDots(m.org))}</p>
 <h1>Ma trận và bản đặc tả kiểm tra ${esc(et)} – Môn ${esc(subj)}${gn ? ' ' + gn : ''}</h1>
 <h2>I. Ma trận</h2>
 ${intro}
-<table><colgroup><col style="width:3%"><col style="width:10%"><col style="width:13%">${cx.PARTS.map(() => '<col style="width:' + (57.5 / (3 * cx.PARTS.length)) + '%"><col style="width:' + (57.5 / (3 * cx.PARTS.length)) + '%"><col style="width:' + (57.5 / (3 * cx.PARTS.length)) + '%">').join('')}<col style="width:5.5%"><col style="width:5.5%"><col style="width:5.5%"></colgroup>
+<div class="twrap"><table><colgroup><col style="width:3%"><col style="width:10%"><col style="width:13%">${cx.PARTS.map(() => '<col style="width:' + (57.5 / (3 * cx.PARTS.length)) + '%"><col style="width:' + (57.5 / (3 * cx.PARTS.length)) + '%"><col style="width:' + (57.5 / (3 * cx.PARTS.length)) + '%">').join('')}<col style="width:5.5%"><col style="width:5.5%"><col style="width:5.5%"></colgroup>
 ${lvHead('Mức độ đánh giá')}
 ${mxBody}
 ${mxFoot}
-</table>
+</table></div>
 <p class="note">Lưu ý: ${esc(mxDots(m.note))}</p>
 ${dist ? `<p class="note">${esc(dist)}</p>` : ''}
 ${notation ? `<p class="note">${esc(notation)}</p>` : ''}
 <h2>II. Bản đặc tả đề kiểm tra ${esc(et)} – ${esc(subj)}${gn ? ' ' + gn : ''}</h2>
-<table><colgroup><col style="width:2.5%"><col style="width:7%"><col style="width:9%"><col style="width:34%">${cx.PARTS.map(() => '<col style="width:' + (47.5 / (3 * cx.PARTS.length)) + '%"><col style="width:' + (47.5 / (3 * cx.PARTS.length)) + '%"><col style="width:' + (47.5 / (3 * cx.PARTS.length)) + '%">').join('')}</colgroup>
+<div class="twrap"><table><colgroup><col style="width:2.5%"><col style="width:7%"><col style="width:9%"><col style="width:34%">${cx.PARTS.map(() => '<col style="width:' + (47.5 / (3 * cx.PARTS.length)) + '%"><col style="width:' + (47.5 / (3 * cx.PARTS.length)) + '%"><col style="width:' + (47.5 / (3 * cx.PARTS.length)) + '%">').join('')}</colgroup>
 ${specHead}
 ${specBody}
 ${specFoot}
-</table>
+</table></div>
 <p class="note">Tổng mức độ toàn đề: ${MX_LEVELS.map(([lv, name]) => `${cx.levelLenh[lv]} lệnh ${name}`).join(' – ')} = ${MX_LEVELS.map(([lv]) => mxFmt(cx.pct[lv]) + '%').join(' – ')}.</p>
 </body>
 </html>`;
