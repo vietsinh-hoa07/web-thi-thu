@@ -4254,7 +4254,7 @@ function renderPrintMatrix(m) {
 <h1>Ma trận và bản đặc tả kiểm tra ${esc(et)} – Môn ${esc(subj)}${gn ? ' ' + gn : ''}</h1>
 <h2>I. Ma trận</h2>
 ${intro}
-<table><colgroup><col style="width:3%"><col style="width:10%"><col style="width:13%">${cx.PARTS.map(() => '<col span="3" style="width:' + (57.5 / cx.PARTS.length) + '%">').join('')}<col style="width:5.5%"><col style="width:5.5%"><col style="width:5.5%"></colgroup>
+<table><colgroup><col style="width:3%"><col style="width:10%"><col style="width:13%">${cx.PARTS.map(() => '<col style="width:' + (57.5 / (3 * cx.PARTS.length)) + '%"><col style="width:' + (57.5 / (3 * cx.PARTS.length)) + '%"><col style="width:' + (57.5 / (3 * cx.PARTS.length)) + '%">').join('')}<col style="width:5.5%"><col style="width:5.5%"><col style="width:5.5%"></colgroup>
 ${lvHead('Mức độ đánh giá')}
 ${mxBody}
 ${mxFoot}
@@ -4263,7 +4263,7 @@ ${mxFoot}
 ${dist ? `<p class="note">${esc(dist)}</p>` : ''}
 ${notation ? `<p class="note">${esc(notation)}</p>` : ''}
 <h2>II. Bản đặc tả đề kiểm tra ${esc(et)} – ${esc(subj)}${gn ? ' ' + gn : ''}</h2>
-<table><colgroup><col style="width:3%"><col style="width:9%"><col style="width:11%"><col style="width:23%">${cx.PARTS.map(() => '<col span="3" style="width:' + (54 / cx.PARTS.length) + '%">').join('')}</colgroup>
+<table><colgroup><col style="width:2.5%"><col style="width:7%"><col style="width:9%"><col style="width:34%">${cx.PARTS.map(() => '<col style="width:' + (47.5 / (3 * cx.PARTS.length)) + '%"><col style="width:' + (47.5 / (3 * cx.PARTS.length)) + '%"><col style="width:' + (47.5 / (3 * cx.PARTS.length)) + '%">').join('')}</colgroup>
 ${specHead}
 ${specBody}
 ${specFoot}
@@ -4382,15 +4382,15 @@ function buildMatrixDocx(m) {
     + '<w:tr>' + labelCellX('Tỉ lệ %', 3, 420 + 1450 + 1850) + footCellsX((part, lv) => totP > 0 ? Math.round(cx.partLevel[part][lv] * mxPerCmdPoints(cx, part) / totP * 100) : 0, lvW)
     + wCell('', { ...SZ, w: 780 }) + wCell('', { ...SZ, w: 780 }) + wCell(100, { ...C, ...SZ, bold: 1, w: 800 }) + '</w:tr>';
   // ===== Bảng đặc tả theo Phụ lục CV 7991 =====
-  const lvW2 = Math.floor((15698 - 420 - 1300 - 1600 - 3300) / (3 * nP));
-  const wS = [420, 1300, 1600, 3300, ...cx.PARTS.flatMap(() => [lvW2, lvW2, lvW2])];
+  const lvW2 = Math.floor((15698 - 340 - 1000 - 1200 - 5400) / (3 * nP));
+  const wS = [340, 1000, 1200, 5400, ...cx.PARTS.flatMap(() => [lvW2, lvW2, lvW2])];
   const specHeadX = (() => {
-    const r1 = '<w:tr>' + wCell('TT', { ...C, ...SZ, bold: 1, vMerge: 'restart', w: 420 })
-      + wCell('Chủ đề/Chương', { ...C, ...SZ, bold: 1, vMerge: 'restart', w: 1300 })
-      + wCell('Nội dung/đơn vị kiến thức', { ...C, ...SZ, bold: 1, vMerge: 'restart', w: 1600 })
-      + wCell('Yêu cầu cần đạt', { ...C, ...SZ, bold: 1, vMerge: 'restart', w: 3300 })
+    const r1 = '<w:tr>' + wCell('TT', { ...C, ...SZ, bold: 1, vMerge: 'restart', w: 340 })
+      + wCell('Chủ đề/Chương', { ...C, ...SZ, bold: 1, vMerge: 'restart', w: 1000 })
+      + wCell('Nội dung/đơn vị kiến thức', { ...C, ...SZ, bold: 1, vMerge: 'restart', w: 1200 })
+      + wCell('Yêu cầu cần đạt', { ...C, ...SZ, bold: 1, vMerge: 'restart', w: 5400 })
       + wCell('Số câu hỏi ở các mức độ đánh giá', { ...C, ...SZ, bold: 1, span: 3 * nP, w: lvW2 * 3 * nP }) + '</w:tr>';
-    const cont4 = wCell('', { vMerge: 'cont', w: 420 }) + wCell('', { vMerge: 'cont', w: 1300 }) + wCell('', { vMerge: 'cont', w: 1600 }) + wCell('', { vMerge: 'cont', w: 3300 });
+    const cont4 = wCell('', { vMerge: 'cont', w: 340 }) + wCell('', { vMerge: 'cont', w: 1000 }) + wCell('', { vMerge: 'cont', w: 1200 }) + wCell('', { vMerge: 'cont', w: 5400 });
     const r2 = '<w:tr>' + cont4 + cx.PARTS.map(([part]) => wCell(part === 'p4' ? 'Tự luận' : 'TNKQ', { ...C, ...SZ, bold: 1, span: 3, w: lvW2 * 3 })).join('') + '</w:tr>';
     const r3 = '<w:tr>' + cont4 + cx.PARTS.map(([part]) => wCell(part === 'p4' ? '' : MX_FORM_LABEL[part], { ...C, ...SZ, bold: 1, span: 3, w: lvW2 * 3 })).join('') + '</w:tr>';
     const r4 = '<w:tr>' + cont4 + cx.PARTS.map(() => MX_LEVELS.map(([lv]) => wCell(MX_SHORT[lv], { ...C, ...SZ, bold: 1, w: lvW2 })).join('')).join('') + '</w:tr>';
@@ -4399,15 +4399,15 @@ function buildMatrixDocx(m) {
   const specRowsX = cx.rows.map((r, i) => {
     const paras = [];
     for (const [lv] of MX_LEVELS) if (mxRowHasLevel(cx, i, lv)) paras.push(...mxSpecParasCV(r, lv));
-    return '<w:tr>' + wCell(i + 1, { ...C, ...SZ, w: 420 })
-      + topicCellX(r, i, 1300)
-      + wCell(r.unit.trim() || '…', { ...SZ, w: 1600 })
-      + wCellParas(paras.length ? paras : [{ t: '…' }], { ...SZ, w: 3300 })
+    return '<w:tr>' + wCell(i + 1, { ...C, ...SZ, w: 340 })
+      + topicCellX(r, i, 1000)
+      + wCell(r.unit.trim() || '…', { ...SZ, w: 1200 })
+      + wCellParas(paras.length ? paras : [{ t: '…' }], { ...SZ, w: 5400 })
       + cx.PARTS.map(([part]) => MX_LEVELS.map(([lv]) => wCell(mxShortCodes(cx, i, part, lv), { ...C, ...SZ, w: lvW2 })).join('')).join('') + '</w:tr>';
   }).join('');
-  const specFootX = '<w:tr>' + labelCellX('Tổng số câu', 4, 420 + 1300 + 1600 + 3300) + footCellsX((part, lv) => cx.partLevel[part][lv] || '', lvW2) + '</w:tr>'
-    + '<w:tr>' + labelCellX('Tổng số điểm', 4, 420 + 1300 + 1600 + 3300) + footCellsX((part, lv) => mxFmt(cx.partLevel[part][lv] * mxPerCmdPoints(cx, part)), lvW2) + '</w:tr>'
-    + '<w:tr>' + labelCellX('Tỉ lệ %', 4, 420 + 1300 + 1600 + 3300) + footCellsX((part, lv) => totP > 0 ? Math.round(cx.partLevel[part][lv] * mxPerCmdPoints(cx, part) / totP * 100) : 0, lvW2) + '</w:tr>';
+  const specFootX = '<w:tr>' + labelCellX('Tổng số câu', 4, 340 + 1000 + 1200 + 5400) + footCellsX((part, lv) => cx.partLevel[part][lv] || '', lvW2) + '</w:tr>'
+    + '<w:tr>' + labelCellX('Tổng số điểm', 4, 340 + 1000 + 1200 + 5400) + footCellsX((part, lv) => mxFmt(cx.partLevel[part][lv] * mxPerCmdPoints(cx, part)), lvW2) + '</w:tr>'
+    + '<w:tr>' + labelCellX('Tỉ lệ %', 4, 340 + 1000 + 1200 + 5400) + footCellsX((part, lv) => totP > 0 ? Math.round(cx.partLevel[part][lv] * mxPerCmdPoints(cx, part) / totP * 100) : 0, lvW2) + '</w:tr>';
   const dist = mxTopicDistLine(cx);
   const notation = mxNotationLine(cx);
   const footLine = 'Tổng mức độ toàn đề: ' + MX_LEVELS.map(([lv, name]) => `${cx.levelLenh[lv]} lệnh ${name}`).join(' – ')
