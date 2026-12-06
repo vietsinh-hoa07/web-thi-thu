@@ -142,8 +142,7 @@
     <div class="card card-tint-amber">
       <h3 style="cursor:pointer" class="acct-h" onclick="toggleCardBody('stuCodeBody', this)">🔑 Tạo mã cho HS (chống nhập hộ) <span class="exam-chev">▸</span></h3>
       <div id="stuCodeBody" style="display:none">
-      <p style="margin:4px 0"><label id="scEnableLabel" style="font-weight:normal"><input type="checkbox" id="scEnable" style="width:auto;margin:0 6px 0 0">Dùng mã học sinh để chống thi hộ — không tích thì học sinh vẫn thi bình thường bằng họ tên + lớp</label></p>
-      <div id="scBody" style="display:none">
+      <div id="scBody">
       <p class="muted"><b>Không tạo mã, học sinh vẫn vào thi bình thường</b> bằng họ tên và lớp như mọi khi. Tạo mã chỉ để <b>chống thi hộ</b>: nạp danh sách lớp một lần — mỗi dòng một học sinh theo dạng <b>Họ tên | Lớp</b> (hoặc chỉ họ tên rồi chọn lớp mặc định bên dưới), mỗi học sinh nhận một mã 6 số. Đề nào bật "Bắt buộc mã học sinh" (trong tab Cài đặt đề) thì học sinh phải nhập mã, họ tên và lớp tự hiện theo mã, không gõ hộ nhau được. Đề nào không bật thì không cần mã.</p>
       <div class="flex" style="align-items:flex-end">
         <div style="flex:1;min-width:220px"><label for="stuCodeClass">Lớp mặc định (khi dòng không ghi lớp)</label>
