@@ -703,55 +703,59 @@ function renderExams() {
         <button class="btn secondary small" onclick="toggleExam('${e.id}', ${!e.active})">${e.active ? 'Tắt đề' : 'Bật đề'}</button>
         <button class="btn danger small" onclick="deleteExam('${e.id}')">Xoá đề</button>
       </div>
-      <div class="flex" style="margin-top:6px;align-items:center">
-        <select id="ansMode_${e.id}" onchange="ansModeChanged('${e.id}')" style="max-width:250px;margin:0">
+      <div class="exam-settings">
+      <div class="set-row">
+        <span class="set-label">Đáp án:</span>
+        <select id="ansMode_${e.id}" onchange="ansModeChanged('${e.id}')" style="margin:0">
           <option value="off" ${e.showAnswers === 'off' || !e.showAnswers ? 'selected' : ''}>Không cho xem đáp án</option>
           <option value="immediate" ${e.showAnswers === 'immediate' ? 'selected' : ''}>Cho xem ngay sau khi nộp</option>
           <option value="scheduled" ${e.showAnswers === 'scheduled' ? 'selected' : ''}>Cho xem từ thời điểm…</option>
         </select>
-        <input type="datetime-local" id="ansAt_${e.id}" value="${toLocalInput(e.answersReleaseAt)}" onchange="saveAnswerSettings('${e.id}')" style="max-width:230px;margin:0;${e.showAnswers === 'scheduled' ? '' : 'display:none'}">
+        <input type="datetime-local" id="ansAt_${e.id}" value="${toLocalInput(e.answersReleaseAt)}" onchange="saveAnswerSettings('${e.id}')" style="margin:0;${e.showAnswers === 'scheduled' ? '' : 'display:none'}">
         <span id="ansMinWrap_${e.id}" style="align-items:center;gap:6px;${e.showAnswers && e.showAnswers !== 'off' ? 'display:flex' : 'display:none'}">
           <span class="muted">Điểm tối thiểu để xem:</span>
           <input type="text" inputmode="decimal" id="ansMin_${e.id}" value="${e.answersMinScore ?? ''}" placeholder="VD: 8,5" onchange="saveAnswerSettings('${e.id}')" style="max-width:110px;margin:0">
         </span>
         <span class="muted" id="ansMsg_${e.id}"></span>
       </div>
-      <div class="flex" style="margin-top:6px;align-items:center">
-        <select id="shuffleSel_${e.id}" onchange="saveShuffleSettings('${e.id}')" style="max-width:250px;margin:0">
+      <div class="set-row">
+        <span class="set-label">Đảo đề:</span>
+        <select id="shuffleSel_${e.id}" onchange="saveShuffleSettings('${e.id}')" style="margin:0">
           <option value="off" ${!e.shuffle ? 'selected' : ''}>Không đảo</option>
           <option value="on" ${e.shuffle ? 'selected' : ''}>Đảo thứ tự câu và đáp án</option>
         </select>
         <span class="muted" id="shuffleMsg_${e.id}"></span>
       </div>${e.active ? '' : `
-      <div class="flex" style="margin-top:6px;align-items:center">
-        <span class="muted">⏰ Lịch mở đề:</span>
-        <input type="datetime-local" id="openAt_${e.id}" value="${toLocalInput(e.openAt)}" style="max-width:230px;margin:0">
+      <div class="set-row">
+        <span class="set-label">⏰ Lịch mở đề:</span>
+        <input type="datetime-local" id="openAt_${e.id}" value="${toLocalInput(e.openAt)}" style="margin:0">
         <button class="btn secondary small" onclick="saveOpenSchedule('${e.id}')">Đặt lịch mở</button>
         ${e.openAt ? `<button class="btn secondary small" onclick="clearOpenSchedule('${e.id}')">Huỷ lịch</button>` : ''}
         <span class="muted" id="openMsg_${e.id}"></span>
       </div>`}${e.active ? `
-      <div class="flex" style="margin-top:6px;align-items:center">
-        <span class="muted">⏰ Lịch tắt đề:</span>
-        <input type="datetime-local" id="closeAt_${e.id}" value="${toLocalInput(e.closeAt)}" style="max-width:230px;margin:0">
+      <div class="set-row">
+        <span class="set-label">⏰ Lịch tắt đề:</span>
+        <input type="datetime-local" id="closeAt_${e.id}" value="${toLocalInput(e.closeAt)}" style="margin:0">
         <button class="btn secondary small" onclick="saveCloseSchedule('${e.id}')">Đặt lịch tắt</button>
         ${e.closeAt ? `<button class="btn secondary small" onclick="clearCloseSchedule('${e.id}')">Huỷ lịch</button>` : ''}
         <span class="muted" id="closeMsg_${e.id}"></span>
       </div>` : ''}${e.part4Count ? `
-      <div class="flex" style="margin-top:6px;align-items:center">
-        <span class="muted">✍️ Tự luận:</span>
-        <select id="essaySel_${e.id}" onchange="saveEssaySettings('${e.id}')" style="max-width:330px;margin:0">
+      <div class="set-row">
+        <span class="set-label">✍️ Tự luận:</span>
+        <select id="essaySel_${e.id}" onchange="saveEssaySettings('${e.id}')" style="margin:0">
           <option value="auto" ${e.essayAuto ? 'selected' : ''}>AI chấm tự động ngay khi học sinh nộp</option>
           <option value="manual" ${!e.essayAuto ? 'selected' : ''}>Giáo viên tự chấm (AI chỉ gợi ý khi bấm nút)</option>
         </select>
         <span class="muted" id="essayMsg_${e.id}"></span>
       </div>` : ''}
-      <div class="flex" style="margin-top:6px;align-items:center">
-        <span class="muted">🔑 Mã HS:</span>
-        <select id="codeSel_${e.id}" onchange="saveCodeSettings('${e.id}')" style="max-width:330px;margin:0">
+      <div class="set-row">
+        <span class="set-label">🔑 Mã HS:</span>
+        <select id="codeSel_${e.id}" onchange="saveCodeSettings('${e.id}')" style="margin:0">
           <option value="off" ${!e.requireCode ? 'selected' : ''}>Không yêu cầu mã (học sinh tự gõ họ tên, lớp)</option>
           <option value="on" ${e.requireCode ? 'selected' : ''}>Bắt buộc mã học sinh (chống nhập hộ)</option>
         </select>
         <span class="muted" id="codeMsg_${e.id}"></span>
+      </div>
       </div>${aiBlock(e)}
       </div>
     </div>`).join('') : '<p>Chưa có đề nào.</p>';

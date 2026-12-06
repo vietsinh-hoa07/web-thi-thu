@@ -151,3 +151,12 @@ body.rep-open #repDrawer { transform: translateX(0); opacity: 1; }
 .card-tint-green { border-left: 6px solid #22c55e; background: #f0fdf4; }
 .card-tint-violet { border-left: 6px solid #8b5cf6; background: #f5f3ff; }
 .card-tint-rose { border-left: 6px solid #f43f5e; background: #fff1f2; }
+
+/* Khung cài đặt của từng đề trong danh sách đề (anh Sinh chê lộn xộn
+   06/12/2026): gom các hàng cài đặt vào một hộp xám nhạt, mỗi hàng có
+   nhãn riêng bên trái, các ô chọn/nhập thẳng hàng nhau */
+.exam-settings { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; margin-top: 8px; display: flex; flex-direction: column; gap: 10px; }
+.set-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.set-row .set-label { flex: 0 0 118px; color: #64748b; font-size: .92rem; }
+.set-row select, .set-row input[type="datetime-local"] { flex: 1 1 200px; min-width: 0; max-width: 340px; }
+@media (max-width: 560px) { .set-row .set-label { flex-basis: 100%; } }
