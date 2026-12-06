@@ -2,6 +2,7 @@
 // bật/tắt/xoá đề, xem bài nộp, xuất CSV
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const escA = (s) => esc(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 let examsCache = [];
 
 async function api(url, opts = {}) {
@@ -406,12 +407,51 @@ window.saveCodeSettings = async (id) => {
 
 // ----- Mã học sinh: nạp danh sách, xem và xoá mã -----
 let stuCodesCache = [];
+// Mã được GOM THEO NHÓM (lớp): chỉ nhóm đang mở mới hiện danh sách,
+// các nhóm cũ thu gọn lại để khỏi rối và khỏi copy nhầm cả chùm
+// (bạn dặn 06/12/2026: cấp mã cho nhóm mới thì ẩn mã nhóm cũ đi,
+// khi cần lấy vẫn mở ra được; copy là copy riêng từng nhóm).
+let stuOpenClass = '';
+try { stuOpenClass = localStorage.getItem('stuOpenClass') || ''; } catch (e) {}
+function stuGroups() {
+  const groups = new Map();
+  for (const s of stuCodesCache) {
+    const k = s.className || '(không ghi lớp)';
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(s);
+  }
+  return [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0], 'vi'));
+}
+function renderStudentCodes() {
+  const el = $('stuCodeList');
+  if (!stuCodesCache.length) { el.textContent = 'Chưa cấp mã nào.'; return; }
+  const groups = stuGroups();
+  if (!groups.some(([k]) => k === stuOpenClass)) stuOpenClass = groups[groups.length - 1][0];
+  el.innerHTML = `<p style="margin:4px 0">Đã cấp <b>${stuCodesCache.length}</b> mã cho <b>${groups.length}</b> nhóm (ấn vào tên nhóm để mở/đóng):</p>` + groups.map(([k, items]) => {
+    const open = k === stuOpenClass;
+    const head = `<div style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <button class="btn secondary small" onclick="toggleStuGroup('${escA(k)}')">${open ? '▾' : '▸'} Nhóm ${esc(k)} (${items.length} mã)</button>
+      <button class="btn small" onclick="copyStuGroup('${escA(k)}')">📋 Copy mã nhóm này</button>
+    </div>`;
+    const body = open ? items.map((s) => `<div>${esc(s.name)} — ${esc(s.className)} — mã <b>${s.code}</b> <button class="btn danger small" onclick="delStudentCode('${s.code}')">Xoá</button></div>`).join('') : '';
+    return head + body;
+  }).join('');
+}
+window.toggleStuGroup = (k) => {
+  stuOpenClass = stuOpenClass === k ? '' : k;
+  try { localStorage.setItem('stuOpenClass', stuOpenClass); } catch (e) {}
+  renderStudentCodes();
+};
+window.copyStuGroup = (k) => {
+  const items = stuCodesCache.filter((s) => (s.className || '(không ghi lớp)') === k);
+  if (!items.length) { alert('Nhóm này chưa có mã nào.'); return; }
+  const txt = items.map((s) => `${s.name} — ${s.className} — Mã: ${s.code}`).join('\n');
+  navigator.clipboard.writeText(txt).then(() => alert(`Đã copy ${items.length} mã của nhóm ${k} ✔`)).catch(() => prompt('Copy danh sách này:', txt));
+};
 async function loadStudentCodes() {
   try {
     stuCodesCache = await api('/api/admin/student-codes');
-    $('stuCodeList').innerHTML = stuCodesCache.length
-      ? `<p style="margin:4px 0">Đã cấp <b>${stuCodesCache.length}</b> mã:</p>` + stuCodesCache.map((s) => `<div>${esc(s.name)} — ${esc(s.className)} — mã <b>${s.code}</b> <button class="btn danger small" onclick="delStudentCode('${s.code}')">Xoá</button></div>`).join('')
-      : 'Chưa cấp mã nào.';
+    renderStudentCodes();
   } catch (e) { $('stuCodeList').textContent = 'Không tải được danh sách mã: ' + e.message; }
 }
 $('stuImportBtn').addEventListener('click', async () => {
@@ -426,13 +466,17 @@ $('stuImportBtn').addEventListener('click', async () => {
     msg.className = 'ok';
     msg.textContent = `Đã cấp mã cho ${res.created.length} học sinh${res.skipped ? `, bỏ qua ${res.skipped} dòng không hợp lệ` : ''}.`;
     $('stuCodeText').value = '';
+    if (res.created.length) {
+      stuOpenClass = res.created[0].className || '(không ghi lớp)';
+      try { localStorage.setItem('stuOpenClass', stuOpenClass); } catch (e) {}
+    }
     loadStudentCodes();
   } catch (e) { msg.className = 'err'; msg.textContent = 'Nạp danh sách thất bại: ' + e.message; }
 });
 $('stuCopyBtn').addEventListener('click', () => {
   if (!stuCodesCache.length) { alert('Chưa có mã nào để copy.'); return; }
-  const txt = stuCodesCache.map((s) => `${s.name} — ${s.className} — Mã: ${s.code}`).join('\n');
-  navigator.clipboard.writeText(txt).then(() => alert('Đã copy danh sách mã ✔')).catch(() => prompt('Copy danh sách này:', txt));
+  if (!stuOpenClass) { alert('Hãy mở một nhóm trước rồi mới copy — copy là copy riêng từng nhóm để khỏi lẫn mã của nhóm khác.'); return; }
+  copyStuGroup(stuOpenClass);
 });
 $('stuClearBtn').addEventListener('click', async () => {
   if (!confirm('Xoá hết mã học sinh bạn đã cấp? Học sinh sẽ không dùng các mã này được nữa.')) return;
