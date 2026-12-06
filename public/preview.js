@@ -9,7 +9,15 @@
 // án lấy từ /api/admin/exams/<id>/content — endpoint chỉ trả cho phiên
 // quản lý của CHỦ ĐỀ hoặc quản trị, học sinh không bao giờ nhận được.
 const examId = decodeURIComponent(location.pathname.split('/').pop() || '');
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// Dấu kết hợp trên đầu chữ (mũi tên véc-tơ ⃗, mũ, ngã, vòng) thiếu trong
+// nhiều phông điện thoại, hiện thành ô vuông — bọc vào span.vo để CSS vẽ
+// dấu bằng ký tự thường phía trên (xem .vo trong style.css).
+const vecHtml = (s) => s
+  .replace(/([A-Za-zÀ-ỹΑ-Ωα-ω])⃗/g, '<span class="vo vo-arr">$1</span>')
+  .replace(/([A-Za-zÀ-ỹΑ-Ωα-ω])̂/g, '<span class="vo vo-hat">$1</span>')
+  .replace(/([A-Za-zÀ-ỹΑ-Ωα-ω])̃/g, '<span class="vo vo-til">$1</span>')
+  .replace(/([A-Za-zÀ-ỹΑ-Ωα-ω])͡/g, '<span class="vo vo-arc">$1</span>');
+const esc = (s) => vecHtml(String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])));
 const pvIsTrue = (v) => v === true || v === 'Đ' || v === 'true' || v === 'Đúng';
 
 function imgHtml(q) {

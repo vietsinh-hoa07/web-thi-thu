@@ -173,3 +173,12 @@ body.rep-open #repDrawer { transform: translateX(0); opacity: 1; }
 .class-dot { width: 22px; height: 22px; flex: none; border: 2px solid #94a3b8; border-radius: 50%; position: relative; }
 .class-row.sel .class-dot { border-color: #2563eb; }
 .class-row.sel .class-dot::after { content: ''; position: absolute; inset: 4px; background: #2563eb; border-radius: 50%; }
+/* Dấu trên đầu chữ cái (véc-tơ, mũ, ngã, vòng) vẽ bằng CSS: phông điện
+   thoại thiếu ký tự kết hợp U+20D7/U+0302/U+0303/U+0361 nên hiện ô
+   vuông; span.vo do vecHtml() trong exam.js/preview.js sinh ra. */
+.vo { position: relative; display: inline-block; line-height: 1; }
+.vo::after { position: absolute; left: 50%; transform: translateX(-50%); top: -0.52em; font-size: 0.68em; line-height: 1; pointer-events: none; }
+.vo-arr::after { content: '→'; font-weight: 700; }
+.vo-hat::after { content: '^'; }
+.vo-til::after { content: '~'; }
+.vo-arc::after { content: '⌒'; }
