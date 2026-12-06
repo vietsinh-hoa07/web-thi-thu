@@ -5495,23 +5495,6 @@ const handler = async (req, res) => {
       // Giáo viên nạp danh sách lớp một lần (mỗi dòng: Họ tên | Lớp, hoặc
       // chỉ họ tên kèm lớp mặc định) -> mỗi học sinh nhận một mã 6 số.
       // Quản trị thấy mọi mã; giáo viên chỉ thấy và xoá được mã của mình.
-      // MỘT LẦN (06/12/2026): sửa công thức gõ phẳng trong các đề đã
-      // tải lên trước khi bộ đọc file có chức năng tự sửa — chỉ đề của
-      // quản trị, chỉ sửa chữ hiển thị, đáp án giữ nguyên nên điểm đã
-      // nộp không đổi. Chạy xong sẽ gỡ endpoint này.
-      if (p === '/api/admin/fix-formulas-once' && req.method === 'GET') {
-        if (!isAdminRole) return send(res, 403, { error: 'Chỉ quản trị' });
-        const exams = await loadExams();
-        const fixed = [];
-        for (const e of exams) {
-          if ((e.ownerId || 'admin') !== 'admin') continue;
-          const before = JSON.stringify([e.part1, e.part2, e.part3, e.part4]);
-          fixExamFormulas(e);
-          if (JSON.stringify([e.part1, e.part2, e.part3, e.part4]) !== before) fixed.push(e.id);
-        }
-        if (fixed.length) await saveExams(exams);
-        return send(res, 200, { ok: true, fixed });
-      }
       if (p === '/api/admin/student-codes' && req.method === 'GET') {
         const map = await loadStudentCodes();
         // Mã học sinh cũng theo quy tắc riêng tư theo chủ sở hữu như đề
