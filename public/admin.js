@@ -2300,6 +2300,19 @@ function mxUpdateSummary() {
     'Tỉ lệ theo lệnh hỏi: ' + MX_LV.map(([lv, ln]) => `${ln} ${totQ > 0 ? mxFmt(lvQ[lv] / totQ * 100) : 0}%`).join(' • ');
 }
 $('mxRows').addEventListener('input', mxUpdateSummary);
+// Ô điền số câu: chạm vào là bôi đen sẵn số 0 để gõ số mới đè lên
+// luôn, và tự bỏ số 0 ở đầu nếu lỡ thành "01" (bạn dặn 06/12/2026).
+$('mxRows').addEventListener('focusin', (e) => {
+  if (e.target.classList && e.target.classList.contains('mx-cnt')) {
+    const inp = e.target;
+    setTimeout(() => { try { inp.select(); } catch (_) {} }, 0);
+  }
+});
+$('mxRows').addEventListener('input', (e) => {
+  if (e.target.classList && e.target.classList.contains('mx-cnt') && /^0\d/.test(e.target.value)) {
+    e.target.value = String(parseInt(e.target.value, 10) || 0);
+  }
+});
 $('mxRows').addEventListener('click', (e) => {
   const del = e.target.closest('.mx-delrow');
   if (!del) return;
