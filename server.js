@@ -4205,14 +4205,14 @@ function renderPrintMatrix(m) {
 <h2>I. Ma trận</h2>
 ${intro}
 <h2>1. Ma trận tổng quát theo cấu trúc ${cx.PARTS.length} phần</h2>
-<table>
+<table><colgroup><col style="width:5%"><col style="width:22.6%"><col style="width:13.4%"><col style="width:6.3%"><col style="width:17.6%"><col style="width:17.6%"><col style="width:17.5%"></colgroup>
 <tr><th class="c">Phần</th><th class="c">Hình thức</th><th class="c">Số câu/ý</th><th class="c">Điểm</th>${MX_LEVELS.map(([, name]) => `<th class="c">${name}</th>`).join('')}</tr>
 ${t1Rows}
 ${t1Foot}
 </table>
 <p class="note">Lưu ý: ${esc(mxDots(m.note))}</p>
 <h2>2. Ma trận chi tiết theo chủ đề/bài học</h2>
-<table>
+<table><colgroup><col style="width:19.6%">${cx.PARTS.map(() => '<col span="3" style="width:' + (74 / cx.PARTS.length) + '%">').join('')}<col style="width:6.4%"></colgroup>
 ${headA}
 ${headB}
 ${headC}
@@ -4223,7 +4223,7 @@ ${t2FootP}
 ${dist ? `<p class="note">${esc(dist)}</p>` : ''}
 ${notation ? `<p class="note">${esc(notation)}</p>` : ''}
 <h2>II. Bản đặc tả đề kiểm tra ${esc(et)} – ${esc(subj)}${gn ? ' ' + gn : ''}</h2>
-<table>
+<table><colgroup><col style="width:3%"><col style="width:12%"><col style="width:15.4%"><col style="width:41.3%"><col style="width:9.4%"><col style="width:9.4%"><col style="width:9.5%"></colgroup>
 <tr><th class="c" rowspan="2">TT</th><th class="c" rowspan="2">Nội dung kiến thức</th><th class="c" rowspan="2">Đơn vị kiến thức, kĩ năng</th><th class="c" rowspan="2">Yêu cầu cần đạt cần kiểm tra, đánh giá</th><th class="c" colspan="3">Số câu hỏi/lệnh hỏi theo mức độ nhận thức</th></tr>
 <tr>${MX_LEVELS.map(([, name]) => `<th class="c">${name}</th>`).join('')}</tr>
 ${specRows}
@@ -4302,7 +4302,7 @@ function buildMatrixDocx(m) {
   const subj = String(m.subject || '').trim().toUpperCase() || '…';
   const gn = (String(m.grade || '').match(/1[012]/) || [])[0] || '';
   // Bảng 1 — tổng quát
-  const w1 = [1000, 4300, 1900, 900, 2532, 2532, 2534];
+  const w1 = [680, 3061, 1814, 850, 2381, 2381, 2381]; // tỉ lệ cột lấy đúng file mẫu
   const t1Head = '<w:tr>' + wCell('Phần', { ...C, bold: 1, w: w1[0] }) + wCell('Hình thức', { ...C, bold: 1, w: w1[1] })
     + wCell('Số câu/ý', { ...C, bold: 1, w: w1[2] }) + wCell('Điểm', { ...C, bold: 1, w: w1[3] })
     + MX_LEVELS.map(([, name], k) => wCell(name, { ...C, bold: 1, w: w1[4 + k] })).join('') + '</w:tr>';
@@ -4318,36 +4318,38 @@ function buildMatrixDocx(m) {
     + MX_LEVELS.map(([lv], k) => wCell(`${cx.levelLenh[lv]} lệnh = ${mxFmt(cx.pct[lv])}%`, { ...C, bold: 1, w: w1[4 + k] })).join('') + '</w:tr>';
   // Bảng 2 — chi tiết theo chủ đề/bài học, ô ghi mã lệnh hỏi
   const nP = cx.PARTS.length;
-  const colW = Math.floor((15698 - 4400) / (3 * nP));
-  const w2 = [3400, ...cx.PARTS.flatMap(() => [colW, colW, colW]), 1000];
+  const k2 = 15036 / (2948 + 964 + 1236 * 3 * nP);
+  const labelW = Math.round(2948 * k2), totW = Math.round(964 * k2);
+  const colW = Math.round(1236 * k2);
+  const w2 = [labelW, ...cx.PARTS.flatMap(() => [colW, colW, colW]), totW];
   const t2HeadA = '<w:tr>' + wCell('Chủ đề/bài học', { ...C, bold: 1, vMerge: 'restart', w: w2[0] })
     + cx.PARTS.map(([part]) => wCell(`PHẦN ${MX_ROMAN[part]}\n${mxPartHeadSub(cx, part)}`, { ...C, bold: 1, span: 3, w: colW * 3 })).join('')
-    + wCell('Tổng\nlệnh hỏi', { ...C, bold: 1, vMerge: 'restart', w: 1000 }) + '</w:tr>';
+    + wCell('Tổng\nlệnh hỏi', { ...C, bold: 1, vMerge: 'restart', w: totW }) + '</w:tr>';
   const t2HeadB = '<w:tr>' + wCell('', { vMerge: 'cont', w: w2[0] })
     + cx.PARTS.map(() => wCell('Số câu/lệnh hỏi theo cấp độ tư duy', { ...C, bold: 1, span: 3, w: colW * 3 })).join('')
-    + wCell('', { vMerge: 'cont', w: 1000 }) + '</w:tr>';
+    + wCell('', { vMerge: 'cont', w: totW }) + '</w:tr>';
   const t2HeadC = '<w:tr>' + wCell('', { vMerge: 'cont', w: w2[0] })
     + cx.PARTS.map(() => MX_LEVELS.map(([lv]) => wCell(lv, { ...C, bold: 1, w: colW })).join('')).join('')
-    + wCell('', { vMerge: 'cont', w: 1000 }) + '</w:tr>';
+    + wCell('', { vMerge: 'cont', w: totW }) + '</w:tr>';
   const t2Rows = cx.rows.map((r, i) => {
     const label = r.topic.trim() && r.unit.trim() ? `${r.topic.trim()} – ${r.unit.trim()}` : (r.unit.trim() || r.topic.trim() || '…');
     return '<w:tr>' + wCell(label, { w: w2[0] })
       + cx.PARTS.map(([part]) => MX_LEVELS.map(([lv]) => wCell(mxJoinCodes(cx.codes[i][part][lv] || []), { ...C, w: colW })).join('')).join('')
-      + wCell(cx.rowLenh[i] || '', { ...C, w: 1000 }) + '</w:tr>';
+      + wCell(cx.rowLenh[i] || '', { ...C, w: totW }) + '</w:tr>';
   }).join('');
   const t2FootQ = '<w:tr>' + wCell('Tổng', { bold: 1, w: w2[0] })
     + cx.PARTS.map(([part]) => MX_LEVELS.map(([lv]) => { const t = cx.partLevel[part][lv]; return wCell(t ? t + (part === 'p2' ? ' ý' : ' câu') : '0', { ...C, bold: 1, w: colW }); }).join('')).join('')
-    + wCell(cx.totalLenh || '', { ...C, bold: 1, w: 1000 }) + '</w:tr>';
+    + wCell(cx.totalLenh || '', { ...C, bold: 1, w: totW }) + '</w:tr>';
   const t2FootP = '<w:tr>' + wCell('Điểm theo phần', { bold: 1, w: w2[0] })
     + cx.PARTS.map(([part]) => wCell(`${mxFmt1(cx.s[part + 'Points'])} điểm`, { ...C, bold: 1, span: 3, w: colW * 3 })).join('')
-    + wCell(mxFmt1(cx.totalPoints), { ...C, bold: 1, w: 1000 }) + '</w:tr>';
+    + wCell(mxFmt1(cx.totalPoints), { ...C, bold: 1, w: totW }) + '</w:tr>';
   // Bảng 3 — bản đặc tả
-  const w3 = [560, 2100, 2400, 5838, 1600, 1600, 1600];
+  const w3 = [425, 1729, 2211, 5953, 1361, 1361, 1361]; // tỉ lệ cột lấy đúng file mẫu
   const t3HeadA = '<w:tr>' + wCell('TT', { ...C, bold: 1, vMerge: 'restart', w: w3[0] })
     + wCell('Nội dung kiến thức', { ...C, bold: 1, vMerge: 'restart', w: w3[1] })
     + wCell('Đơn vị kiến thức, kĩ năng', { ...C, bold: 1, vMerge: 'restart', w: w3[2] })
     + wCell('Yêu cầu cần đạt cần kiểm tra, đánh giá', { ...C, bold: 1, vMerge: 'restart', w: w3[3] })
-    + wCell('Số câu hỏi/lệnh hỏi theo mức độ nhận thức', { ...C, bold: 1, span: 3, w: 4800 }) + '</w:tr>';
+    + wCell('Số câu hỏi/lệnh hỏi theo mức độ nhận thức', { ...C, bold: 1, span: 3, w: 4083 }) + '</w:tr>';
   const t3HeadB = '<w:tr>' + wCell('', { vMerge: 'cont', w: w3[0] }) + wCell('', { vMerge: 'cont', w: w3[1] })
     + wCell('', { vMerge: 'cont', w: w3[2] }) + wCell('', { vMerge: 'cont', w: w3[3] })
     + MX_LEVELS.map(([, name], k) => wCell(name, { ...C, bold: 1, w: w3[4 + k] })).join('') + '</w:tr>';
