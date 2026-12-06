@@ -4566,7 +4566,9 @@ const handler = async (req, res) => {
       if (exam.requireCode) {
         const code = String(body.studentCode || '').trim();
         const rec = /^\d{6}$/.test(code) ? (await loadStudentCodes())[code] : null;
-        if (!rec) return send(res, 400, { error: 'Mã học sinh không đúng — em kiểm tra lại mã giáo viên đã cấp' });
+        // Mã phải do CHÍNH giáo viên sở hữu đề cấp mới dùng được cho đề
+        // đó — mã của giáo viên khác không dùng chéo được.
+        if (!rec || rec.ownerId !== ownerOf(exam)) return send(res, 400, { error: 'Mã học sinh không đúng — em kiểm tra lại mã giáo viên đã cấp' });
         body.name = rec.name;
         body.className = rec.className;
       }
@@ -5338,8 +5340,12 @@ const handler = async (req, res) => {
       // Quản trị thấy mọi mã; giáo viên chỉ thấy và xoá được mã của mình.
       if (p === '/api/admin/student-codes' && req.method === 'GET') {
         const map = await loadStudentCodes();
+        // Mã học sinh cũng theo quy tắc riêng tư theo chủ sở hữu như đề
+        // và bài nộp (anh Sinh chốt 03/12/2026, nhắc lại 06/12/2026 khi
+        // thấy 83 mã của giáo viên khác hiện ở trang quản trị): mỗi
+        // giáo viên — kể cả quản trị — chỉ thấy mã của chính mình.
         const items = Object.entries(map)
-          .filter(([, r]) => isAdminRole || r.ownerId === me.id)
+          .filter(([, r]) => r.ownerId === me.id)
           .map(([code, r]) => ({ code, name: r.name, className: r.className, ownerId: r.ownerId }));
         items.sort((a, b) => (a.className + a.name).localeCompare(b.className + b.name, 'vi'));
         return send(res, 200, items);
@@ -5372,7 +5378,7 @@ const handler = async (req, res) => {
       if (stuCodeMatch && req.method === 'DELETE') {
         const map = await loadStudentCodes();
         const rec = map[stuCodeMatch[1]];
-        if (!rec || (!isAdminRole && rec.ownerId !== me.id)) return send(res, 404, { error: 'Không tìm thấy mã' });
+        if (!rec || rec.ownerId !== me.id) return send(res, 404, { error: 'Không tìm thấy mã' });
         delete map[stuCodeMatch[1]];
         await saveStudentCodes(map);
         return send(res, 200, { ok: true });
@@ -5381,7 +5387,7 @@ const handler = async (req, res) => {
         const map = await loadStudentCodes();
         let n = 0;
         for (const [code, r] of Object.entries(map)) {
-          if (isAdminRole || r.ownerId === me.id) { delete map[code]; n++; }
+          if (r.ownerId === me.id) { delete map[code]; n++; }
         }
         await saveStudentCodes(map);
         return send(res, 200, { ok: true, deleted: n });
