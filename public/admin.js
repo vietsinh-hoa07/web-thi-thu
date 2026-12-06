@@ -687,7 +687,7 @@ window.toggleExamCard = (id, el) => {
 
 function renderExams() {
   const link = (e) => `${location.origin}/thi/${e.id}`;
-  $('examList').innerHTML = examsCache.length ? examsCache.map((e) => `
+  $('examList').innerHTML = examsCache.length ? examsNewestFirst().map((e) => `
     <div style="border-bottom:1px solid #e2e8f0;padding:10px 0">
       <div onclick="toggleExamCard('${e.id}', this)" style="cursor:pointer;display:flex;align-items:flex-start;gap:6px"><span style="flex:1"><b>${esc(e.title)}</b> ${e.active ? '<span class="ok">● Đang mở</span>' : '<span class="err">● Đang tắt</span>'}${!e.active && e.openAt ? ` <span class="muted">⏰ Sẽ mở lúc ${new Date(e.openAt).toLocaleString('vi-VN')}</span>` : ''}${e.active && e.closeAt ? ` <span class="muted">⏰ Sẽ tắt lúc ${new Date(e.closeAt).toLocaleString('vi-VN')}</span>` : ''}</span><span class="muted exam-chev">${expandedExams.has(e.id) ? '▾' : '▸'}</span></div>
       <div id="examBody_${e.id}" style="${expandedExams.has(e.id) ? '' : 'display:none'}">
@@ -1079,18 +1079,29 @@ $('uploadBtn').addEventListener('click', async () => {
   } catch (e) { upBtn.disabled = false; msg.className = 'err'; msg.textContent = 'Tải đề thất bại: ' + (/\b413\b/.test(e.message) ? HEAVY_FILE_MSG : e.message); }
 });
 
+// Đề MỚI NHẤT lên đầu mọi danh sách chọn đề (anh Sinh yêu cầu
+// 06/12/2026): examsCache lưu theo thứ tự nạp lên (cũ trước), nên chỉ
+// cần đảo ngược — giáo viên nhiều đề khỏi phải đi tìm đề mới nhất.
+const examsNewestFirst = () => [...examsCache].reverse();
+
 function renderFilter() {
   const sel = $('filterExam');
   const cur = sel.value;
-  sel.innerHTML = '<option value="">— Tất cả các đề —</option>' + examsCache.map((e) => `<option value="${e.id}">${esc(e.title)} (${e.id})</option>`).join('');
+  sel.innerHTML = '<option value="">— Tất cả các đề —</option>' + examsNewestFirst().map((e) => `<option value="${e.id}">${esc(e.title)} (${e.id})</option>`).join('');
   sel.value = cur;
   updateExportLink();
 }
 function updateExportLink() {
   const id = $('filterExam').value;
-  $('exportBtn').href = '/api/admin/export.csv' + (id ? '?examId=' + encodeURIComponent(id) : '');
+  const fc = $('filterClass');
+  const cls = fc ? fc.value : '';
+  const qs = [];
+  if (id) qs.push('examId=' + encodeURIComponent(id));
+  if (cls) qs.push('class=' + encodeURIComponent(cls));
+  $('exportBtn').href = '/api/admin/export.csv' + (qs.length ? '?' + qs.join('&') : '');
 }
-$('filterExam').addEventListener('change', () => { updateExportLink(); loadSubs(); });
+$('filterExam').addEventListener('change', () => { const fc = $('filterClass'); if (fc) fc.value = ''; updateExportLink(); loadSubs(); });
+$('filterClass').addEventListener('change', () => { updateExportLink(); loadSubs(); });
 
 $('deleteAllSubsBtn').addEventListener('click', async () => {
   const id = $('filterExam').value;
@@ -1122,7 +1133,20 @@ async function loadSubs() {
 }
 async function loadSubsInner() {
   const id = $('filterExam').value;
-  const list = await api('/api/admin/submissions' + (id ? '?examId=' + encodeURIComponent(id) : ''));
+  const all = await api('/api/admin/submissions' + (id ? '?examId=' + encodeURIComponent(id) : ''));
+  // Ô lọc theo LỚP (anh Sinh yêu cầu 06/12/2026): danh sách lớp lấy từ
+  // chính các bài nộp đang có (theo đề đang lọc), giữ nguyên lớp đang
+  // chọn nếu còn trong danh sách; xuất CSV cũng lọc theo lớp này.
+  const fc = $('filterClass');
+  let cls = '';
+  if (fc) {
+    const cur = fc.value;
+    const classes = [...new Set(all.map((s) => normClassKey(s.className)).filter(Boolean))].sort();
+    fc.innerHTML = '<option value="">— Tất cả các lớp —</option>' + classes.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
+    fc.value = classes.includes(cur) ? cur : '';
+    cls = fc.value;
+  }
+  const list = cls ? all.filter((s) => normClassKey(s.className) === cls) : all;
   // Tổng số bài nộp đang hiển thị, đặt ở vị trí cũ của nút Xoá hết (nút
   // đã chuyển sang phải) — anh Sinh yêu cầu tối 05/12/2026.
   const sc = $('subCount');
@@ -1339,12 +1363,12 @@ function renderCompare() {
   const a = $('cmpExamA'), b = $('cmpExamB');
   if (!a || !b) return;
   const curA = a.value, curB = b.value;
-  const opts = examsCache.map((e) => `<option value="${e.id}">${esc(e.title)} (${e.id})</option>`).join('');
+  const opts = examsNewestFirst().map((e) => `<option value="${e.id}">${esc(e.title)} (${e.id})</option>`).join('');
   a.innerHTML = opts;
   b.innerHTML = opts;
-  const ids = examsCache.map((e) => e.id);
-  a.value = ids.includes(curA) ? curA : (ids.includes('thi-thu-001') ? 'thi-thu-001' : (ids[0] || ''));
-  b.value = ids.includes(curB) ? curB : (ids.includes('thi-thu-002') ? 'thi-thu-002' : (ids[1] || ids[0] || ''));
+  const ids = examsNewestFirst().map((e) => e.id);
+  a.value = ids.includes(curA) ? curA : (ids[0] || '');
+  b.value = ids.includes(curB) ? curB : (ids[1] || ids[0] || '');
   // Ba thẻ thống kê mới (phổ điểm / phân tích câu / xếp hạng) dùng chung
   // danh sách đề này.
   for (const sid of ['distExam', 'anaExam', 'rankExam']) {
@@ -1599,7 +1623,7 @@ function renderReportExams() {
   const box = $('repExams');
   if (!box) return;
   const prev = new Set([...box.querySelectorAll('input[type=checkbox]:checked')].map((i) => i.value));
-  box.innerHTML = examsCache.map((e) => `<label style="font-weight:normal"><input type="checkbox" value="${e.id}" ${prev.size && !prev.has(e.id) ? '' : 'checked'} onchange="repRefreshClasses().catch(()=>{})"> ${esc(e.title)}</label>`).join('');
+  box.innerHTML = examsNewestFirst().map((e) => `<label style="font-weight:normal"><input type="checkbox" value="${e.id}" ${prev.size && !prev.has(e.id) ? '' : 'checked'} onchange="repRefreshClasses().catch(()=>{})"> ${esc(e.title)}</label>`).join('');
 }
 function repSelectedExams() {
   const ids = [...document.querySelectorAll('#repExams input[type=checkbox]:checked')].map((i) => i.value);
