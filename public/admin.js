@@ -1091,10 +1091,51 @@ function renderFilter() {
   sel.value = cur;
   updateExportLink();
 }
-// Hai ô chọn lớp ở tab Kết quả thi HS (anh Sinh chốt 06/12/2026: ô
-// chọn thả xuống như ô chọn đề, chọn được 2 lớp, KHÔNG làm kiểu tích).
+// CHỌN NHIỀU LỚP kiểu danh sách (anh Sinh chốt lại 06/12/2026 sau khi
+// xem ảnh mẫu: một ô bấm mở ra danh sách lớp, mỗi lớp một hàng, vòng
+// tròn bên phải — ấn vào là chọn, chọn 1, 2, 3, 4… lớp tuỳ ý; KHÔNG
+// chia Lớp 1/Lớp 2, KHÔNG dùng hàng ô tích). Dùng chung cho tab Kết
+// quả thi HS ('results') và Báo cáo chuyên cần ('report').
+const classPickState = { results: new Set(), report: new Set() };
+const classPickEls = {
+  results: { btn: 'subClassBtn', panel: 'subClassPanel' },
+  report: { btn: 'repClassBtn', panel: 'repClassPanel' },
+};
+function renderClassPicker(which, classes) {
+  const els = classPickEls[which];
+  const btn = $(els.btn), panel = $(els.panel);
+  if (!btn || !panel) return;
+  const set = classPickState[which];
+  for (const c of [...set]) if (!classes.includes(c)) set.delete(c);
+  panel.innerHTML = classes.length
+    ? classes.map((c) => `<span class="class-row${set.has(c) ? ' sel' : ''}" onclick="pickClassRow('${which}', '${esc(c)}')"><span>${esc(c)}</span><span class="class-dot"></span></span>`).join('')
+    : '<span class="class-row muted">Chưa có lớp nào</span>';
+  btn.textContent = set.size ? [...set].sort().join(', ') : '— Tất cả các lớp —';
+}
+window.toggleClassPanel = (which, ev) => {
+  if (ev) ev.stopPropagation();
+  const panel = $(classPickEls[which].panel);
+  if (!panel) return;
+  const willOpen = panel.style.display === 'none';
+  for (const k of Object.keys(classPickEls)) { const p2 = $(classPickEls[k].panel); if (p2) p2.style.display = 'none'; }
+  panel.style.display = willOpen ? 'block' : 'none';
+};
+window.pickClassRow = (which, cls) => {
+  const set = classPickState[which];
+  if (set.has(cls)) set.delete(cls); else set.add(cls);
+  const panel = $(classPickEls[which].panel);
+  if (panel) {
+    const classes = [...panel.querySelectorAll('.class-row')].map((r) => r.querySelector('span').textContent).filter((t) => t && t !== 'Chưa có lớp nào');
+    renderClassPicker(which, classes);
+  }
+  if (which === 'results') { updateExportLink(); loadSubs(); }
+};
+document.addEventListener('click', (e) => {
+  if (e.target.closest && e.target.closest('.class-pick')) return;
+  for (const k of Object.keys(classPickEls)) { const p2 = $(classPickEls[k].panel); if (p2) p2.style.display = 'none'; }
+});
 function subSelectedClasses() {
-  return [...new Set([$('filterClass1'), $('filterClass2')].map((sel) => (sel ? sel.value : '')).filter(Boolean))];
+  return [...classPickState.results];
 }
 function updateExportLink() {
   const id = $('filterExam').value;
@@ -1104,9 +1145,7 @@ function updateExportLink() {
   if (cls) qs.push('class=' + encodeURIComponent(cls));
   $('exportBtn').href = '/api/admin/export.csv' + (qs.length ? '?' + qs.join('&') : '');
 }
-$('filterExam').addEventListener('change', () => { for (const fid of ['filterClass1', 'filterClass2']) { const f = $(fid); if (f) f.value = ''; } updateExportLink(); loadSubs(); });
-$('filterClass1').addEventListener('change', () => { updateExportLink(); loadSubs(); });
-$('filterClass2').addEventListener('change', () => { updateExportLink(); loadSubs(); });
+$('filterExam').addEventListener('change', () => { classPickState.results.clear(); updateExportLink(); loadSubs(); });
 
 $('deleteAllSubsBtn').addEventListener('click', async () => {
   const id = $('filterExam').value;
@@ -1139,17 +1178,10 @@ async function loadSubs() {
 async function loadSubsInner() {
   const id = $('filterExam').value;
   const all = await api('/api/admin/submissions' + (id ? '?examId=' + encodeURIComponent(id) : ''));
-  // Hai ô lọc theo LỚP (anh Sinh yêu cầu 06/12/2026): danh sách lớp
-  // lấy từ chính các bài nộp đang có (theo đề đang lọc), giữ nguyên
-  // lớp đang chọn nếu còn trong danh sách; xuất CSV cũng lọc theo.
+  // Lọc theo LỚP (anh Sinh yêu cầu 06/12/2026): danh sách lớp lấy từ
+  // chính các bài nộp đang có (theo đề đang lọc); xuất CSV cũng lọc.
   const classes = [...new Set(all.map((s) => normClassKey(s.className)).filter(Boolean))].sort();
-  for (const [fid, ph] of [['filterClass1', '— Lớp 1 —'], ['filterClass2', '— Lớp 2 —']]) {
-    const f = $(fid);
-    if (!f) continue;
-    const cur = f.value;
-    f.innerHTML = `<option value="">${ph}</option>` + classes.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
-    f.value = classes.includes(cur) ? cur : '';
-  }
+  renderClassPicker('results', classes);
   const selClasses = subSelectedClasses();
   const list = selClasses.length ? all.filter((s) => selClasses.includes(normClassKey(s.className))) : all;
   // Tổng số bài nộp đang hiển thị, đặt ở vị trí cũ của nút Xoá hết (nút
@@ -1645,20 +1677,12 @@ async function repRefreshClasses() {
   if (!exams.length) return;
   await repFetchSubs(exams);
   const classes = [...new Set(exams.flatMap((e) => (repSubsCache[e.id] || []).map((s) => normClassKey(s.className))).filter(Boolean))].sort();
-  // Hai ô chọn lớp, giữ nguyên lựa chọn đang có khi danh sách lớp
-  // được nạp lại (anh Sinh chốt 06/12/2026: ô chọn thả xuống, không tích).
-  for (const sid of ['repClass1', 'repClass2']) {
-    const sel = $(sid);
-    if (!sel) continue;
-    const cur = sel.value;
-    sel.innerHTML = '<option value="">— Chọn lớp —</option>' + classes.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
-    sel.value = classes.includes(cur) ? cur : '';
-  }
+  renderClassPicker('report', classes);
 }
-// Các lớp đang chọn trong báo cáo chuyên cần: đọc từ hai ô chọn lớp.
-// Để trống cả hai ô = tất cả các lớp.
+// Các lớp đang chọn trong báo cáo chuyên cần (danh sách chọn nhiều
+// lớp dùng chung). Chưa chọn lớp nào = tất cả các lớp.
 function repSelectedClasses() {
-  return [...new Set([$('repClass1'), $('repClass2')].map((sel) => (sel ? sel.value : '')).filter(Boolean))];
+  return [...classPickState.report];
 }
 
 let repLastRows = [];
@@ -1715,7 +1739,7 @@ $('repBtn').addEventListener('click', async () => {
     let roster = [];
     const rosterText = $('repRoster').value.trim();
     if (rosterText) {
-      if (!cls) { $('repResult').innerHTML = '<p class="err">Bạn đã dán danh sách lớp — hãy chọn đúng 1 lớp ở hai ô Lớp phía trên (ô còn lại để trống) rồi bấm Tạo báo cáo lại giúp mình.</p>'; return; }
+      if (!cls) { $('repResult').innerHTML = '<p class="err">Bạn đã dán danh sách lớp — hãy chọn đúng 1 lớp trong ô chọn lớp phía trên rồi bấm Tạo báo cáo lại giúp mình.</p>'; return; }
       const seen = new Set();
       for (const line of rosterText.split(/\r?\n/)) {
         const n = line.trim();

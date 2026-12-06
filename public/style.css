@@ -160,3 +160,16 @@ body.rep-open #repDrawer { transform: translateX(0); opacity: 1; }
 .set-row .set-label { flex: 0 0 118px; color: #64748b; font-size: .92rem; }
 .set-row select, .set-row input[type="datetime-local"] { flex: 1 1 200px; min-width: 0; max-width: 340px; }
 @media (max-width: 560px) { .set-row .set-label { flex-basis: 100%; } }
+
+/* Ô chọn NHIỀU lớp kiểu danh sách (anh Sinh chốt 06/12/2026 theo ảnh
+   mẫu anh gửi: bấm vào ô mở ra danh sách lớp, mỗi lớp một hàng, vòng
+   tròn bên phải — ấn là chọn, chọn bao nhiêu lớp cũng được) */
+.class-pick { position: relative; display: inline-block; }
+.class-pick-btn { background: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 8px; padding: 9px 34px 9px 12px; font-size: 1rem; cursor: pointer; max-width: 320px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; position: relative; }
+.class-pick-btn::after { content: '▾'; position: absolute; right: 12px; top: 50%; transform: translateY(-50%); color: #64748b; }
+.class-pick-panel { position: absolute; z-index: 40; top: calc(100% + 4px); left: 0; min-width: 230px; max-height: 320px; overflow-y: auto; background: #fff; border: 1px solid #cbd5e1; border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.18); padding: 4px 0; }
+.class-row { display: flex; justify-content: space-between; align-items: center; gap: 18px; padding: 12px 16px; font-size: 1.05rem; cursor: pointer; border-bottom: 1px solid #eef2f7; }
+.class-row:last-child { border-bottom: none; }
+.class-dot { width: 22px; height: 22px; flex: none; border: 2px solid #94a3b8; border-radius: 50%; position: relative; }
+.class-row.sel .class-dot { border-color: #2563eb; }
+.class-row.sel .class-dot::after { content: ''; position: absolute; inset: 4px; background: #2563eb; border-radius: 50%; }
