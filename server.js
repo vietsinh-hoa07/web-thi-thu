@@ -4079,7 +4079,8 @@ function mxIntroLines(m, cx) {
   const s = cx.s;
   const noDot = (v) => String(v || '').trim().replace(/\.+$/, '');
   const lines = [];
-  lines.push('+ Thời điểm kiểm tra: ' + (noDot(m.timing) ? noDot(m.timing) + '.' : '…'));
+  const timingVal = noDot(m.timing) || noDot(m.examType);
+  lines.push('+ Thời điểm kiểm tra: ' + (timingVal ? timingVal + '.' : '…'));
   lines.push('+ Thời gian làm bài: ' + (m.durationMin ? `${m.durationMin} phút.` : '…'));
   const hasP4 = cx.PARTS.some(([p]) => p === 'p4');
   lines.push('+ Hình thức kiểm tra: ' + (String(m.form || '').trim() || (hasP4 ? 'Trắc nghiệm và tự luận' : '100% trắc nghiệm')) + '.');
