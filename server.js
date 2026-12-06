@@ -4240,8 +4240,8 @@ function renderPrintMatrix(m) {
   h2 { font-size: 13.5pt; margin: 18px 0 6px; text-transform: uppercase; }
   p.intro { margin: 2px 0; }
   p.note { margin: 6px 0; }
-  table { border-collapse: collapse; width: 100%; margin: 8px 0; }
-  th, td { border: 1px solid #000; padding: 4px 6px; vertical-align: middle; font-size: 11pt; }
+  table { border-collapse: collapse; width: 100%; margin: 8px 0; table-layout: fixed; }
+  th, td { border: 1px solid #000; padding: 4px 6px; vertical-align: middle; font-size: 11pt; overflow-wrap: break-word; }
   td.c, th.c { text-align: center; }
   .toolbar { text-align: right; margin-bottom: 8px; }
   @page { size: A4 landscape; margin: 12mm 10mm; }
@@ -4321,7 +4321,7 @@ function wTable(colWidths, rowsXml, o = {}) {
   const borders = ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map((b) => o.borders === 'none'
     ? `<w:${b} w:val="none" w:sz="0" w:space="0" w:color="auto"/>`
     : `<w:${b} w:val="single" w:sz="6" w:space="0" w:color="000000"/>`).join('');
-  return `<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/><w:tblLayout w:type="fixed"/><w:tblBorders>${borders}</w:tblBorders></w:tblPr><w:tblGrid>${grid}</w:tblGrid>${rowsXml}</w:tbl>`;
+  return `<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/><w:tblBorders>${borders}</w:tblBorders><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid>${grid}</w:tblGrid>${rowsXml}</w:tbl>`;
 }
 function wCellParas(paras, o = {}) {
   const span = o.span ? `<w:gridSpan w:val="${o.span}"/>` : '';
