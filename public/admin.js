@@ -1664,11 +1664,18 @@ function buildStudentReport(exams, subsByExam, roster) {
 }
 // === REPORT-CORE-END ===
 
+// Mặc định chỉ tích sẵn ĐỀ MỚI NHẤT trong báo cáo chuyên cần (anh Sinh
+// yêu cầu 06/12/2026 — trước đây tích sẵn tất cả các đề). Giáo viên đã
+// tự tay tích/bỏ tích thì giữ nguyên lựa chọn đó (repExamsTouched).
+window.repExamsTouched = false;
 function renderReportExams() {
   const box = $('repExams');
   if (!box) return;
   const prev = new Set([...box.querySelectorAll('input[type=checkbox]:checked')].map((i) => i.value));
-  box.innerHTML = examsNewestFirst().map((e) => `<label style="font-weight:normal"><input type="checkbox" value="${e.id}" ${prev.size && !prev.has(e.id) ? '' : 'checked'} onchange="repRefreshClasses().catch(()=>{})"> ${esc(e.title)}</label>`).join('');
+  box.innerHTML = examsNewestFirst().map((e, i) => {
+    const on = window.repExamsTouched ? prev.has(e.id) : i === 0;
+    return `<label style="font-weight:normal"><input type="checkbox" value="${e.id}" ${on ? 'checked' : ''} onchange="window.repExamsTouched=true;repRefreshClasses().catch(()=>{})"> ${esc(e.title)}</label>`;
+  }).join('');
 }
 function repSelectedExams() {
   const ids = [...document.querySelectorAll('#repExams input[type=checkbox]:checked')].map((i) => i.value);
