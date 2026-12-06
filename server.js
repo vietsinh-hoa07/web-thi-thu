@@ -351,7 +351,7 @@ const saveSettings = (x) => (USE_REDIS ? redisSetJSON(REDIS_SETTINGS_KEY, x) : P
 // Ma trận & bản đặc tả đề kiểm tra do giáo viên soạn trong tab riêng:
 // mỗi ma trận thuộc về một giáo viên (ownerId), gồm thông tin đề, cấu
 // trúc số câu/điểm từng phần và các dòng nội dung với số câu theo
-// 3 phần x 4 mức độ (NB/TH/VD/VDC) + câu chữ đặc tả từng mức độ.
+// các phần x 3 mức độ (NB/TH/VD) + câu chữ đặc tả từng mức độ.
 const REDIS_MATRICES_KEY = 'web-thi-thu:matrices';
 const MATRICES_FILE = path.join(DATA_DIR, 'matrices.json');
 const loadMatrices = () => (USE_REDIS ? redisGetJSON(REDIS_MATRICES_KEY, []) : Promise.resolve(readJSON(MATRICES_FILE, [])));
@@ -3834,16 +3834,28 @@ ${part4}` : ''}
 // (Phần I và III mặc định 0,25đ/câu, Phần II 1đ/câu — lấy theo cấu trúc
 // GV khai). Kèm hàng tổng câu, tổng điểm và tỉ lệ % theo điểm từng mức
 // độ. Bản đặc tả liệt kê theo từng nội dung x mức độ có câu hỏi.
-const MX_LEVELS = [['NB', 'Nhận biết'], ['TH', 'Thông hiểu'], ['VD', 'Vận dụng'], ['VDC', 'Vận dụng cao']];
-// Yêu cầu cần đạt MẪU theo 4 mức độ, viết chung cho mọi môn: giáo viên
+// Từ 06/12/2026: chỉ còn 3 mức độ Biết (Nhận biết) / Hiểu (Thông
+// hiểu) / Vận dụng theo Công văn 7991/BGDĐT-GDTrH (ma trận đề kiểm
+// tra định kì) và định dạng đề thi tốt nghiệp THPT — Bộ không còn
+// mức Vận dụng cao. Ma trận cũ còn lưu VDC thì số câu được dồn vào
+// Vận dụng khi đọc/lưu/xuất (hàm mxCell và các chỗ gấp VDC bên dưới).
+const MX_LEVELS = [['NB', 'Nhận biết'], ['TH', 'Thông hiểu'], ['VD', 'Vận dụng']];
+// Yêu cầu cần đạt MẪU theo 3 mức độ, viết chung cho mọi môn: giáo viên
 // để trống ô đặc tả thì bản in/Word tự dùng câu mẫu này, đỡ phải nhập.
 const MX_SPEC_DEFAULTS = {
   NB: 'Nhận biết được các kiến thức cơ bản về nội dung đã học: nêu, nhận ra, liệt kê được khái niệm, sự kiện, công thức, quy tắc liên quan.',
   TH: 'Hiểu và giải thích được nội dung kiến thức đã học; phân biệt, so sánh, phân loại được các đối tượng, hiện tượng liên quan.',
   VD: 'Vận dụng kiến thức đã học để giải quyết các bài tập, vấn đề quen thuộc trong phạm vi nội dung đã học.',
-  VDC: 'Vận dụng linh hoạt, tổng hợp kiến thức đã học để giải quyết các vấn đề mới, phức tạp hoặc gắn với thực tiễn.',
 };
 const MX_PARTS = [['p1', 'Phần I'], ['p2', 'Phần II'], ['p3', 'Phần III'], ['p4', 'Phần IV (tự luận)']];
+// Câu chữ đặc tả của một mức: trống thì lấy câu chữ VDC cũ cho mức
+// Vận dụng (ma trận soạn trước 06/12/2026), vẫn trống thì câu mẫu.
+function mxSpecText(r, lv) {
+  const sp = r.spec || {};
+  return String(sp[lv] || '').trim()
+    || (lv === 'VD' ? String(sp.VDC || '').trim() : '')
+    || MX_SPEC_DEFAULTS[lv];
+}
 function mxPerQ(s, part) {
   const n = Number(s[part]) || 0;
   const pts = Number(s[part + 'Points']) || 0;
@@ -3856,16 +3868,19 @@ function mxFmt(x) {
 function mxPartsFor(m) {
   const s = m.structure || {};
   const rows = Array.isArray(m.rows) ? m.rows : [];
-  const has = m.hasP4 === true || (m.hasP4 == null && ((Number(s.p4) || 0) > 0 || rows.some((r) => MX_LEVELS.some(([lv]) => Number((((r.counts || {}).p4) || {})[lv]) > 0))));
+  const has = m.hasP4 === true || (m.hasP4 == null && ((Number(s.p4) || 0) > 0 || rows.some((r) => MX_LEVELS.some(([lv]) => Number((((r.counts || {}).p4) || {})[lv]) > 0) || Number((((r.counts || {}).p4) || {}).VDC) > 0)));
   return has ? MX_PARTS : MX_PARTS.slice(0, 3);
 }
 function renderPrintMatrix(m) {
   const s = m.structure || {};
   const rows = Array.isArray(m.rows) ? m.rows : [];
   const PARTS = mxPartsFor(m);
-  const cell = (r, part, lv) => Number((((r.counts || {})[part]) || {})[lv]) || 0;
-  const levelQ = { NB: 0, TH: 0, VD: 0, VDC: 0 };
-  const levelP = { NB: 0, TH: 0, VD: 0, VDC: 0 };
+  const cell = (r, part, lv) => {
+    const cc = ((r.counts || {})[part]) || {};
+    return (Number(cc[lv]) || 0) + (lv === 'VD' ? (Number(cc.VDC) || 0) : 0);
+  };
+  const levelQ = { NB: 0, TH: 0, VD: 0 };
+  const levelP = { NB: 0, TH: 0, VD: 0 };
   let totQ = 0, totP = 0;
   const bodyRows = rows.map((r, i) => {
     let rq = 0, rp = 0;
@@ -3891,7 +3906,7 @@ function renderPrintMatrix(m) {
     const lvRows = MX_LEVELS.map(([lv, name]) => {
       const per = PARTS.map(([part, pl]) => cell(r, part, lv) ? `${pl}: ${cell(r, part, lv)} câu` : '').filter(Boolean).join('; ');
       if (!per) return '';
-      return `<tr><td></td><td>${name}</td><td>${escBr((((r.spec || {})[lv]) || '').trim() || MX_SPEC_DEFAULTS[lv])}</td><td>${per}</td></tr>`;
+      return `<tr><td></td><td>${name}</td><td>${escBr(mxSpecText(r, lv))}</td><td>${per}</td></tr>`;
     }).filter(Boolean).join('');
     if (!lvRows) return '';
     return `<tr class="unit"><td class="c">${i + 1}</td><td colspan="4">${escBr(r.unit || '')}</td></tr>` + lvRows;
@@ -3932,7 +3947,7 @@ function renderPrintMatrix(m) {
 <p class="meta">${[m.subject ? `Môn: ${esc(m.subject)}` : '', m.grade ? esc(m.grade) : '', m.durationMin ? `Thời gian: ${esc(m.durationMin)} phút` : ''].filter(Boolean).join(' &nbsp;•&nbsp; ')}</p>
 <h2>Phần 1. Ma trận đề kiểm tra</h2>
 <table>
-<tr><th class="c" rowspan="2">TT</th><th rowspan="2">Nội dung kiến thức</th>${PARTS.map(([, pl]) => `<th class="c" colspan="4">${pl}</th>`).join('')}<th class="c" rowspan="2">Tổng số câu</th><th class="c" rowspan="2">Tổng điểm</th></tr>
+<tr><th class="c" rowspan="2">TT</th><th rowspan="2">Nội dung kiến thức</th>${PARTS.map(([, pl]) => `<th class="c" colspan="${MX_LEVELS.length}">${pl}</th>`).join('')}<th class="c" rowspan="2">Tổng số câu</th><th class="c" rowspan="2">Tổng điểm</th></tr>
 <tr>${PARTS.map(() => MX_LEVELS.map(([, name]) => `<th class="c">${name}</th>`).join('')).join('')}</tr>
 ${bodyRows}
 <tr><td></td><td><b>Tổng số câu</b></td>${footQ}<td class="c"><b>${totQ}</b></td><td></td></tr>
@@ -4007,16 +4022,19 @@ function buildMatrixDocx(m) {
   const s = m.structure || {};
   const rows = Array.isArray(m.rows) ? m.rows : [];
   const PARTS = mxPartsFor(m);
-  const cell = (r, part, lv) => Number((((r.counts || {})[part]) || {})[lv]) || 0;
-  const levelP = { NB: 0, TH: 0, VD: 0, VDC: 0 };
+  const cell = (r, part, lv) => {
+    const cc = ((r.counts || {})[part]) || {};
+    return (Number(cc[lv]) || 0) + (lv === 'VD' ? (Number(cc.VDC) || 0) : 0);
+  };
+  const levelP = { NB: 0, TH: 0, VD: 0 };
   let totQ = 0, totP = 0;
   const C = { align: 'center' };
-  const perCol = Math.floor(10000 / (PARTS.length * 4));
+  const perCol = Math.floor(10000 / (PARTS.length * MX_LEVELS.length));
   const widths = [560, 3220, ...PARTS.flatMap(() => MX_LEVELS.map(() => perCol)), 850, 850];
   const head1 = '<w:tr>'
     + wCell('TT', { ...C, bold: 1, vMerge: 'restart', w: widths[0] })
     + wCell('Nội dung kiến thức', { ...C, bold: 1, vMerge: 'restart', w: widths[1] })
-    + PARTS.map(([, pl]) => wCell(pl, { ...C, bold: 1, span: 4, w: perCol * 4 })).join('')
+    + PARTS.map(([, pl]) => wCell(pl, { ...C, bold: 1, span: MX_LEVELS.length, w: perCol * MX_LEVELS.length })).join('')
     + wCell('Tổng số câu', { ...C, bold: 1, vMerge: 'restart', w: 850 })
     + wCell('Tổng điểm', { ...C, bold: 1, vMerge: 'restart', w: 850 })
     + '</w:tr>';
@@ -4057,7 +4075,7 @@ function buildMatrixDocx(m) {
       const per = PARTS.map(([part, pl]) => cell(r, part, lv) ? `${pl}: ${cell(r, part, lv)} câu` : '').filter(Boolean).join('; ');
       if (!per) return '';
       return '<w:tr>' + wCell('', { w: 560 }) + wCell(name, { w: 1400 })
-        + wCell((((r.spec || {})[lv]) || '').trim() || MX_SPEC_DEFAULTS[lv], { w: 8520 }) + wCell(per, { w: 5000 }) + '</w:tr>';
+        + wCell(mxSpecText(r, lv), { w: 8520 }) + wCell(per, { w: 5000 }) + '</w:tr>';
     }).filter(Boolean).join('');
     if (!lvRows) return '';
     return '<w:tr>' + wCell(i + 1, { ...C, bold: 1, w: 480 })
@@ -4934,16 +4952,18 @@ const handler = async (req, res) => {
             const counts = {}, spec = {};
             for (const part of ['p1', 'p2', 'p3', 'p4']) {
               counts[part] = {};
-              for (const lv of ['NB', 'TH', 'VD', 'VDC']) counts[part][lv] = cnt(((r.counts || {})[part] || {})[lv]);
+              for (const lv of ['NB', 'TH', 'VD']) counts[part][lv] = cnt(((r.counts || {})[part] || {})[lv]);
+              counts[part].VD = Math.min(99, counts[part].VD + cnt(((r.counts || {})[part] || {}).VDC));
             }
-            for (const lv of ['NB', 'TH', 'VD', 'VDC']) spec[lv] = String(((r.spec || {})[lv]) || '').slice(0, 2000);
+            for (const lv of ['NB', 'TH', 'VD']) spec[lv] = String(((r.spec || {})[lv]) || '').slice(0, 2000);
+            if (!spec.VD && (r.spec || {}).VDC) spec.VD = String(r.spec.VDC).slice(0, 2000);
             return { unit: String(r.unit || '').slice(0, 500), counts, spec };
           });
           const hasP4 = body.hasP4 === true ? true : body.hasP4 === false ? false
-            : (structure.p4 > 0 || rows.some((r) => ['NB', 'TH', 'VD', 'VDC'].some((lv) => r.counts.p4[lv] > 0)));
+            : (structure.p4 > 0 || rows.some((r) => ['NB', 'TH', 'VD'].some((lv) => r.counts.p4[lv] > 0)));
           if (!hasP4) {
             structure.p4 = 0; structure.p4Points = 0;
-            for (const r of rows) for (const lv of ['NB', 'TH', 'VD', 'VDC']) r.counts.p4[lv] = 0;
+            for (const r of rows) for (const lv of ['NB', 'TH', 'VD']) r.counts.p4[lv] = 0;
           }
           const base = {
             title: String(body.title || '').trim().slice(0, 200) || 'Ma trận chưa đặt tên',
