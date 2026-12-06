@@ -398,6 +398,10 @@ fetch('/api/exams/' + encodeURIComponent(examId) + (wantPreview ? '?preview=1' :
       // Xem lại bài cũng bằng mã: hai ô họ tên/lớp đang khóa gõ (chống
       // gõ hộ lúc làm bài) nên học sinh không nhập tay được — đổi lời
       // hướng dẫn cho khớp, nút Xem lại sẽ tra mã lấy họ tên/lớp.
+      const t1 = document.getElementById('tipStart');
+      if (t1) t1.textContent = 'Nhập mã học sinh được cấp là bắt đầu làm bài (họ tên và lớp tự hiện theo mã)';
+      const t2 = document.getElementById('tipReview');
+      if (t2) t2.textContent = 'Xem lại bài đã nộp bằng mã học sinh để đối chiếu đáp án khi giáo viên cho phép';
       const rh = document.getElementById('reviewHint');
       if (rh) rh.innerHTML = 'Em đã nộp bài rồi và muốn kiểm tra lại câu sai? Nhập <b>mã học sinh</b> của em ở ô phía trên rồi bấm nút dưới đây. Đáp án và hướng dẫn giải chỉ hiện khi giáo viên đã mở xem đáp án cho đề này.';
     }
@@ -796,9 +800,9 @@ function showResult(data, my, auto, reason = '') {
       const o = dq.origIndex;
       return line(data.detail.part3[o], `Câu ${d + 1}: em ghi ${my.part3[o] || '(trống)'} — đáp án đúng: ${k.part3[o]}`) + imgHtml(dq);
     }).join('');
-    review += '<p class="muted">Muốn xem thêm hướng dẫn giải (nếu có), em tải lại trang này, nhập họ tên + lớp rồi bấm “Xem lại bài đã nộp”.</p>';
+    review += '<p class="muted">Muốn xem thêm hướng dẫn giải (nếu có), em tải lại trang này, ' + reviewHowText() + ' rồi bấm “Xem lại bài đã nộp”.</p>';
   } else if (data.answersMode === 'scheduled' && data.answersReleaseAt) {
-    review = `<p class="muted">Đáp án và hướng dẫn giải sẽ mở lúc <b>${fmtDateTime(data.answersReleaseAt)}</b>. Khi đó em quay lại trang này, nhập đúng họ tên + lớp rồi bấm <b>“Xem lại bài đã nộp”</b> để kiểm tra câu sai.</p>`;
+    review = `<p class="muted">Đáp án và hướng dẫn giải sẽ mở lúc <b>${fmtDateTime(data.answersReleaseAt)}</b>. Khi đó em quay lại trang này, ${exam && exam.requireCode ? 'nhập mã học sinh của em' : 'nhập đúng họ tên + lớp'} rồi bấm <b>“Xem lại bài đã nộp”</b> để kiểm tra câu sai.</p>`;
   } else {
     review = '<p class="muted">Giáo viên chưa mở xem đáp án cho đề này.</p>';
   }
@@ -811,7 +815,7 @@ function showResult(data, my, auto, reason = '') {
     <p class="score">Tổng điểm${data.hasPart4 ? ' trắc nghiệm' : ''}: <b>${data.total}/${exam.part1.length * 0.25 + exam.part2.length + exam.part3.length * 0.25}</b></p>
     ${data.hasPart4 ? (data.essayAutoGrade
       ? '<p class="score" id="essayAiWait">🤖 AI đang chấm phần tự luận của em — thường mất khoảng 20–40 giây. <b>Em đừng tắt trang này nhé…</b></p><div id="essayAiResult"></div>'
-      : '<p class="score">Phần IV (tự luận): <b>chờ giáo viên chấm</b> — điểm tự luận sẽ được cộng thêm vào tổng điểm. Khi giáo viên chấm xong, em quay lại trang này, nhập họ tên + lớp rồi bấm “Xem lại bài đã nộp” để xem điểm.</p>') : ''}
+      : '<p class="score">Phần IV (tự luận): <b>chờ giáo viên chấm</b> — điểm tự luận sẽ được cộng thêm vào tổng điểm. Khi giáo viên chấm xong, em quay lại trang này, ' + reviewHowText() + ' rồi bấm “Xem lại bài đã nộp” để xem điểm.</p>') : ''}
     <p class="muted">Số lần rời khỏi tab thi: <b>${violations}</b>. Kết quả đã được lưu về cho giáo viên, em không cần gửi lại gì thêm.</p>
     ${printExamBtn()}
     ${retakeHtml()}
@@ -842,8 +846,14 @@ async function requestAutoEssayGrade(data) {
         + '<p class="muted">Giáo viên sẽ xem lại điểm này; nếu có điều chỉnh, em xem ở mục “Xem lại bài đã nộp”.</p>';
     }
   } catch (e) {
-    if (waitEl) waitEl.innerHTML = 'Phần IV (tự luận): <b>chờ giáo viên chấm</b> — AI chưa chấm được lần này nên giáo viên sẽ chấm sau. Em quay lại trang này, nhập họ tên + lớp rồi bấm “Xem lại bài đã nộp” để xem điểm.';
+    if (waitEl) waitEl.innerHTML = 'Phần IV (tự luận): <b>chờ giáo viên chấm</b> — AI chưa chấm được lần này nên giáo viên sẽ chấm sau. Em quay lại trang này, ' + reviewHowText() + ' rồi bấm “Xem lại bài đã nộp” để xem điểm.';
   }
+}
+
+// Câu hướng dẫn cách xem lại bài: đề bật mã thì nói theo mã, không
+// thì theo họ tên + lớp (tránh chỉ học sinh làm sai cách của đề mình).
+function reviewHowText() {
+  return (exam && exam.requireCode) ? 'nhập mã học sinh của em' : 'nhập họ tên + lớp';
 }
 
 // ----- Xem lại bài đã nộp (đáp án + hướng dẫn giải khi giáo viên đã mở) -----
