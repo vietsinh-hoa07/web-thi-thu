@@ -1905,7 +1905,9 @@ $('rankCsvBtn').addEventListener('click', () => {
 
 
 // ----- Ma trận & bản đặc tả -----
-const MX_LV = [['NB', 'Nhận biết'], ['TH', 'Thông hiểu'], ['VD', 'Vận dụng'], ['VDC', 'Vận dụng cao']];
+// Chỉ còn 3 mức độ theo Công văn 7991/BGDĐT-GDTrH (06/12/2026):
+// Nhận biết (Biết) / Thông hiểu (Hiểu) / Vận dụng — bỏ Vận dụng cao.
+const MX_LV = [['NB', 'Nhận biết'], ['TH', 'Thông hiểu'], ['VD', 'Vận dụng']];
 const MX_PT = [['p1', 'Phần I'], ['p2', 'Phần II'], ['p3', 'Phần III'], ['p4', 'Phần IV (tự luận)']];
 const MX_CHAPTERS = {
   '10': ['Chương 1. Cấu tạo nguyên tử', 'Chương 2. Bảng tuần hoàn các nguyên tố hóa học và định luật tuần hoàn', 'Chương 3. Liên kết hóa học', 'Chương 4. Phản ứng oxi hóa – khử', 'Chương 5. Năng lượng hóa học', 'Chương 6. Tốc độ phản ứng', 'Chương 7. Nguyên tố nhóm VIIA (halogen)'],
@@ -1934,16 +1936,14 @@ const MX_SPEC_PH = {
   NB: 'Nhận biết được… (nêu được, nhận ra được kiến thức cơ bản)',
   TH: 'Hiểu được… (giải thích được, phân biệt được, so sánh được)',
   VD: 'Vận dụng được… (áp dụng kiến thức vào bài toán quen thuộc)',
-  VDC: 'Vận dụng cao… (phân tích, tổng hợp; bài toán mới hoặc gắn thực tiễn)',
 };
-// Yêu cầu cần đạt MẪU theo 4 mức độ, viết chung cho mọi môn: ô đặc tả
+// Yêu cầu cần đạt MẪU theo 3 mức độ, viết chung cho mọi môn: ô đặc tả
 // được điền sẵn câu mẫu này để giáo viên chỉ cần sửa lại cho sát nội
 // dung, đỡ phải gõ từ đầu (giữ giống hệt phía máy chủ khi xuất bản).
 const MX_SPEC_DEFAULTS = {
   NB: 'Nhận biết được các kiến thức cơ bản về nội dung đã học: nêu, nhận ra, liệt kê được khái niệm, sự kiện, công thức, quy tắc liên quan.',
   TH: 'Hiểu và giải thích được nội dung kiến thức đã học; phân biệt, so sánh, phân loại được các đối tượng, hiện tượng liên quan.',
   VD: 'Vận dụng kiến thức đã học để giải quyết các bài tập, vấn đề quen thuộc trong phạm vi nội dung đã học.',
-  VDC: 'Vận dụng linh hoạt, tổng hợp kiến thức đã học để giải quyết các vấn đề mới, phức tạp hoặc gắn với thực tiễn.',
 };
 let mxCurrent = null;
 
@@ -1998,7 +1998,25 @@ async function mxDeleteMatrix(id) {
     loadMatrixList();
   } catch (e) { alert('Xoá thất bại: ' + e.message); }
 }
+function mxFoldLegacyVDC(m) {
+  // Ma trận soạn khi còn mức Vận dụng cao: dồn số câu VDC vào Vận
+  // dụng và gộp câu chữ đặc tả, để tổng câu/điểm không đổi.
+  for (const r of (m.rows || [])) {
+    for (const part of ['p1', 'p2', 'p3', 'p4']) {
+      const c = (r.counts || {})[part];
+      if (!c) continue;
+      if (c.VDC) c.VD = (Number(c.VD) || 0) + (Number(c.VDC) || 0);
+      delete c.VDC;
+    }
+    if (r.spec && r.spec.VDC) {
+      const vd = String(r.spec.VD || '').trim(), vdc = String(r.spec.VDC || '').trim();
+      if (vdc && vdc !== vd) r.spec.VD = vd ? vd + ' ' + vdc : vdc;
+      delete r.spec.VDC;
+    }
+  }
+}
 function mxFillEditor(m) {
+  mxFoldLegacyVDC(m);
   mxCurrent = m;
   $('mxEditor').style.display = 'block';
   $('mxEditorTitle').textContent = m.id ? 'Sửa ma trận: ' + m.title : 'Soạn ma trận mới';
@@ -2081,7 +2099,7 @@ function mxUpdateSummary() {
   const data = mxCollect();
   const s = data.structure;
   const perPart = {}; for (const [p] of MX_PT) perPart[p] = 0;
-  const lvP = { NB: 0, TH: 0, VD: 0, VDC: 0 };
+  const lvP = { NB: 0, TH: 0, VD: 0 };
   let totQ = 0, totP = 0;
   for (const r of data.rows) for (const [pt] of MX_PT) for (const [lv] of MX_LV) {
     const c = r.counts[pt][lv] || 0;
