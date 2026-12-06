@@ -395,6 +395,11 @@ fetch('/api/exams/' + encodeURIComponent(examId) + (wantPreview ? '?preview=1' :
       if (cb) cb.style.display = 'block';
       document.getElementById('name').readOnly = true;
       document.getElementById('className').readOnly = true;
+      // Xem lại bài cũng bằng mã: hai ô họ tên/lớp đang khóa gõ (chống
+      // gõ hộ lúc làm bài) nên học sinh không nhập tay được — đổi lời
+      // hướng dẫn cho khớp, nút Xem lại sẽ tra mã lấy họ tên/lớp.
+      const rh = document.getElementById('reviewHint');
+      if (rh) rh.innerHTML = 'Em đã nộp bài rồi và muốn kiểm tra lại câu sai? Nhập <b>mã học sinh</b> của em ở ô phía trên rồi bấm nút dưới đây. Đáp án và hướng dẫn giải chỉ hiện khi giáo viên đã mở xem đáp án cho đề này.';
     }
     document.getElementById('exam-title').textContent = exam.title;
     // Banner gọn theo yêu cầu: chỉ tên đề (đề số mấy + môn), tên giáo viên
@@ -843,10 +848,22 @@ async function requestAutoEssayGrade(data) {
 
 // ----- Xem lại bài đã nộp (đáp án + hướng dẫn giải khi giáo viên đã mở) -----
 document.getElementById('reviewBtn').addEventListener('click', async () => {
-  const name = document.getElementById('name').value.trim();
-  const className = document.getElementById('className').value.trim();
+  let name = document.getElementById('name').value.trim();
+  let className = document.getElementById('className').value.trim();
   const errEl = document.getElementById('reviewErr');
   errEl.textContent = '';
+  // Đề bật mã học sinh: xem lại bằng MÃ (họ tên/lớp khóa gõ, học sinh
+  // không tự nhập được) — tra mã lấy họ tên/lớp rồi mới gọi xem lại.
+  if (exam && exam.requireCode) {
+    const code = (document.getElementById('studentCode') || {}).value.trim();
+    if (!/^\d{6}$/.test(code)) { errEl.textContent = 'Em hãy nhập mã học sinh gồm 6 chữ số ở ô phía trên trước khi xem lại.'; return; }
+    try {
+      const lr = await fetch('/api/student-code/lookup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) });
+      const ld = await lr.json().catch(() => ({}));
+      if (!lr.ok) throw new Error(ld.error || 'Mã học sinh không đúng');
+      name = ld.name; className = ld.className;
+    } catch (e) { errEl.textContent = e.message; return; }
+  }
   if (!name || !className) { errEl.textContent = 'Em hãy nhập họ tên và lớp (đúng như lúc nộp bài) trước khi xem lại.'; return; }
   try {
     const r = await fetch('/api/review', {
