@@ -4008,46 +4008,172 @@ function mxPartsFor(m) {
   const has = m.hasP4 === true || (m.hasP4 == null && ((Number(s.p4) || 0) > 0 || rows.some((r) => MX_LEVELS.some(([lv]) => Number((((r.counts || {}).p4) || {})[lv]) > 0) || Number((((r.counts || {}).p4) || {}).VDC) > 0)));
   return has ? MX_PARTS : MX_PARTS.slice(0, 3);
 }
-function renderPrintMatrix(m) {
+// ===== Ma trận & đặc tả theo mẫu chuẩn (file mẫu Vật lí 12 cuối HK1
+// anh Sinh gửi 06/12/2026): phần giới thiệu, bảng tổng quát, bảng chi
+// tiết ghi MÃ lệnh hỏi và bản đặc tả 3 cột mã theo mức độ. Phần II đếm
+// theo Ý (4 ý/câu) như file mẫu — ma trận cũ nhập theo CÂU (tổng Phần
+// II đúng bằng số câu cấu trúc, chưa có cờ p2Mode) được tự nhân 4 khi
+// in/xuất. Mã lệnh tự sinh theo thứ tự dòng, trong dòng theo mức
+// NB→TH→VD: Phần I/III/IV là C1, C2…; Phần II là C1a…C4d theo từng ý.
+// Ô thông tin nào giáo viên để trống thì bản in/Word ghi "…".
+const MX_FORM_NAMES = { p1: 'Trắc nghiệm nhiều phương án lựa chọn', p2: 'Trắc nghiệm đúng/sai', p3: 'Trắc nghiệm trả lời ngắn', p4: 'Tự luận' };
+const MX_ROMAN = { p1: 'I', p2: 'II', p3: 'III', p4: 'IV' };
+function mxCountsOf(r) {
+  const out = {};
+  for (const [part] of MX_PARTS) {
+    out[part] = {};
+    for (const [lv] of MX_LEVELS) {
+      const cc = ((r.counts || {})[part]) || {};
+      out[part][lv] = (Number(cc[lv]) || 0) + (lv === 'VD' ? (Number(cc.VDC) || 0) : 0);
+    }
+  }
+  return out;
+}
+function mxCompute(m) {
   const s = m.structure || {};
-  const rows = Array.isArray(m.rows) ? m.rows : [];
   const PARTS = mxPartsFor(m);
-  const cell = (r, part, lv) => {
-    const cc = ((r.counts || {})[part]) || {};
-    return (Number(cc[lv]) || 0) + (lv === 'VD' ? (Number(cc.VDC) || 0) : 0);
-  };
-  const levelQ = { NB: 0, TH: 0, VD: 0 };
-  const levelP = { NB: 0, TH: 0, VD: 0 };
-  let totQ = 0, totP = 0;
-  const bodyRows = rows.map((r, i) => {
-    let rq = 0, rp = 0;
-    const tds = PARTS.map(([part]) => MX_LEVELS.map(([lv]) => {
-      const c = cell(r, part, lv);
-      rq += c; rp += c * mxPerQ(s, part);
-      levelQ[lv] += c; levelP[lv] += c * mxPerQ(s, part);
-      return `<td class="c">${c || ''}</td>`;
-    }).join('')).join('');
-    totQ += rq; totP += rp;
-    return `<tr><td class="c">${i + 1}</td><td>${escBr(r.unit || '')}</td>${tds}<td class="c"><b>${rq || ''}</b></td><td class="c"><b>${mxFmt(rp)}</b></td></tr>`;
+  const rawRows = Array.isArray(m.rows) ? m.rows : [];
+  const rows = rawRows.map((r) => ({ unit: String(r.unit || ''), topic: String(r.topic || ''), spec: r.spec || {}, counts: mxCountsOf(r) }));
+  const n2 = Number(s.p2) || 0;
+  const sumP2 = rows.reduce((a, r) => a + MX_LEVELS.reduce((x, [lv]) => x + r.counts.p2[lv], 0), 0);
+  if (m.p2Mode !== 'y' && n2 > 0 && sumP2 === n2 && sumP2 !== n2 * 4) {
+    for (const r of rows) for (const [lv] of MX_LEVELS) r.counts.p2[lv] *= 4;
+  }
+  const counters = { p1: 0, p2: 0, p3: 0, p4: 0 };
+  const codes = rows.map((r) => {
+    const per = {};
+    for (const [part] of PARTS) {
+      per[part] = {};
+      for (const [lv] of MX_LEVELS) {
+        const list = [];
+        for (let k = 0; k < r.counts[part][lv]; k++) {
+          counters[part]++;
+          if (part === 'p2') { const idx = counters.p2 - 1; list.push(`II.C${Math.floor(idx / 4) + 1}${'abcd'[idx % 4]}`); }
+          else list.push(`${MX_ROMAN[part]}.C${counters[part]}`);
+        }
+        per[part][lv] = list;
+      }
+    }
+    return per;
+  });
+  const partLevel = {}, partLenh = {}, levelLenh = { NB: 0, TH: 0, VD: 0 };
+  let totalLenh = 0, totalPoints = 0;
+  for (const [part] of PARTS) {
+    partLevel[part] = {};
+    partLenh[part] = 0;
+    for (const [lv] of MX_LEVELS) {
+      partLevel[part][lv] = rows.reduce((a, r) => a + r.counts[part][lv], 0);
+      partLenh[part] += partLevel[part][lv];
+      levelLenh[lv] += partLevel[part][lv];
+    }
+    totalLenh += partLenh[part];
+    totalPoints += Number(s[part + 'Points']) || 0;
+  }
+  const rowLenh = rows.map((r) => PARTS.reduce((a, [part]) => a + MX_LEVELS.reduce((x, [lv]) => x + r.counts[part][lv], 0), 0));
+  const pct = {};
+  for (const [lv] of MX_LEVELS) pct[lv] = totalLenh > 0 ? levelLenh[lv] / totalLenh * 100 : 0;
+  return { s, PARTS, rows, codes, partLevel, partLenh, levelLenh, totalLenh, totalPoints, rowLenh, pct };
+}
+function mxDots(v) { const t = String(v || '').trim(); return t || '…'; }
+function mxIntroLines(m, cx) {
+  const s = cx.s;
+  const noDot = (v) => String(v || '').trim().replace(/\.+$/, '');
+  const lines = [];
+  lines.push('+ Thời điểm kiểm tra: ' + (noDot(m.timing) ? noDot(m.timing) + '.' : '…'));
+  lines.push('+ Thời gian làm bài: ' + (m.durationMin ? `${m.durationMin} phút.` : '…'));
+  const hasP4 = cx.PARTS.some(([p]) => p === 'p4');
+  lines.push('+ Hình thức kiểm tra: ' + (String(m.form || '').trim() || (hasP4 ? 'Trắc nghiệm và tự luận' : '100% trắc nghiệm')) + '.');
+  lines.push('+ Mức độ đánh giá: ' + MX_LEVELS.map(([lv, name]) => `${name} ${mxFmt(cx.pct[lv])}%`).join(', ') + '.');
+  lines.push(`+ Cấu trúc đề gồm ${cx.PARTS.length} phần:`);
+  for (const [part] of cx.PARTS) {
+    const n = Number(s[part]) || 0, pts = Number(s[part + 'Points']) || 0;
+    if (part === 'p2') lines.push(`– Phần II. ${MX_FORM_NAMES.p2}: ${n} câu × 4 ý = ${n * 4} ý, tối đa ${mxFmt1(pts)} điểm.`);
+    else if (n > 0) lines.push(`– Phần ${MX_ROMAN[part]}. ${MX_FORM_NAMES[part]}: ${n} câu, ${mxFmt1(pts)} điểm, ${mxFmt(pts / n)} điểm/câu.`);
+    else lines.push(`– Phần ${MX_ROMAN[part]}. ${MX_FORM_NAMES[part]}: 0 câu.`);
+    if (part === 'p2' && n > 0) lines.push('+ Đúng 1 ý trong 1 câu được 0,10 điểm; đúng 2 ý được 0,25 điểm; đúng 3 ý được 0,50 điểm; đúng cả 4 ý được 1,00 điểm.');
+  }
+  lines.push('+ Phạm vi kiến thức: ' + (noDot(m.scope) ? noDot(m.scope) + '.' : '…'));
+  return lines;
+}
+function mxPartHeadSub(cx, part) {
+  const n = Number(cx.s[part]) || 0;
+  return part === 'p2' ? `(${n} câu × 4 ý)` : `(${n} câu)`;
+}
+function mxTopicDistLine(cx) {
+  const order = [], sums = {};
+  cx.rows.forEach((r, i) => {
+    const t = r.topic.trim();
+    if (!t) return;
+    if (!(t in sums)) { order.push(t); sums[t] = 0; }
+    sums[t] += cx.rowLenh[i];
+  });
+  if (!order.length || !cx.totalLenh) return '';
+  return 'Phân bố theo mạch nội dung: ' + order.map((t) => `${t} ${sums[t]}/${cx.totalLenh} lệnh hỏi`).join('; ') + '.';
+}
+function mxNotationLine(cx) {
+  const bits = [];
+  for (const [part] of cx.PARTS) {
+    const n = Number(cx.s[part]) || 0;
+    if (!n) continue;
+    bits.push(part === 'p2' ? `II.C1a–II.C${n}d: Phần II` : `${MX_ROMAN[part]}.C1–${MX_ROMAN[part]}.C${n}: Phần ${MX_ROMAN[part]}`);
+  }
+  return bits.length ? 'Quy ước ký hiệu: ' + bits.join('; ') + '.' : '';
+}
+function mxSpecParas(r, lv) {
+  // Đoạn đặc tả của một mức: tiêu đề mức in đậm + các dòng yêu cầu.
+  const name = (MX_LEVELS.find(([k]) => k === lv) || [])[1] || lv;
+  const text = mxSpecText(r, lv);
+  const paras = [{ t: name + ':', bold: 1 }];
+  for (const line of String(text).split('\n').map((x) => x.trim()).filter(Boolean)) paras.push({ t: line });
+  return paras;
+}
+function mxRowHasLevel(cx, i, lv) {
+  return cx.PARTS.some(([part]) => (cx.codes[i][part] || {})[lv] && cx.codes[i][part][lv].length > 0);
+}
+function mxJoinCodes(list) {
+  return list.map((c, k) => (k === 0 ? c : c.replace(/^(I|II|III|IV)\./, ''))).join(',');
+}
+function mxLevelCodes(cx, i, lv) {
+  return cx.PARTS.map(([part]) => mxJoinCodes((cx.codes[i][part] || {})[lv] || [])).filter(Boolean).join(';\n');
+}
+function mxFmt1(x) { return (Math.round((Number(x) || 0) * 10) / 10).toFixed(1).replace('.', ','); }
+function renderPrintMatrix(m) {
+  const cx = mxCompute(m);
+  const et = String(m.examType || '').trim().toUpperCase() || '…';
+  const subj = String(m.subject || '').trim().toUpperCase() || '…';
+  const gn = (String(m.grade || '').match(/1[012]/) || [])[0] || '';
+  const intro = mxIntroLines(m, cx).map((l) => `<p class="intro">${esc(l)}</p>`).join('');
+  const t1Rows = cx.PARTS.map(([part]) => {
+    const n = Number(cx.s[part]) || 0, pts = Number(cx.s[part + 'Points']) || 0;
+    const cnt = part === 'p2' ? `${n} câu × 4 ý = ${n * 4} ý` : `${n} câu`;
+    const lvs = MX_LEVELS.map(([lv]) => { const c = cx.partLevel[part][lv]; return `<td class="c">${c ? c + (part === 'p2' ? ' ý' : ' câu') : '0'}</td>`; }).join('');
+    return `<tr><td class="c">${MX_ROMAN[part]}</td><td>${MX_FORM_NAMES[part]}</td><td class="c">${cnt}</td><td class="c">${mxFmt1(pts)}</td>${lvs}</tr>`;
   }).join('');
-  const footQ = PARTS.map(([part]) => MX_LEVELS.map(([lv]) => {
-    const t = rows.reduce((a, r) => a + cell(r, part, lv), 0);
-    return `<td class="c"><b>${t || ''}</b></td>`;
-  }).join('')).join('');
-  const footP = PARTS.map(([part]) => MX_LEVELS.map(([lv]) => {
-    const t = rows.reduce((a, r) => a + cell(r, part, lv) * mxPerQ(s, part), 0);
-    return `<td class="c"><b>${mxFmt(t)}</b></td>`;
-  }).join('')).join('');
-  const pctLine = MX_LEVELS.map(([lv, name]) => `${name}: ${totP > 0 ? mxFmt(levelP[lv] / totP * 100) : 0}%`).join(' &nbsp;•&nbsp; ');
-  const specRows = rows.map((r, i) => {
-    const lvRows = MX_LEVELS.map(([lv, name]) => {
-      const per = PARTS.map(([part, pl]) => cell(r, part, lv) ? `${pl}: ${cell(r, part, lv)} câu` : '').filter(Boolean).join('; ');
-      if (!per) return '';
-      return `<tr><td></td><td>${name}</td><td>${escBr(mxSpecText(r, lv))}</td><td>${per}</td></tr>`;
-    }).filter(Boolean).join('');
-    if (!lvRows) return '';
-    return `<tr class="unit"><td class="c">${i + 1}</td><td colspan="4">${escBr(r.unit || '')}</td></tr>` + lvRows;
+  const t1Foot = `<tr><td class="c"><b>Tổng</b></td><td></td><td class="c"><b>${cx.totalLenh} lệnh hỏi</b></td><td class="c"><b>${mxFmt1(cx.totalPoints)}</b></td>`
+    + MX_LEVELS.map(([lv]) => `<td class="c"><b>${cx.levelLenh[lv]} lệnh = ${mxFmt(cx.pct[lv])}%</b></td>`).join('') + '</tr>';
+  const headA = `<tr><th rowspan="3">Chủ đề/bài học</th>`
+    + cx.PARTS.map(([part]) => `<th class="c" colspan="3">PHẦN ${MX_ROMAN[part]}<br>${mxPartHeadSub(cx, part)}</th>`).join('')
+    + `<th class="c" rowspan="3">Tổng<br>lệnh hỏi</th></tr>`;
+  const headB = '<tr>' + cx.PARTS.map(() => `<th class="c" colspan="3">Số câu/lệnh hỏi theo cấp độ tư duy</th>`).join('') + '</tr>';
+  const headC = '<tr>' + cx.PARTS.map(() => MX_LEVELS.map(([, name]) => `<th class="c">${name === 'Nhận biết' ? 'NB' : name === 'Thông hiểu' ? 'TH' : 'VD'}</th>`).join('')).join('') + '</tr>';
+  const t2Rows = cx.rows.map((r, i) => {
+    const label = r.topic.trim() && r.unit.trim() ? `${r.topic.trim()} – ${r.unit.trim()}` : (r.unit.trim() || r.topic.trim() || '…');
+    const tds = cx.PARTS.map(([part]) => MX_LEVELS.map(([lv]) => `<td class="c">${mxJoinCodes(cx.codes[i][part][lv] || [])}</td>`).join('')).join('');
+    return `<tr><td>${esc(label)}</td>${tds}<td class="c">${cx.rowLenh[i] || ''}</td></tr>`;
   }).join('');
+  const t2FootQ = `<tr><td><b>Tổng</b></td>` + cx.PARTS.map(([part]) => MX_LEVELS.map(([lv]) => {
+    const t = cx.partLevel[part][lv];
+    return `<td class="c"><b>${t ? t + (part === 'p2' ? ' ý' : ' câu') : '0'}</b></td>`;
+  }).join('')).join('') + `<td class="c"><b>${cx.totalLenh}</b></td></tr>`;
+  const t2FootP = `<tr><td><b>Điểm theo phần</b></td>` + cx.PARTS.map(([part]) => `<td class="c" colspan="3"><b>${mxFmt1(cx.s[part + 'Points'])} điểm</b></td>`).join('') + `<td class="c"><b>${mxFmt1(cx.totalPoints)}</b></td></tr>`;
+  const specRows = cx.rows.map((r, i) => {
+    const reqHtml = MX_LEVELS.filter(([lv]) => mxRowHasLevel(cx, i, lv))
+      .map(([lv]) => mxSpecParas(r, lv).map((pa) => pa.bold ? `<b>${esc(pa.t)}</b>` : esc(pa.t)).join('<br>')).join('<br>');
+    const codeTds = MX_LEVELS.map(([lv]) => `<td class="c">${escBr(mxLevelCodes(cx, i, lv))}</td>`).join('');
+    return `<tr><td class="c">${i + 1}</td><td>${esc(r.topic.trim() || '…')}</td><td>${esc(r.unit.trim() || '…')}</td><td>${reqHtml}</td>${codeTds}</tr>`;
+  }).join('');
+  const dist = mxTopicDistLine(cx);
+  const notation = mxNotationLine(cx);
   return `<!DOCTYPE html>
 <html lang="vi">
 <head>
@@ -4058,44 +4184,51 @@ function renderPrintMatrix(m) {
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <style>
-  body { font-family: "Times New Roman", Times, serif; font-size: 13pt; color: #000; margin: 24px auto; max-width: 900px; padding: 0 16px; }
-  h1 { font-size: 16pt; text-align: center; margin: 8px 0 4px; text-transform: uppercase; }
-  h2 { font-size: 14pt; margin: 22px 0 8px; text-transform: uppercase; }
-  .meta { text-align: center; margin: 2px 0; }
+  body { font-family: "Times New Roman", Times, serif; font-size: 13pt; color: #000; margin: 18px; }
+  .org { font-weight: bold; text-transform: uppercase; margin: 0 0 6px; }
+  h1 { font-size: 15pt; text-align: center; margin: 4px 0 12px; text-transform: uppercase; }
+  h2 { font-size: 13.5pt; margin: 18px 0 6px; text-transform: uppercase; }
+  p.intro { margin: 2px 0; }
+  p.note { margin: 6px 0; }
   table { border-collapse: collapse; width: 100%; margin: 8px 0; }
-  th, td { border: 1px solid #000; padding: 4px 6px; vertical-align: top; font-size: 12pt; }
+  th, td { border: 1px solid #000; padding: 4px 6px; vertical-align: middle; font-size: 12pt; }
   td.c, th.c { text-align: center; }
-  tr.unit td { background: #eee; font-weight: bold; }
-  table.headtab { border: none; margin: 0 0 6px; }
-  table.headtab td { border: none; padding: 2px 4px; vertical-align: top; font-size: 13pt; }
-  .headtab .hl { text-transform: uppercase; }
-  .headtab .hr { text-align: center; text-transform: uppercase; }
   .toolbar { text-align: right; margin-bottom: 8px; }
-  @page { margin: 16mm 14mm; }
-  @media print { body { margin: 0; max-width: none; padding: 0; } .toolbar { display: none; } }
+  @page { size: A4 landscape; margin: 12mm 10mm; }
+  @media print { body { margin: 0; } .toolbar { display: none; } }
 </style>
 </head>
 <body>
 <div class="toolbar"><button type="button" onclick="window.print()">🖨 In / Lưu PDF</button></div>
-<table class="headtab"><tr>
-<td class="hl" style="width:50%">SỞ GD&ĐT ..............................<br><b>TRƯỜNG ..............................</b></td>
-<td class="hr"><b>Ma trận đề kiểm tra</b><br><b>${esc(m.title || '')}</b></td>
-</tr></table>
-<p class="meta">${[m.subject ? `Môn: ${esc(m.subject)}` : '', m.grade ? esc(m.grade) : '', m.durationMin ? `Thời gian: ${esc(m.durationMin)} phút` : ''].filter(Boolean).join(' &nbsp;•&nbsp; ')}</p>
-<h2>Phần 1. Ma trận đề kiểm tra</h2>
+<p class="org">${esc(mxDots(m.org))}</p>
+<h1>Ma trận và bản đặc tả kiểm tra ${esc(et)} – Môn ${esc(subj)}${gn ? ' ' + gn : ''}</h1>
+<h2>I. Ma trận</h2>
+${intro}
+<h2>1. Ma trận tổng quát theo cấu trúc ${cx.PARTS.length} phần</h2>
 <table>
-<tr><th class="c" rowspan="2">TT</th><th rowspan="2">Nội dung kiến thức</th>${PARTS.map(([, pl]) => `<th class="c" colspan="${MX_LEVELS.length}">${pl}</th>`).join('')}<th class="c" rowspan="2">Tổng số câu</th><th class="c" rowspan="2">Tổng điểm</th></tr>
-<tr>${PARTS.map(() => MX_LEVELS.map(([, name]) => `<th class="c">${name}</th>`).join('')).join('')}</tr>
-${bodyRows}
-<tr><td></td><td><b>Tổng số câu</b></td>${footQ}<td class="c"><b>${totQ}</b></td><td></td></tr>
-<tr><td></td><td><b>Tổng điểm</b></td>${footP}<td></td><td class="c"><b>${mxFmt(totP)}</b></td></tr>
+<tr><th class="c">Phần</th><th class="c">Hình thức</th><th class="c">Số câu/ý</th><th class="c">Điểm</th>${MX_LEVELS.map(([, name]) => `<th class="c">${name}</th>`).join('')}</tr>
+${t1Rows}
+${t1Foot}
 </table>
-<p>Tỉ lệ theo mức độ (theo điểm): ${pctLine}</p>
-<h2>Phần 2. Bản đặc tả đề kiểm tra</h2>
+<p class="note">Lưu ý: ${esc(mxDots(m.note))}</p>
+<h2>2. Ma trận chi tiết theo chủ đề/bài học</h2>
 <table>
-<tr><th class="c">TT</th><th>Mức độ</th><th>Yêu cầu cần đạt</th><th>Số câu hỏi</th></tr>
-${specRows || '<tr><td colspan="4">Chưa có nội dung nào có câu hỏi.</td></tr>'}
+${headA}
+${headB}
+${headC}
+${t2Rows}
+${t2FootQ}
+${t2FootP}
 </table>
+${dist ? `<p class="note">${esc(dist)}</p>` : ''}
+${notation ? `<p class="note">${esc(notation)}</p>` : ''}
+<h2>II. Bản đặc tả đề kiểm tra ${esc(et)} – ${esc(subj)}${gn ? ' ' + gn : ''}</h2>
+<table>
+<tr><th class="c" rowspan="2">TT</th><th class="c" rowspan="2">Nội dung kiến thức</th><th class="c" rowspan="2">Đơn vị kiến thức, kĩ năng</th><th class="c" rowspan="2">Yêu cầu cần đạt cần kiểm tra, đánh giá</th><th class="c" colspan="3">Số câu hỏi/lệnh hỏi theo mức độ nhận thức</th></tr>
+<tr>${MX_LEVELS.map(([, name]) => `<th class="c">${name}</th>`).join('')}</tr>
+${specRows}
+</table>
+<p class="note">Tổng mức độ toàn đề: ${MX_LEVELS.map(([lv, name]) => `${cx.levelLenh[lv]} lệnh ${name}`).join(' – ')} = ${MX_LEVELS.map(([lv]) => mxFmt(cx.pct[lv]) + '%').join(' – ')}.</p>
 </body>
 </html>`;
 }
@@ -4155,83 +4288,99 @@ function wTable(colWidths, rowsXml, o = {}) {
     : `<w:${b} w:val="single" w:sz="6" w:space="0" w:color="000000"/>`).join('');
   return `<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/><w:tblLayout w:type="fixed"/><w:tblBorders>${borders}</w:tblBorders></w:tblPr><w:tblGrid>${grid}</w:tblGrid>${rowsXml}</w:tbl>`;
 }
+function wCellParas(paras, o = {}) {
+  const span = o.span ? `<w:gridSpan w:val="${o.span}"/>` : '';
+  const vm = o.vMerge === 'restart' ? '<w:vMerge w:val="restart"/>' : o.vMerge === 'cont' ? '<w:vMerge/>' : '';
+  const shd = o.shade ? `<w:shd w:val="clear" w:fill="${o.shade}"/>` : '';
+  const body = paras.map((pa) => wP(pa.t, { sz: o.sz, bold: pa.bold ? 1 : 0, align: pa.align || o.align })).join('');
+  return `<w:tc><w:tcPr><w:tcW w:w="${o.w || 0}" w:type="dxa"/>${span}${vm}${shd}<w:vAlign w:val="center"/></w:tcPr>${body}</w:tc>`;
+}
 function buildMatrixDocx(m) {
-  const s = m.structure || {};
-  const rows = Array.isArray(m.rows) ? m.rows : [];
-  const PARTS = mxPartsFor(m);
-  const cell = (r, part, lv) => {
-    const cc = ((r.counts || {})[part]) || {};
-    return (Number(cc[lv]) || 0) + (lv === 'VD' ? (Number(cc.VDC) || 0) : 0);
-  };
-  const levelP = { NB: 0, TH: 0, VD: 0 };
-  let totQ = 0, totP = 0;
+  const cx = mxCompute(m);
   const C = { align: 'center' };
-  const perCol = Math.floor(10000 / (PARTS.length * MX_LEVELS.length));
-  const widths = [560, 3220, ...PARTS.flatMap(() => MX_LEVELS.map(() => perCol)), 850, 850];
-  const head1 = '<w:tr>'
-    + wCell('TT', { ...C, bold: 1, vMerge: 'restart', w: widths[0] })
-    + wCell('Nội dung kiến thức', { ...C, bold: 1, vMerge: 'restart', w: widths[1] })
-    + PARTS.map(([, pl]) => wCell(pl, { ...C, bold: 1, span: MX_LEVELS.length, w: perCol * MX_LEVELS.length })).join('')
-    + wCell('Tổng số câu', { ...C, bold: 1, vMerge: 'restart', w: 850 })
-    + wCell('Tổng điểm', { ...C, bold: 1, vMerge: 'restart', w: 850 })
-    + '</w:tr>';
-  const head2 = '<w:tr>'
-    + wCell('', { vMerge: 'cont', w: widths[0] }) + wCell('', { vMerge: 'cont', w: widths[1] })
-    + PARTS.map(() => MX_LEVELS.map(([, name]) => wCell(name, { ...C, bold: 1, w: perCol })).join('')).join('')
-    + wCell('', { vMerge: 'cont', w: 850 }) + wCell('', { vMerge: 'cont', w: 850 })
-    + '</w:tr>';
-  const bodyRows = rows.map((r, i) => {
-    let rq = 0, rp = 0;
-    const tds = PARTS.map(([part]) => MX_LEVELS.map(([lv]) => {
-      const c = cell(r, part, lv);
-      rq += c; rp += c * mxPerQ(s, part); levelP[lv] += c * mxPerQ(s, part);
-      return wCell(c || '', { ...C, w: perCol });
-    }).join('')).join('');
-    totQ += rq; totP += rp;
-    return '<w:tr>' + wCell(i + 1, { ...C, w: widths[0] }) + wCell(r.unit || '', { w: widths[1] }) + tds
-      + wCell(rq || '', { ...C, bold: 1, w: 850 }) + wCell(mxFmt(rp), { ...C, bold: 1, w: 850 }) + '</w:tr>';
+  const et = String(m.examType || '').trim().toUpperCase() || '…';
+  const subj = String(m.subject || '').trim().toUpperCase() || '…';
+  const gn = (String(m.grade || '').match(/1[012]/) || [])[0] || '';
+  // Bảng 1 — tổng quát
+  const w1 = [1000, 4300, 1900, 900, 2532, 2532, 2534];
+  const t1Head = '<w:tr>' + wCell('Phần', { ...C, bold: 1, w: w1[0] }) + wCell('Hình thức', { ...C, bold: 1, w: w1[1] })
+    + wCell('Số câu/ý', { ...C, bold: 1, w: w1[2] }) + wCell('Điểm', { ...C, bold: 1, w: w1[3] })
+    + MX_LEVELS.map(([, name], k) => wCell(name, { ...C, bold: 1, w: w1[4 + k] })).join('') + '</w:tr>';
+  const t1Rows = cx.PARTS.map(([part]) => {
+    const n = Number(cx.s[part]) || 0, pts = Number(cx.s[part + 'Points']) || 0;
+    const cnt = part === 'p2' ? `${n} câu × 4 ý = ${n * 4} ý` : `${n} câu`;
+    return '<w:tr>' + wCell(MX_ROMAN[part], { ...C, w: w1[0] }) + wCell(MX_FORM_NAMES[part], { w: w1[1] })
+      + wCell(cnt, { ...C, w: w1[2] }) + wCell(mxFmt1(pts), { ...C, w: w1[3] })
+      + MX_LEVELS.map(([lv], k) => { const c = cx.partLevel[part][lv]; return wCell(c ? c + (part === 'p2' ? ' ý' : ' câu') : '0', { ...C, w: w1[4 + k] }); }).join('') + '</w:tr>';
   }).join('');
-  const footQ = '<w:tr>' + wCell('', { w: widths[0] }) + wCell('Tổng số câu', { bold: 1, w: widths[1] })
-    + PARTS.map(([part]) => MX_LEVELS.map(([lv]) => {
-      const t = rows.reduce((a, r) => a + cell(r, part, lv), 0);
-      return wCell(t || '', { ...C, bold: 1, w: perCol });
-    }).join('')).join('')
-    + wCell(totQ || '', { ...C, bold: 1, w: 850 }) + wCell('', { w: 850 }) + '</w:tr>';
-  const footP = '<w:tr>' + wCell('', { w: widths[0] }) + wCell('Tổng điểm', { bold: 1, w: widths[1] })
-    + PARTS.map(([part]) => MX_LEVELS.map(([lv]) => {
-      const t = rows.reduce((a, r) => a + cell(r, part, lv) * mxPerQ(s, part), 0);
-      return wCell(mxFmt(t), { ...C, bold: 1, w: perCol });
-    }).join('')).join('')
-    + wCell('', { w: 850 }) + wCell(mxFmt(totP), { ...C, bold: 1, w: 850 }) + '</w:tr>';
-  const pct = 'Tỉ lệ theo mức độ (theo điểm): ' + MX_LEVELS.map(([lv, name]) => `${name}: ${totP > 0 ? mxFmt(levelP[lv] / totP * 100) : 0}%`).join(' • ');
-  const specWidths = [560, 1400, 8520, 5000];
-  const specHead = '<w:tr>' + wCell('TT', { ...C, bold: 1, w: 480 }) + wCell('Mức độ', { ...C, bold: 1, w: 1400 })
-    + wCell('Yêu cầu cần đạt', { ...C, bold: 1, w: 8600 }) + wCell('Số câu hỏi', { ...C, bold: 1, w: 5000 }) + '</w:tr>';
-  const specRows = rows.map((r, i) => {
-    const lvRows = MX_LEVELS.map(([lv, name]) => {
-      const per = PARTS.map(([part, pl]) => cell(r, part, lv) ? `${pl}: ${cell(r, part, lv)} câu` : '').filter(Boolean).join('; ');
-      if (!per) return '';
-      return '<w:tr>' + wCell('', { w: 560 }) + wCell(name, { w: 1400 })
-        + wCell(mxSpecText(r, lv), { w: 8520 }) + wCell(per, { w: 5000 }) + '</w:tr>';
-    }).filter(Boolean).join('');
-    if (!lvRows) return '';
-    return '<w:tr>' + wCell(i + 1, { ...C, bold: 1, w: 480 })
-      + wCell(r.unit || '', { bold: 1, span: 3, shade: 'EDEDED', w: 15000 }) + '</w:tr>' + lvRows;
+  const t1Foot = '<w:tr>' + wCell('Tổng', { ...C, bold: 1, w: w1[0] }) + wCell('', { w: w1[1] })
+    + wCell(`${cx.totalLenh} lệnh hỏi`, { ...C, bold: 1, w: w1[2] }) + wCell(mxFmt1(cx.totalPoints), { ...C, bold: 1, w: w1[3] })
+    + MX_LEVELS.map(([lv], k) => wCell(`${cx.levelLenh[lv]} lệnh = ${mxFmt(cx.pct[lv])}%`, { ...C, bold: 1, w: w1[4 + k] })).join('') + '</w:tr>';
+  // Bảng 2 — chi tiết theo chủ đề/bài học, ô ghi mã lệnh hỏi
+  const nP = cx.PARTS.length;
+  const colW = Math.floor((15698 - 4400) / (3 * nP));
+  const w2 = [3400, ...cx.PARTS.flatMap(() => [colW, colW, colW]), 1000];
+  const t2HeadA = '<w:tr>' + wCell('Chủ đề/bài học', { ...C, bold: 1, vMerge: 'restart', w: w2[0] })
+    + cx.PARTS.map(([part]) => wCell(`PHẦN ${MX_ROMAN[part]}\n${mxPartHeadSub(cx, part)}`, { ...C, bold: 1, span: 3, w: colW * 3 })).join('')
+    + wCell('Tổng\nlệnh hỏi', { ...C, bold: 1, vMerge: 'restart', w: 1000 }) + '</w:tr>';
+  const t2HeadB = '<w:tr>' + wCell('', { vMerge: 'cont', w: w2[0] })
+    + cx.PARTS.map(() => wCell('Số câu/lệnh hỏi theo cấp độ tư duy', { ...C, bold: 1, span: 3, w: colW * 3 })).join('')
+    + wCell('', { vMerge: 'cont', w: 1000 }) + '</w:tr>';
+  const t2HeadC = '<w:tr>' + wCell('', { vMerge: 'cont', w: w2[0] })
+    + cx.PARTS.map(() => MX_LEVELS.map(([lv]) => wCell(lv, { ...C, bold: 1, w: colW })).join('')).join('')
+    + wCell('', { vMerge: 'cont', w: 1000 }) + '</w:tr>';
+  const t2Rows = cx.rows.map((r, i) => {
+    const label = r.topic.trim() && r.unit.trim() ? `${r.topic.trim()} – ${r.unit.trim()}` : (r.unit.trim() || r.topic.trim() || '…');
+    return '<w:tr>' + wCell(label, { w: w2[0] })
+      + cx.PARTS.map(([part]) => MX_LEVELS.map(([lv]) => wCell(mxJoinCodes(cx.codes[i][part][lv] || []), { ...C, w: colW })).join('')).join('')
+      + wCell(cx.rowLenh[i] || '', { ...C, w: 1000 }) + '</w:tr>';
   }).join('');
-  const meta = [m.subject ? 'Môn: ' + m.subject : '', m.grade || '', m.durationMin ? `Thời gian: ${m.durationMin} phút` : ''].filter(Boolean).join(' • ');
+  const t2FootQ = '<w:tr>' + wCell('Tổng', { bold: 1, w: w2[0] })
+    + cx.PARTS.map(([part]) => MX_LEVELS.map(([lv]) => { const t = cx.partLevel[part][lv]; return wCell(t ? t + (part === 'p2' ? ' ý' : ' câu') : '0', { ...C, bold: 1, w: colW }); }).join('')).join('')
+    + wCell(cx.totalLenh || '', { ...C, bold: 1, w: 1000 }) + '</w:tr>';
+  const t2FootP = '<w:tr>' + wCell('Điểm theo phần', { bold: 1, w: w2[0] })
+    + cx.PARTS.map(([part]) => wCell(`${mxFmt1(cx.s[part + 'Points'])} điểm`, { ...C, bold: 1, span: 3, w: colW * 3 })).join('')
+    + wCell(mxFmt1(cx.totalPoints), { ...C, bold: 1, w: 1000 }) + '</w:tr>';
+  // Bảng 3 — bản đặc tả
+  const w3 = [560, 2100, 2400, 5838, 1600, 1600, 1600];
+  const t3HeadA = '<w:tr>' + wCell('TT', { ...C, bold: 1, vMerge: 'restart', w: w3[0] })
+    + wCell('Nội dung kiến thức', { ...C, bold: 1, vMerge: 'restart', w: w3[1] })
+    + wCell('Đơn vị kiến thức, kĩ năng', { ...C, bold: 1, vMerge: 'restart', w: w3[2] })
+    + wCell('Yêu cầu cần đạt cần kiểm tra, đánh giá', { ...C, bold: 1, vMerge: 'restart', w: w3[3] })
+    + wCell('Số câu hỏi/lệnh hỏi theo mức độ nhận thức', { ...C, bold: 1, span: 3, w: 4800 }) + '</w:tr>';
+  const t3HeadB = '<w:tr>' + wCell('', { vMerge: 'cont', w: w3[0] }) + wCell('', { vMerge: 'cont', w: w3[1] })
+    + wCell('', { vMerge: 'cont', w: w3[2] }) + wCell('', { vMerge: 'cont', w: w3[3] })
+    + MX_LEVELS.map(([, name], k) => wCell(name, { ...C, bold: 1, w: w3[4 + k] })).join('') + '</w:tr>';
+  const t3Rows = cx.rows.map((r, i) => {
+    const paras = [];
+    for (const [lv] of MX_LEVELS) if (mxRowHasLevel(cx, i, lv)) paras.push(...mxSpecParas(r, lv));
+    return '<w:tr>' + wCell(i + 1, { ...C, w: w3[0] })
+      + wCell(r.topic.trim() || '…', { w: w3[1] })
+      + wCell(r.unit.trim() || '…', { w: w3[2] })
+      + wCellParas(paras.length ? paras : [{ t: '…' }], { w: w3[3] })
+      + MX_LEVELS.map(([lv], k) => wCell(mxLevelCodes(cx, i, lv), { ...C, w: w3[4 + k] })).join('') + '</w:tr>';
+  }).join('');
+  const dist = mxTopicDistLine(cx);
+  const notation = mxNotationLine(cx);
+  const footLine = 'Tổng mức độ toàn đề: ' + MX_LEVELS.map(([lv, name]) => `${cx.levelLenh[lv]} lệnh ${name}`).join(' – ')
+    + ' = ' + MX_LEVELS.map(([lv]) => mxFmt(cx.pct[lv]) + '%').join(' – ') + '.';
   const doc = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>`
-    + wTable([7300, 8180], '<w:tr>'
-      + wCell('SỞ GD&ĐT ..............................\nTRƯỜNG ..............................', { w: 7300 })
-      + wCell('MA TRẬN ĐỀ KIỂM TRA\n' + (m.title || ''), { bold: 1, sz: 26, align: 'center', w: 8180 })
-      + '</w:tr>', { borders: 'none' })
-    + wP(meta, { align: 'center' })
-    + wP('PHẦN 1. MA TRẬN ĐỀ KIỂM TRA', { bold: 1, sz: 28 })
-    + wTable(widths, head1 + head2 + bodyRows + footQ + footP)
-    + wP(pct, {})
-    + wP('PHẦN 2. BẢN ĐẶC TẢ ĐỀ KIỂM TRA', { bold: 1, sz: 28 })
-    + wTable(specWidths, specHead + specRows)
-    + `<w:sectPr><w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/><w:pgMar w:top="680" w:right="680" w:bottom="680" w:left="680" w:header="0" w:footer="0" w:gutter="0"/></w:sectPr>`
+    + wP(mxDots(m.org).toUpperCase(), { bold: 1 })
+    + wP(`MA TRẬN VÀ BẢN ĐẶC TẢ KIỂM TRA ${et} – MÔN ${subj}${gn ? ' ' + gn : ''}`, { bold: 1, sz: 30, align: 'center' })
+    + wP('I. MA TRẬN', { bold: 1, sz: 26 })
+    + mxIntroLines(m, cx).map((l) => wP(l, {})).join('')
+    + wP(`1. MA TRẬN TỔNG QUÁT THEO CẤU TRÚC ${cx.PARTS.length} PHẦN`, { bold: 1, sz: 26 })
+    + wTable(w1, t1Head + t1Rows + t1Foot)
+    + wP('Lưu ý: ' + mxDots(m.note), {})
+    + wP('2. MA TRẬN CHI TIẾT THEO CHỦ ĐỀ/BÀI HỌC', { bold: 1, sz: 26 })
+    + wTable(w2, t2HeadA + t2HeadB + t2HeadC + t2Rows + t2FootQ + t2FootP)
+    + (dist ? wP(dist, {}) : '')
+    + (notation ? wP(notation, {}) : '')
+    + wP(`II. BẢN ĐẶC TẢ ĐỀ KIỂM TRA ${et} – ${subj}${gn ? ' ' + gn : ''}`, { bold: 1, sz: 26 })
+    + wTable(w3, t3HeadA + t3HeadB + t3Rows)
+    + wP(footLine, {})
+    + `<w:sectPr><w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/><w:pgMar w:top="370" w:right="570" w:bottom="370" w:left="570" w:header="0" w:footer="0" w:gutter="0"/></w:sectPr>`
     + '</w:body></w:document>';
   const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman" w:eastAsia="Times New Roman"/><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr></w:rPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:pPr><w:spacing w:after="60" w:line="276" w:lineRule="auto"/></w:pPr></w:style></w:styles>`;
@@ -5094,7 +5243,7 @@ const handler = async (req, res) => {
             }
             for (const lv of ['NB', 'TH', 'VD']) spec[lv] = String(((r.spec || {})[lv]) || '').slice(0, 2000);
             if (!spec.VD && (r.spec || {}).VDC) spec.VD = String(r.spec.VDC).slice(0, 2000);
-            return { unit: String(r.unit || '').slice(0, 500), counts, spec };
+            return { unit: String(r.unit || '').slice(0, 500), topic: String(r.topic || '').slice(0, 300), counts, spec };
           });
           const hasP4 = body.hasP4 === true ? true : body.hasP4 === false ? false
             : (structure.p4 > 0 || rows.some((r) => ['NB', 'TH', 'VD'].some((lv) => r.counts.p4[lv] > 0)));
@@ -5103,12 +5252,19 @@ const handler = async (req, res) => {
             for (const r of rows) for (const lv of ['NB', 'TH', 'VD']) r.counts.p4[lv] = 0;
           }
           const base = {
+            org: String(body.org || '').trim().slice(0, 120),
+            examType: String(body.examType || '').trim().slice(0, 120),
+            timing: String(body.timing || '').trim().slice(0, 200),
+            form: String(body.form || '').trim().slice(0, 200),
+            scope: String(body.scope || '').trim().slice(0, 600),
+            note: String(body.note || '').trim().slice(0, 600),
             title: String(body.title || '').trim().slice(0, 200) || 'Ma trận chưa đặt tên',
             subject: String(body.subject || '').trim().slice(0, 60),
             grade: String(body.grade || '').trim().slice(0, 60),
             durationMin: cnt(body.durationMin) || '',
             hasP4,
             structure, rows, ownerName: me.displayName || '',
+            ...(body.p2Mode === 'y' ? { p2Mode: 'y' } : {}),
             updatedAt: new Date().toISOString(),
           };
           if (body.id && own.some((x) => x.id === body.id)) {
@@ -5873,6 +6029,8 @@ module.exports.mergeEditedContent = mergeEditedContent;
 module.exports.buildSmasKeyDocx = buildSmasKeyDocx;
 module.exports.buildTnmakerXlsx = buildTnmakerXlsx;
 module.exports.buildExamDocx = buildExamDocx;
+module.exports.buildMatrixDocx = buildMatrixDocx;
+module.exports.renderPrintMatrix = renderPrintMatrix;
 module.exports.loadExamImages = loadExamImages;
 module.exports.saveExamImagesFor = saveExamImagesFor;
 module.exports.deleteExamImagesFor = deleteExamImagesFor;
