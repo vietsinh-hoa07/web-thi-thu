@@ -1947,11 +1947,110 @@ const MX_LESSONS = {
     ['Chương 8. Sơ lược về dãy kim loại chuyển tiếp thứ nhất và phức chất', ['Bài 27. Đại cương về kim loại chuyển tiếp dãy thứ nhất', 'Bài 28. Sơ lược về phức chất', 'Bài 29. Một số tính chất và ứng dụng của phức chất', 'Bài 30. Ôn tập chương 8']],
   ],
 };
+
+// Danh sách BÀI các môn Toán, Vật lí, Sinh học KNTT (đối chiếu mục
+// lục SGK từ nhiều nguồn 06/12/2026, theo yêu cầu của anh Sinh: làm
+// tên bài cho cả 3 môn này như Hóa học).
+const MX_LESSONS_TOAN = {
+  '10': [
+    ['Chương I. Mệnh đề và tập hợp', ['Bài 1. Mệnh đề', 'Bài 2. Tập hợp và các phép toán trên tập hợp', 'Bài tập cuối chương I']],
+    ['Chương II. Bất phương trình và hệ bất phương trình bậc nhất hai ẩn', ['Bài 3. Bất phương trình bậc nhất hai ẩn', 'Bài 4. Hệ bất phương trình bậc nhất hai ẩn', 'Bài tập cuối chương II']],
+    ['Chương III. Hệ thức lượng trong tam giác', ['Bài 5. Giá trị lượng giác của một góc từ 0° đến 180°', 'Bài 6. Hệ thức lượng trong tam giác', 'Bài tập cuối chương III']],
+    ['Chương IV. Vectơ', ['Bài 7. Các khái niệm mở đầu', 'Bài 8. Tổng và hiệu của hai vectơ', 'Bài 9. Tích của một vectơ với một số', 'Bài 10. Vectơ trong mặt phẳng tọa độ', 'Bài 11. Tích vô hướng của hai vectơ', 'Bài tập cuối chương IV']],
+    ['Chương V. Các số đặc trưng của mẫu số liệu không ghép nhóm', ['Bài 12. Số gần đúng và sai số', 'Bài 13. Các số đặc trưng đo xu thế trung tâm', 'Bài 14. Các số đặc trưng đo độ phân tán', 'Bài tập cuối chương V']],
+    ['Chương VI. Hàm số, đồ thị và ứng dụng', ['Bài 15. Hàm số', 'Bài 16. Hàm số bậc hai', 'Bài 17. Dấu của tam thức bậc hai', 'Bài 18. Phương trình quy về phương trình bậc hai', 'Bài tập cuối chương VI']],
+    ['Chương VII. Phương pháp tọa độ trong mặt phẳng', ['Bài 19. Phương trình đường thẳng', 'Bài 20. Vị trí tương đối giữa hai đường thẳng. Góc và khoảng cách', 'Bài 21. Đường tròn trong mặt phẳng tọa độ', 'Bài 22. Ba đường conic', 'Bài tập cuối chương VII']],
+    ['Chương VIII. Đại số tổ hợp', ['Bài 23. Quy tắc đếm', 'Bài 24. Hoán vị, chỉnh hợp và tổ hợp', 'Bài 25. Nhị thức Newton', 'Bài tập cuối chương VIII']],
+    ['Chương IX. Tính xác suất theo định nghĩa cổ điển', ['Bài 26. Biến cố và định nghĩa cổ điển của xác suất', 'Bài 27. Thực hành tính xác suất theo định nghĩa cổ điển', 'Bài tập cuối chương IX']],
+  ],
+  '11': [
+    ['Chương I. Hàm số lượng giác và phương trình lượng giác', ['Bài 1. Giá trị lượng giác của góc lượng giác', 'Bài 2. Công thức lượng giác', 'Bài 3. Hàm số lượng giác', 'Bài 4. Phương trình lượng giác cơ bản', 'Bài tập cuối chương I']],
+    ['Chương II. Dãy số. Cấp số cộng và cấp số nhân', ['Bài 5. Dãy số', 'Bài 6. Cấp số cộng', 'Bài 7. Cấp số nhân', 'Bài tập cuối chương II']],
+    ['Chương III. Các số đặc trưng đo xu thế trung tâm của mẫu số liệu ghép nhóm', ['Bài 8. Mẫu số liệu ghép nhóm', 'Bài 9. Các số đặc trưng đo xu thế trung tâm', 'Bài tập cuối chương III']],
+    ['Chương IV. Quan hệ song song trong không gian', ['Bài 10. Đường thẳng và mặt phẳng trong không gian', 'Bài 11. Hai đường thẳng song song', 'Bài 12. Đường thẳng và mặt phẳng song song', 'Bài 13. Hai mặt phẳng song song', 'Bài 14. Phép chiếu song song', 'Bài tập cuối chương IV']],
+    ['Chương V. Giới hạn. Hàm số liên tục', ['Bài 15. Giới hạn của dãy số', 'Bài 16. Giới hạn của hàm số', 'Bài 17. Hàm số liên tục', 'Bài tập cuối chương V']],
+    ['Chương VI. Hàm số mũ và hàm số lôgarit', ['Bài 18. Lũy thừa với số mũ thực', 'Bài 19. Lôgarit', 'Bài 20. Hàm số mũ và hàm số lôgarit', 'Bài 21. Phương trình, bất phương trình mũ và lôgarit', 'Bài tập cuối chương VI']],
+    ['Chương VII. Quan hệ vuông góc trong không gian', ['Bài 22. Hai đường thẳng vuông góc', 'Bài 23. Đường thẳng vuông góc với mặt phẳng', 'Bài 24. Phép chiếu vuông góc. Góc giữa đường thẳng và mặt phẳng', 'Bài 25. Hai mặt phẳng vuông góc', 'Bài 26. Khoảng cách', 'Bài 27. Thể tích', 'Bài tập cuối chương VII']],
+    ['Chương VIII. Các quy tắc tính xác suất', ['Bài 28. Biến cố hợp, biến cố giao, biến cố độc lập', 'Bài 29. Công thức cộng xác suất', 'Bài 30. Công thức nhân xác suất cho hai biến cố độc lập', 'Bài tập cuối chương VIII']],
+    ['Chương IX. Đạo hàm', ['Bài 31. Định nghĩa và ý nghĩa của đạo hàm', 'Bài 32. Các quy tắc tính đạo hàm', 'Bài 33. Đạo hàm cấp hai', 'Bài tập cuối chương IX']],
+  ],
+  '12': [
+    ['Chương I. Ứng dụng đạo hàm để khảo sát và vẽ đồ thị của hàm số', ['Bài 1. Tính đơn điệu và cực trị của hàm số', 'Bài 2. Giá trị lớn nhất và giá trị nhỏ nhất của hàm số', 'Bài 3. Đường tiệm cận của đồ thị hàm số', 'Bài 4. Khảo sát sự biến thiên và vẽ đồ thị của hàm số', 'Bài 5. Ứng dụng đạo hàm để giải quyết một số vấn đề liên quan đến thực tiễn', 'Bài tập cuối chương I']],
+    ['Chương II. Vectơ và hệ trục tọa độ trong không gian', ['Bài 6. Vectơ trong không gian', 'Bài 7. Hệ trục tọa độ trong không gian', 'Bài 8. Biểu thức tọa độ của các phép toán vectơ', 'Bài tập cuối chương II']],
+    ['Chương III. Các số đặc trưng đo mức độ phân tán của mẫu số liệu ghép nhóm', ['Bài 9. Khoảng biến thiên và khoảng tứ phân vị', 'Bài 10. Phương sai và độ lệch chuẩn', 'Bài tập cuối chương III']],
+    ['Chương IV. Nguyên hàm và tích phân', ['Bài 11. Nguyên hàm', 'Bài 12. Tích phân', 'Bài 13. Ứng dụng hình học của tích phân', 'Bài tập cuối chương IV']],
+    ['Chương V. Phương pháp tọa độ trong không gian', ['Bài 14. Phương trình mặt phẳng', 'Bài 15. Phương trình đường thẳng trong không gian', 'Bài 16. Công thức tính góc trong không gian', 'Bài 17. Phương trình mặt cầu', 'Bài tập cuối chương V']],
+    ['Chương VI. Xác suất có điều kiện', ['Bài 18. Xác suất có điều kiện', 'Bài 19. Công thức xác suất toàn phần và công thức Bayes', 'Bài tập cuối chương VI']],
+  ],
+};
+const MX_LESSONS_LY = {
+  '10': [
+    ['Chương I. Mở đầu', ['Bài 1. Làm quen với Vật lí', 'Bài 2. Các quy tắc an toàn trong phòng thực hành Vật lí', 'Bài 3. Thực hành tính sai số trong phép đo. Ghi kết quả đo']],
+    ['Chương II. Động học', ['Bài 4. Độ dịch chuyển và quãng đường đi được', 'Bài 5. Tốc độ và vận tốc', 'Bài 6. Thực hành: Đo tốc độ của vật chuyển động', 'Bài 7. Đồ thị độ dịch chuyển – thời gian', 'Bài 8. Chuyển động biến đổi. Gia tốc', 'Bài 9. Chuyển động thẳng biến đổi đều', 'Bài 10. Sự rơi tự do', 'Bài 11. Thực hành: Đo gia tốc rơi tự do', 'Bài 12. Chuyển động ném']],
+    ['Chương III. Động lực học', ['Bài 13. Tổng hợp và phân tích lực. Cân bằng lực', 'Bài 14. Định luật 1 Newton', 'Bài 15. Định luật 2 Newton', 'Bài 16. Định luật 3 Newton', 'Bài 17. Trọng lực và lực căng', 'Bài 18. Lực ma sát', 'Bài 19. Lực cản và lực nâng', 'Bài 20. Một số ví dụ về cách giải các bài toán thuộc phần động lực học', 'Bài 21. Moment lực. Cân bằng của vật rắn', 'Bài 22. Thực hành: Tổng hợp lực']],
+    ['Chương IV. Năng lượng, công, công suất', ['Bài 23. Năng lượng. Công cơ học', 'Bài 24. Công suất', 'Bài 25. Động năng, thế năng', 'Bài 26. Cơ năng và định luật bảo toàn cơ năng', 'Bài 27. Hiệu suất']],
+    ['Chương V. Động lượng', ['Bài 28. Động lượng', 'Bài 29. Định luật bảo toàn động lượng', 'Bài 30. Thực hành: Xác định động lượng của vật trước và sau va chạm']],
+    ['Chương VI. Chuyển động tròn', ['Bài 31. Động học của chuyển động tròn đều', 'Bài 32. Lực hướng tâm và gia tốc hướng tâm']],
+    ['Chương VII. Biến dạng của vật rắn. Áp suất chất lỏng', ['Bài 33. Biến dạng của vật rắn', 'Bài 34. Khối lượng riêng. Áp suất chất lỏng']],
+  ],
+  '11': [
+    ['Chương 1. Dao động', ['Bài 1. Dao động điều hoà', 'Bài 2. Mô tả dao động điều hoà', 'Bài 3. Vận tốc, gia tốc trong dao động điều hoà', 'Bài 4. Bài tập về dao động điều hoà', 'Bài 5. Động năng. Thế năng. Sự chuyển hoá giữa động năng và thế năng trong dao động điều hoà', 'Bài 6. Dao động tắt dần. Dao động cưỡng bức. Hiện tượng cộng hưởng', 'Bài 7. Bài tập về sự chuyển năng lượng trong dao động điều hoà']],
+    ['Chương 2. Sóng', ['Bài 8. Mô tả sóng', 'Bài 9. Sóng ngang, sóng dọc, sự truyền năng lượng của sóng cơ', 'Bài 10. Thực hành: Đo tần số của sóng âm', 'Bài 11. Sóng điện từ', 'Bài 12. Giao thoa sóng', 'Bài 13. Sóng dừng', 'Bài 14. Bài tập về sóng', 'Bài 15. Thực hành: Đo tốc độ truyền âm']],
+    ['Chương 3. Điện trường', ['Bài 16. Lực tương tác giữa hai điện tích', 'Bài 17. Khái niệm điện trường', 'Bài 18. Điện trường đều', 'Bài 19. Thế năng điện', 'Bài 20. Điện thế', 'Bài 21. Tụ điện']],
+    ['Chương 4. Dòng điện. Mạch điện', ['Bài 22. Cường độ dòng điện', 'Bài 23. Điện trở. Định luật Ohm', 'Bài 24. Nguồn điện', 'Bài 25. Năng lượng điện và công suất điện', 'Bài 26. Thực hành: Đo suất điện động và điện trở trong của pin điện hoá']],
+  ],
+  '12': [
+    ['Chương I. Vật lí nhiệt', ['Bài 1. Cấu trúc của chất. Sự chuyển thể', 'Bài 2. Nội năng. Định luật I của nhiệt động lực học', 'Bài 3. Nhiệt độ. Thang nhiệt độ – nhiệt kế', 'Bài 4. Nhiệt dung riêng', 'Bài 5. Nhiệt nóng chảy riêng', 'Bài 6. Nhiệt hoá hơi riêng', 'Bài 7. Bài tập về vật lí nhiệt']],
+    ['Chương II. Khí lí tưởng', ['Bài 8. Mô hình động học phân tử chất khí', 'Bài 9. Định luật Boyle', 'Bài 10. Định luật Charles', 'Bài 11. Phương trình trạng thái của khí lí tưởng', 'Bài 12. Áp suất khí theo mô hình động học phân tử. Quan hệ giữa động năng phân tử và nhiệt độ', 'Bài 13. Bài tập về khí lí tưởng']],
+    ['Chương III. Từ trường', ['Bài 14. Từ trường', 'Bài 15. Lực từ tác dụng lên dây dẫn mang dòng điện. Cảm ứng từ', 'Bài 16. Từ thông. Hiện tượng cảm ứng điện từ', 'Bài 17. Máy phát điện xoay chiều', 'Bài 18. Ứng dụng hiện tượng cảm ứng điện từ', 'Bài 19. Điện từ trường. Mô hình sóng điện từ', 'Bài 20. Bài tập về từ trường']],
+    ['Chương IV. Vật lí hạt nhân', ['Bài 21. Cấu trúc hạt nhân', 'Bài 22. Phản ứng hạt nhân và năng lượng liên kết', 'Bài 23. Hiện tượng phóng xạ', 'Bài 24. Công nghiệp hạt nhân', 'Bài 25. Bài tập về vật lí hạt nhân']],
+  ],
+};
+const MX_LESSONS_SINH = {
+  '10': [
+    ['Phần mở đầu', ['Bài 1. Giới thiệu khái quát môn sinh học', 'Bài 2. Phương pháp nghiên cứu và học tập môn sinh học', 'Bài 3. Các cấp độ tổ chức của thế giới sống']],
+    ['Chương 1. Thành phần hóa học của tế bào', ['Bài 4. Các nguyên tố hóa học và nước', 'Bài 5. Các phân tử sinh học', 'Bài 6. Thực hành: Nhận biết một số phân tử sinh học']],
+    ['Chương 2. Cấu trúc tế bào', ['Bài 7. Tế bào nhân sơ', 'Bài 8. Tế bào nhân thực', 'Bài 9. Thực hành: Quan sát tế bào']],
+    ['Chương 3. Trao đổi chất qua màng và truyền tin tế bào', ['Bài 10. Trao đổi chất qua màng tế bào', 'Bài 11. Thực hành: Thí nghiệm co và phản co nguyên sinh', 'Bài 12. Truyền tin tế bào']],
+    ['Chương 4. Chuyển hóa năng lượng trong tế bào', ['Bài 13. Khái quát về chuyển hóa vật chất và năng lượng', 'Bài 14. Phân giải và tổng hợp các chất trong tế bào', 'Bài 15. Thực hành: Thí nghiệm phân tích ảnh hưởng của một số yếu tố đến hoạt tính của enzyme và kiểm tra hoạt tính của enzyme amylase']],
+    ['Chương 5. Chu kì tế bào và phân bào', ['Bài 16. Chu kì tế bào và nguyên phân', 'Bài 17. Giảm phân', 'Bài 18. Thực hành: Làm và quan sát tiêu bản quá trình nguyên phân và giảm phân', 'Bài 19. Công nghệ tế bào']],
+    ['Chương 6. Sinh học vi sinh vật', ['Bài 20. Sự đa dạng và phương pháp nghiên cứu vi sinh vật', 'Bài 21. Trao đổi chất, sinh trưởng và sinh sản ở vi sinh vật', 'Bài 22. Vai trò và ứng dụng của vi sinh vật', 'Bài 23. Thực hành: Một số phương pháp nghiên cứu vi sinh vật thông dụng, tìm hiểu về các sản phẩm công nghệ vi sinh vật và làm một số sản phẩm lên men từ vi sinh vật']],
+    ['Chương 7. Virus', ['Bài 24. Khái quát về virus', 'Bài 25. Một số bệnh do virus và các thành tựu nghiên cứu ứng dụng virus', 'Bài 26. Thực hành: Điều tra một số bệnh do virus và tuyên truyền phòng chống bệnh']],
+  ],
+  '11': [
+    ['Chương 1. Trao đổi chất và chuyển hóa năng lượng ở sinh vật', ['Bài 1. Khái quát về trao đổi chất và chuyển hóa năng lượng', 'Bài 2. Trao đổi nước và khoáng ở thực vật', 'Bài 3. Thực hành: Trao đổi nước và khoáng ở thực vật', 'Bài 4. Quang hợp ở thực vật', 'Bài 5. Thực hành: Quang hợp ở thực vật', 'Bài 6. Hô hấp ở thực vật', 'Bài 7. Thực hành: Hô hấp ở thực vật', 'Bài 8. Dinh dưỡng và tiêu hóa ở động vật', 'Bài 9. Hô hấp ở động vật', 'Bài 10. Tuần hoàn ở động vật', 'Bài 11. Thực hành: Một số thí nghiệm về tuần hoàn', 'Bài 12. Miễn dịch ở người và động vật', 'Bài 13. Bài tiết và cân bằng nội môi']],
+    ['Chương 2. Cảm ứng ở sinh vật', ['Bài 14. Khái quát về cảm ứng ở sinh vật', 'Bài 15. Cảm ứng ở thực vật', 'Bài 16. Thực hành: Cảm ứng ở thực vật', 'Bài 17. Cảm ứng ở động vật', 'Bài 18. Tập tính ở động vật']],
+    ['Chương 3. Sinh trưởng và phát triển ở sinh vật', ['Bài 19. Khái quát về sinh trưởng và phát triển ở sinh vật', 'Bài 20. Sinh trưởng và phát triển ở thực vật', 'Bài 21. Thực hành: Bấm ngọn, tỉa cành, xử lí kích thích tố và tính tuổi cây', 'Bài 22. Sinh trưởng và phát triển ở động vật', 'Bài 23. Thực hành: Quan sát biến thái ở động vật']],
+    ['Chương 4. Sinh sản ở sinh vật', ['Bài 24. Khái quát về sinh sản ở sinh vật', 'Bài 25. Sinh sản ở thực vật', 'Bài 26. Thực hành: Nhân giống vô tính và thụ phấn cho cây', 'Bài 27. Sinh sản ở động vật']],
+    ['Chương 5. Mối quan hệ giữa các quá trình sinh lí trong cơ thể sinh vật và một số ngành nghề liên quan đến sinh học cơ thể', ['Bài 28. Mối quan hệ giữa các quá trình sinh lí trong cơ thể sinh vật', 'Bài 29. Một số ngành nghề liên quan đến sinh học cơ thể']],
+  ],
+  '12': [
+    ['Chương 1. Di truyền phân tử', ['Bài 1. DNA và cơ chế tái bản DNA', 'Bài 2. Gene, quá trình truyền đạt thông tin di truyền và hệ gene', 'Bài 3. Điều hoà biểu hiện gene', 'Bài 4. Đột biến gene', 'Bài 5. Công nghệ gene', 'Bài 6. Thực hành: Tách chiết DNA']],
+    ['Chương 2. Di truyền nhiễm sắc thể', ['Bài 7. Cấu trúc và chức năng của nhiễm sắc thể', 'Bài 8. Học thuyết di truyền của Mendel', 'Bài 9. Mở rộng học thuyết Mendel', 'Bài 10. Di truyền giới tính và di truyền liên kết với giới tính', 'Bài 11. Liên kết gene và hoán vị gene', 'Bài 12. Đột biến nhiễm sắc thể', 'Bài 13. Di truyền học người và di truyền y học', 'Bài 14. Thực hành: Quan sát một số dạng đột biến nhiễm sắc thể']],
+    ['Chương 3. Mở rộng học thuyết di truyền nhiễm sắc thể', ['Bài 15. Di truyền gene ngoài nhân', 'Bài 16. Tương tác giữa kiểu gene với môi trường và thành tựu chọn giống', 'Bài 17. Thực hành: Thí nghiệm về thường biến ở cây trồng']],
+    ['Chương 4. Di truyền quần thể', ['Bài 18. Di truyền quần thể']],
+    ['Chương 5. Bằng chứng và các học thuyết tiến hoá', ['Bài 19. Các bằng chứng tiến hoá', 'Bài 20. Quan niệm của Darwin về chọn lọc tự nhiên và hình thành loài', 'Bài 21. Học thuyết tiến hoá tổng hợp hiện đại', 'Bài 22. Tiến hoá lớn và quá trình phát sinh chủng loại']],
+    ['Chương 6. Môi trường và sinh thái học quần thể', ['Bài 23. Môi trường và các nhân tố sinh thái', 'Bài 24. Sinh thái học quần thể', 'Bài 25. Thực hành: Xác định một số đặc trưng của quần thể']],
+    ['Chương 7. Sinh thái học quần xã', ['Bài 26. Quần xã sinh vật', 'Bài 27. Thực hành: Tìm hiểu một số đặc trưng cơ bản của quần xã trong tự nhiên', 'Bài 28. Hệ sinh thái', 'Bài 29. Trao đổi vật chất và chuyển hoá năng lượng trong hệ sinh thái', 'Bài 30. Diễn thế sinh thái', 'Bài 31. Sinh quyển, khu sinh học và chu trình sinh – địa – hoá', 'Bài 32. Thực hành: Thiết kế một hệ sinh thái nhân tạo']],
+    ['Chương 8. Sinh thái học phục hồi, bảo tồn và phát triển bền vững', ['Bài 33. Sinh thái học phục hồi và bảo tồn đa dạng sinh vật', 'Bài 34. Phát triển bền vững', 'Bài 35. Dự án: Tìm hiểu thực trạng bảo tồn sinh thái tại địa phương và đề xuất giải pháp bảo tồn']],
+  ],
+};
+const MX_LESSONS_BY_SUBJECT = { hoa: MX_LESSONS, toan: MX_LESSONS_TOAN, ly: MX_LESSONS_LY, sinh: MX_LESSONS_SINH };
+function mxSubjectKey() {
+  const subj = mxSubjectValue().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd');
+  if (subj.includes('hoa')) return 'hoa';
+  if (subj.includes('toan')) return 'toan';
+  if (subj.includes('sinh')) return 'sinh';
+  if (subj.includes('vat li') || subj.includes('vat ly') || subj.trim() === 'ly') return 'ly';
+  return null;
+}
 function mxLessonsFor() {
-  const ch = mxChaptersFor();
-  if (!ch) return null;
-  const groups = MX_LESSONS[ch.grade] || [];
-  return { grade: ch.grade, groups, flat: groups.flatMap(([, ls]) => ls) };
+  const key = mxSubjectKey();
+  const g = (mxGradeValue().match(/1[012]/) || [])[0];
+  if (!key || !g) return null;
+  const groups = (MX_LESSONS_BY_SUBJECT[key] || {})[g];
+  if (!groups) return null;
+  return { grade: g, groups, flat: groups.flatMap(([, ls]) => ls) };
 }
 function mxSubjectValue() { const s = $('mxSubjectSel'); return s.value === '__custom' ? $('mxSubjectCustom').value.trim() : s.value; }
 function mxGradeValue() { const s = $('mxGradeSel'); return s.value === '__custom' ? $('mxGradeCustom').value.trim() : s.value; }
