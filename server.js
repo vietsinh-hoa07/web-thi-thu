@@ -5552,7 +5552,8 @@ const handler = async (req, res) => {
         const classParam = url.searchParams.get('class');
         if (classParam) {
           const ck = (v) => String(v || '').toUpperCase().replace(/\s+/g, '');
-          list = list.filter((s) => ck(s.className) === ck(classParam));
+          const wanted = classParam.split(',').map(ck).filter(Boolean);
+          list = list.filter((s) => wanted.includes(ck(s.className)));
         }
         const rows = [['Thời gian nộp', 'Thời gian làm (phút)', 'Mã đề thi (examId)', 'Mã đề', 'Họ tên', 'Lớp', 'Phần I', 'Phần II', 'Phần III', 'Tổng điểm', 'Điểm tự luận', 'Tổng điểm cuối', 'Số lần rời tab thi']];
         for (const s of list) rows.push([s.submittedAt, typeof s.durationSec === 'number' ? Math.round(s.durationSec / 60) : '', s.examId, s.code || '', s.name, s.className, s.scorePart1, s.scorePart2, s.scorePart3, s.total, typeof s.essayScore === 'number' ? s.essayScore : '', finalTotalOf(s), s.violations ?? 0]);

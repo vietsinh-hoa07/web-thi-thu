@@ -1091,17 +1091,22 @@ function renderFilter() {
   sel.value = cur;
   updateExportLink();
 }
+// Hai ô chọn lớp ở tab Kết quả thi HS (anh Sinh chốt 06/12/2026: ô
+// chọn thả xuống như ô chọn đề, chọn được 2 lớp, KHÔNG làm kiểu tích).
+function subSelectedClasses() {
+  return [...new Set([$('filterClass1'), $('filterClass2')].map((sel) => (sel ? sel.value : '')).filter(Boolean))];
+}
 function updateExportLink() {
   const id = $('filterExam').value;
-  const fc = $('filterClass');
-  const cls = fc ? fc.value : '';
+  const cls = subSelectedClasses().join(',');
   const qs = [];
   if (id) qs.push('examId=' + encodeURIComponent(id));
   if (cls) qs.push('class=' + encodeURIComponent(cls));
   $('exportBtn').href = '/api/admin/export.csv' + (qs.length ? '?' + qs.join('&') : '');
 }
-$('filterExam').addEventListener('change', () => { const fc = $('filterClass'); if (fc) fc.value = ''; updateExportLink(); loadSubs(); });
-$('filterClass').addEventListener('change', () => { updateExportLink(); loadSubs(); });
+$('filterExam').addEventListener('change', () => { for (const fid of ['filterClass1', 'filterClass2']) { const f = $(fid); if (f) f.value = ''; } updateExportLink(); loadSubs(); });
+$('filterClass1').addEventListener('change', () => { updateExportLink(); loadSubs(); });
+$('filterClass2').addEventListener('change', () => { updateExportLink(); loadSubs(); });
 
 $('deleteAllSubsBtn').addEventListener('click', async () => {
   const id = $('filterExam').value;
@@ -1134,19 +1139,19 @@ async function loadSubs() {
 async function loadSubsInner() {
   const id = $('filterExam').value;
   const all = await api('/api/admin/submissions' + (id ? '?examId=' + encodeURIComponent(id) : ''));
-  // Ô lọc theo LỚP (anh Sinh yêu cầu 06/12/2026): danh sách lớp lấy từ
-  // chính các bài nộp đang có (theo đề đang lọc), giữ nguyên lớp đang
-  // chọn nếu còn trong danh sách; xuất CSV cũng lọc theo lớp này.
-  const fc = $('filterClass');
-  let cls = '';
-  if (fc) {
-    const cur = fc.value;
-    const classes = [...new Set(all.map((s) => normClassKey(s.className)).filter(Boolean))].sort();
-    fc.innerHTML = '<option value="">— Tất cả các lớp —</option>' + classes.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
-    fc.value = classes.includes(cur) ? cur : '';
-    cls = fc.value;
+  // Hai ô lọc theo LỚP (anh Sinh yêu cầu 06/12/2026): danh sách lớp
+  // lấy từ chính các bài nộp đang có (theo đề đang lọc), giữ nguyên
+  // lớp đang chọn nếu còn trong danh sách; xuất CSV cũng lọc theo.
+  const classes = [...new Set(all.map((s) => normClassKey(s.className)).filter(Boolean))].sort();
+  for (const [fid, ph] of [['filterClass1', '— Lớp 1 —'], ['filterClass2', '— Lớp 2 —']]) {
+    const f = $(fid);
+    if (!f) continue;
+    const cur = f.value;
+    f.innerHTML = `<option value="">${ph}</option>` + classes.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
+    f.value = classes.includes(cur) ? cur : '';
   }
-  const list = cls ? all.filter((s) => normClassKey(s.className) === cls) : all;
+  const selClasses = subSelectedClasses();
+  const list = selClasses.length ? all.filter((s) => selClasses.includes(normClassKey(s.className))) : all;
   // Tổng số bài nộp đang hiển thị, đặt ở vị trí cũ của nút Xoá hết (nút
   // đã chuyển sang phải) — anh Sinh yêu cầu tối 05/12/2026.
   const sc = $('subCount');
@@ -1640,18 +1645,20 @@ async function repRefreshClasses() {
   if (!exams.length) return;
   await repFetchSubs(exams);
   const classes = [...new Set(exams.flatMap((e) => (repSubsCache[e.id] || []).map((s) => normClassKey(s.className))).filter(Boolean))].sort();
-  const box = $('repClasses');
-  if (!box) return;
-  // Giữ nguyên các lớp đang tích khi danh sách lớp được nạp lại.
-  const prev = new Set([...box.querySelectorAll('input:checked')].map((i) => i.value));
-  box.innerHTML = classes.map((c) => `<label style="font-weight:normal"><input type="checkbox" value="${esc(c)}"${prev.has(c) ? ' checked' : ''} style="width:auto;margin:0 6px 0 0">${esc(c)}</label>`).join('');
+  // Hai ô chọn lớp, giữ nguyên lựa chọn đang có khi danh sách lớp
+  // được nạp lại (anh Sinh chốt 06/12/2026: ô chọn thả xuống, không tích).
+  for (const sid of ['repClass1', 'repClass2']) {
+    const sel = $(sid);
+    if (!sel) continue;
+    const cur = sel.value;
+    sel.innerHTML = '<option value="">— Chọn lớp —</option>' + classes.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
+    sel.value = classes.includes(cur) ? cur : '';
+  }
 }
-// Các lớp đang được tích chọn trong báo cáo chuyên cần (anh Sinh yêu
-// cầu 06/12/2026: chọn được NHIỀU lớp). Không tích lớp nào = tất cả.
+// Các lớp đang chọn trong báo cáo chuyên cần: đọc từ hai ô chọn lớp.
+// Để trống cả hai ô = tất cả các lớp.
 function repSelectedClasses() {
-  const box = $('repClasses');
-  if (!box) return [];
-  return [...box.querySelectorAll('input:checked')].map((i) => i.value);
+  return [...new Set([$('repClass1'), $('repClass2')].map((sel) => (sel ? sel.value : '')).filter(Boolean))];
 }
 
 let repLastRows = [];
@@ -1708,7 +1715,7 @@ $('repBtn').addEventListener('click', async () => {
     let roster = [];
     const rosterText = $('repRoster').value.trim();
     if (rosterText) {
-      if (!cls) { $('repResult').innerHTML = '<p class="err">Bạn đã dán danh sách lớp — hãy tích chọn đúng 1 lớp ở phần Các lớp phía trên rồi bấm Tạo báo cáo lại giúp mình.</p>'; return; }
+      if (!cls) { $('repResult').innerHTML = '<p class="err">Bạn đã dán danh sách lớp — hãy chọn đúng 1 lớp ở hai ô Lớp phía trên (ô còn lại để trống) rồi bấm Tạo báo cáo lại giúp mình.</p>'; return; }
       const seen = new Set();
       for (const line of rosterText.split(/\r?\n/)) {
         const n = line.trim();
