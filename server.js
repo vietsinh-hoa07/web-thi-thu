@@ -2403,6 +2403,10 @@ const MT_PUA_MAP = {
   0xEC07: '|', 0xEC08: '|',
   // 0xEF00: ký tự giãn cách vô hình cùng họ 0xEF01–0xEF06 ở dưới.
   0xEF00: ' ',
+  // 0xEF0A: cũng là ký tự giãn cách cùng họ EF (gặp ở công thức tích
+  // phân ∫₁⁴ [f(x)+2]dx trong đề Toán Sở Ninh Bình 06/12/2026 — thiếu
+  // mã này là cả công thức bị báo "không tự chuyển được").
+  0xEF0A: ' ',
 };
 
 const T_END = 0, T_LINE = 1, T_CHAR = 2, T_TMPL = 3, T_PILE = 4, T_MATRIX = 5,
@@ -2712,7 +2716,11 @@ function renderList(S, items) {
   for (const node of items) {
     if (node.t === 'tmpl' && (node.sel === 27 || node.sel === 28 || node.sel === 29)) {
       const sub = node.sel === 28 ? '' : slotText(S, node, 0);
-      const sup = node.sel === 27 ? '' : slotText(S, node, node.sel === 29 ? 1 : 0);
+      // Ô của template chỉ số luôn là [dưới, trên]: sel 28 (chỉ số
+      // trên đơn) cũng lấy ô 1 — trước đây lấy ô 0 (luôn rỗng) nên
+      // MỌI chỉ số trên đơn (số mũ, điện tích 2+...) bị mất lặng lẽ
+      // (phát hiện 06/12/2026 ở đề Hóa Sở: Mn²⁺ đọc thành "Mn").
+      const sup = node.sel === 27 ? '' : slotText(S, node, 1);
       if (node.var & 0x0001) { pendingPre = { sub, sup }; continue; }
       if (!atoms.length) { atoms.push(applyPre('') + mapScriptChars(sub, SUB_CHARS) + mapScriptChars(sup, SUP_CHARS)); continue; }
       let last = atoms[atoms.length - 1];
@@ -3158,8 +3166,48 @@ function mtefToText(nativeBuf) {
     return null;
   }
 }
-function docxParagraphs(xml, oleText) {
+// Ngữ cảnh đánh số tự động của Word: đọc word/numbering.xml (ánh xạ
+// numId -> định dạng + số bắt đầu của cấp 0) và word/styles.xml (kiểu
+// đoạn nào gắn sẵn đánh số). Đề chính thức BGD và nhiều đề sưu tầm
+// đánh số câu bằng Numbering của Word: số câu KHÔNG nằm trong chữ mà
+// nằm ở đây — không dựng lại thì web không thấy nhãn "Câu N." nào.
+function buildNumContext(entries) {
+  const ctx = { byNum: new Map(), byStyle: new Map() };
+  const nbBuf = entries.get('word/numbering.xml');
+  if (nbBuf) {
+    const nb = nbBuf.toString('utf8');
+    const abstracts = new Map();
+    for (const am of nb.matchAll(/<w:abstractNum[^>]*w:abstractNumId="(\d+)"[^>]*>([\s\S]*?)<\/w:abstractNum>/g)) {
+      const lvl0 = (am[2].match(/<w:lvl w:ilvl="0"[^>]*>([\s\S]*?)<\/w:lvl>/) || [])[1] || '';
+      const fmt = (lvl0.match(/<w:numFmt w:val="(\w+)"/) || [])[1] || 'decimal';
+      const start = parseInt((lvl0.match(/<w:start w:val="(\d+)"/) || [])[1] || '1', 10);
+      abstracts.set(am[1], { fmt, start });
+    }
+    for (const nm of nb.matchAll(/<w:num w:numId="(\d+)"[^>]*>([\s\S]*?)<\/w:num>/g)) {
+      const abs = abstracts.get((nm[2].match(/<w:abstractNumId w:val="(\d+)"/) || [])[1]);
+      if (!abs) continue;
+      let start = abs.start;
+      const so = nm[2].match(/<w:lvlOverride w:ilvl="0"[^>]*>[\s\S]*?<w:startOverride w:val="(\d+)"/);
+      if (so) start = parseInt(so[1], 10);
+      ctx.byNum.set(nm[1], { fmt: abs.fmt, start });
+    }
+  }
+  const stBuf = entries.get('word/styles.xml');
+  if (stBuf) {
+    const st = stBuf.toString('utf8');
+    for (const sm of st.matchAll(/<w:style [^>]*w:styleId="([^"]+)"[^>]*>([\s\S]*?)<\/w:style>/g)) {
+      const np = sm[2].match(/<w:numPr>([\s\S]*?)<\/w:numPr>/);
+      if (!np) continue;
+      const numId = (np[1].match(/<w:numId w:val="(\d+)"/) || [])[1];
+      const ilvl = parseInt((np[1].match(/<w:ilvl w:val="(\d+)"/) || [])[1] || '0', 10);
+      if (numId && numId !== '0') ctx.byStyle.set(sm[1], { numId, ilvl });
+    }
+  }
+  return ctx;
+}
+function docxParagraphs(xml, oleText, numCtx) {
   const paras = [];
+  const numCounters = {}; // numId -> số thứ tự hiện tại (chỉ cấp 0)
   const convertedOle = new Set(); // r:id của các đối tượng OLE đã chuyển thành chữ
   const pRe = /<w:p(?:\s[^>]*)?>([\s\S]*?)<\/w:p>|<w:p(?:\s[^>]*)?\/>/g;
   let pm;
@@ -3182,6 +3230,10 @@ function docxParagraphs(xml, oleText) {
         const red = cm ? isRedColor(cm[1]) : false;
         const um = rPr.match(/<w:u(?:\s[^>]*)?\/?>/);
         const underline = Boolean(um) && !/w:val="none"/.test(um[0]);
+        // Tô sáng (highlight) cũng là một cách đánh dấu đáp án — đề
+        // Tiếng Anh sưu tầm hay tô vàng đáp án đúng thay vì tô đỏ chữ.
+        const hm = rPr.match(/<w:highlight w:val="(\w+)"/);
+        const highlight = Boolean(hm) && hm[1] !== 'none';
         let text = '';
         // Quét <w:t> và <w:sym> theo đúng thứ tự xuất hiện trong run: ký
         // hiệu font Symbol (<w:sym>) được đổi thành ký tự Unicode tương
@@ -3212,7 +3264,7 @@ function docxParagraphs(xml, oleText) {
             }
           }
         }
-        if (text) runs.push({ text, red, underline });
+        if (text) runs.push({ text, red, underline, highlight });
       } else if (rm[2] !== undefined || rm[3] !== undefined) {
         // Khối công thức Equation Editor: đổi thành run chữ thường. Đánh
         // dấu đáp án (tô đỏ/gạch chân) nằm ngay trong công thức — nếu có —
@@ -3250,7 +3302,29 @@ function docxParagraphs(xml, oleText) {
       const progM = block.match(/ProgID="([^"]+)"/);
       mathTypeFallbackRids.push({ imgRid: idm ? idm[1] : null, progId: progM ? progM[1] : '' });
     }
-    paras.push({ runs, text: runs.map((r) => r.text).join(''), imageIds: imageIds.filter((x) => !dropImgRids.has(x)), mathTypeFallbackRids });
+    // Đánh số tự động của Word gắn trên đoạn (trực tiếp qua numPr hoặc
+    // qua kiểu đoạn): đếm thứ tự theo từng numId ở cấp 0 để biết đoạn
+    // này mang số mấy — vòng lặp chính dùng số đó nhận diện đầu câu hỏi
+    // ở các file không gõ tay nhãn "Câu N.".
+    let autoNum = null, autoFmt = null;
+    if (numCtx) {
+      const pPr = (inner.match(/<w:pPr>([\s\S]*?)<\/w:pPr>/) || [])[1] || '';
+      let numId = null, ilvl = 0;
+      const np = pPr.match(/<w:numPr>([\s\S]*?)<\/w:numPr>/);
+      if (np) {
+        numId = (np[1].match(/<w:numId w:val="(\d+)"/) || [])[1] || null;
+        ilvl = parseInt((np[1].match(/<w:ilvl w:val="(\d+)"/) || [])[1] || '0', 10);
+      } else {
+        const ps = pPr.match(/<w:pStyle w:val="([^"]+)"/);
+        if (ps && numCtx.byStyle.has(ps[1])) { const sn = numCtx.byStyle.get(ps[1]); numId = sn.numId; ilvl = sn.ilvl; }
+      }
+      if (numId && numId !== '0' && ilvl === 0 && numCtx.byNum.has(numId)) {
+        const info = numCtx.byNum.get(numId);
+        numCounters[numId] = (numCounters[numId] === undefined ? info.start - 1 : numCounters[numId]) + 1;
+        if (info.fmt === 'decimal') { autoNum = numCounters[numId]; autoFmt = 'decimal'; }
+      }
+    }
+    paras.push({ runs, text: runs.map((r) => r.text).join(''), imageIds: imageIds.filter((x) => !dropImgRids.has(x)), mathTypeFallbackRids, autoNum, autoFmt });
   }
   return paras;
 }
@@ -3262,7 +3336,7 @@ function spanMarked(para, from, to) {
     const start = pos;
     const end = pos + r.text.length;
     pos = end;
-    if (!(r.red || r.underline)) continue;
+    if (!(r.red || r.underline || r.highlight)) continue;
     const s = Math.max(start, from);
     const e = Math.min(end, to);
     if (e > s && r.text.slice(s - start, e - start).trim()) return true;
@@ -3427,7 +3501,7 @@ function parseDocxExam(buf, formMeta, opts) {
     oleCache.set(rid, out);
     return out;
   };
-  const paras = docxParagraphs(entries.get('word/document.xml').toString('utf8'), oleText);
+  const paras = docxParagraphs(entries.get('word/document.xml').toString('utf8'), oleText, buildNumContext(entries));
   const fail = (msg) => { throw new Error(msg); };
   // Chế độ nới lỏng đáp án (chỉ luồng TẢI ĐỀ dùng): câu chưa có đáp án vẫn
   // cho qua kèm cảnh báo để giáo viên vào trang sửa đề bổ sung, thay vì
@@ -3449,6 +3523,14 @@ function parseDocxExam(buf, formMeta, opts) {
   // Số thứ tự câu đã chốt theo từng phần — dùng cho bước kiểm tra cấu trúc
   // sau khi đọc xong (mỗi phần phải có câu và số câu phải liên tục từ 1).
   const partNums = { 1: [], 2: [], 3: [], 4: [] };
+  // Phần nào đã gặp câu hỏi có nhãn gõ tay "Câu N." — phần đó không
+  // dùng đường đánh số tự động nữa (tránh bắt nhầm danh sách con
+  // trong thân câu thành câu hỏi ở file dùng cả hai cách).
+  const typedSeen = { 1: false, 2: false, 3: false, 4: false };
+  // Mốc đánh số tự động của từng phần: file đánh số liên tục qua các
+  // phần (Phần I câu 1–12, Phần II câu 13–16...) thì câu tự động đầu
+  // tiên của phần đặt mốc, các câu sau phải nối tiếp đúng mốc đó.
+  const autoBase = {};
   let part = 0;
   let cur = null;      // câu đang đọc
   let curItem = null;  // ý đang đọc (Phần II)
@@ -3527,7 +3609,17 @@ function parseDocxExam(buf, formMeta, opts) {
     if (!cur) return;
     if (partNums[part]) partNums[part].push(cur.num);
     if (part === 1) {
-      const marked = ['A', 'B', 'C', 'D'].filter((k) => cur.marks[k]);
+      let marked = ['A', 'B', 'C', 'D'].filter((k) => cur.marks[k]);
+      // Ưu tiên đánh dấu ở NỘI DUNG phương án: chỉ một phương án có
+      // nội dung được tô (đáp án thật) trong khi phương án khác chỉ bị
+      // tô lạc ở chữ cái nhãn (kiểu trình bày của file, vd nhãn A bị
+      // gạch chân ở đề Lý Thanh Hóa) → lấy phương án có nội dung được tô.
+      const contentMarked = ['A', 'B', 'C', 'D'].filter((k) => cur.marksContent && cur.marksContent[k]);
+      if (contentMarked.length === 1 && marked.length > 1) marked = contentMarked;
+      // Cả 4 phương án cùng được tô đỏ/gạch chân = kiểu trình bày của
+      // file (đề chính thức BGD tô đỏ mọi nhãn phương án), không phải
+      // đánh dấu đáp án — coi như chưa đánh dấu.
+      if (marked.length === 4) marked = [];
       if (marked.length === 0 && !allowMissingAnswers) fail(`Phần I Câu ${cur.num}: chưa thấy đáp án được tô đỏ/gạch chân`);
       if (marked.length > 1) fail(`Phần I Câu ${cur.num}: có nhiều phương án cùng được tô đỏ/gạch chân — mỗi câu chỉ đánh dấu đúng một đáp án`);
       const q = { question: cur.question, options: cur.options, answer: marked.length ? marked[0] : 'A' };
@@ -3539,8 +3631,29 @@ function parseDocxExam(buf, formMeta, opts) {
       applyImages(q);
       part1.push(q);
     } else if (part === 2) {
-      cur.items.forEach((it) => { delete it._marked; }); // bỏ cờ tạm theo dõi đánh dấu (cách ghi mới)
+      // Ý không có nhãn a/b/c/d (đề Sinh sưu tầm: 4 phát biểu là 4
+      // đoạn rời đứng cuối câu): ở luồng tải đề, tách 4 đoạn cuối của
+      // thân câu thành 4 ý — đáp án chưa có nên câu được gắn cờ chờ
+      // bổ sung như các câu thiếu đáp án khác. Luồng trộn đề (nghiêm)
+      // không tách, để bước kiểm tra cấu trúc báo rõ câu thiếu ý.
+      if (allowMissingAnswers && cur.items.length === 0) {
+        const qParas = cur.question.split('\n');
+        if (qParas.length >= 5) {
+          const itemTexts = qParas.slice(-4);
+          cur.question = qParas.slice(0, -4).join('\n');
+          cur.items = itemTexts.map((txt, i) => ({ label: 'abcd'[i], text: txt.trim(), answer: 'S', _marked: false }));
+        }
+      }
+      // Câu không có ý nào được đánh dấu (đề để đáp án ở mục riêng,
+      // vd đề BGD): ở luồng tải đề, gắn cờ chờ bổ sung đáp án như
+      // Phần I/III thay vì lặng lẽ coi mọi ý là Sai.
+      const noMarks = cur.items.length > 0 && cur.items.every((it) => it._marked === false);
+      cur.items.forEach((it) => { delete it._marked; if (typeof it.text === 'string') it.text = it.text.trim(); }); // bỏ cờ tạm theo dõi đánh dấu (cách ghi mới)
       const q = { question: cur.question, items: cur.items };
+      if (allowMissingAnswers && noMarks) {
+        q.missingAnswer = true;
+        warnings.push(`Phần II Câu ${cur.num}: chưa có đáp án đúng/sai cho các ý (file không đánh dấu ý đúng nào) — đang tạm coi mọi ý là Sai, hãy sửa lại ở trang sửa đề`);
+      }
       if (cur.explanation) q.explanation = cur.explanation;
       applyImages(q);
       part2.push(q);
@@ -3565,18 +3678,57 @@ function parseDocxExam(buf, formMeta, opts) {
     cur = null; curItem = null; sink = null; curOptKey = null;
   }
 
-  for (const para of paras) {
-    const line = para.text;
-    const t = line.trim();
+  for (let pi = 0; pi < paras.length; pi++) {
+    const para = paras[pi];
+    let line = para.text;
+    let t = line.trim();
     const lead = line.length - line.trimStart().length; // vị trí bắt đầu của t trong line
     let m;
+    // Câu mới dính giữa đoạn (đề Tiếng Anh sưu tầm hay gộp hai câu vào
+    // một đoạn kiểu "…D. haveQuestion 8.…"): cắt đoạn làm hai, nửa sau
+    // thành đoạn riêng xử lý ở vòng lặp kế tiếp. Điều kiện chặt để
+    // không cắt nhầm dòng hướng dẫn dùng chung ("Sử dụng thông tin
+    // sau để trả lời các câu 17 – 18" — chữ "câu" thường): nhãn dính
+    // phải viết hoa "Câu"/"Question" đúng số kế tiếp (hoặc số kế tiếp
+    // nữa nếu đoạn đã bắt đầu bằng nhãn của câu đang chờ), và phần
+    // đầu đoạn phải chứa trọn một câu (có nhãn phương án/ý/đáp án).
+    if (cur && t.length > 8) {
+      const startsQ = t.match(/^(?:Câu|Question)\s+(\d+)(?:\s*[.):]\s*|\s+)/);
+      let target = cur.num + 1, fromIdx = 1;
+      if (startsQ && parseInt(startsQ[1], 10) === cur.num + 1) { target = cur.num + 2; fromIdx = startsQ[0].length; }
+      const midM = t.slice(fromIdx).match(new RegExp(`(?:Câu|Question)\\s+${target}(?:\\s*[.):]\\s*|\\s+)`));
+      if (midM) {
+        const cut = fromIdx + midM.index;
+        if (cut >= 8 && /(?:[A-D][.:]\s|[a-d][.)]\s|đáp án\s*:)/i.test(t.slice(0, cut))) {
+          paras.splice(pi + 1, 0, { text: t.slice(cut), runs: [], imageIds: [], mathTypeFallbackRids: [], autoNum: null, autoFmt: null });
+          line = line.slice(0, lead + cut);
+          t = line.trim();
+        }
+      }
+    }
     // Tiêu đề phần thi: nhận cả số La Mã (Phần I/II/III/IV) lẫn số thường
     // (Phần 1/2/3/4), có hay không có chữ phía sau đều được. Đề cấu trúc
     // tiếng Anh dùng "Part I / Part 1..." cũng nhận như "Phần".
     if (t && (m = t.match(/^(?:phần|part)\s+(iv|iii|ii|i|4|3|2|1)\b/i))) {
       finishQuestion();
       const rn = m[1].toLowerCase();
-      part = (rn === 'i' || rn === '1') ? 1 : (rn === 'ii' || rn === '2') ? 2 : (rn === 'iii' || rn === '3') ? 3 : 4;
+      const target = (rn === 'i' || rn === '1') ? 1 : (rn === 'ii' || rn === '2') ? 2 : (rn === 'iii' || rn === '3') ? 3 : 4;
+      // Tiêu đề phần LẶP LẠI một phần đã có câu: đó là mục đáp án/lời
+      // giải ở cuối file lặp lại khung đề (đề Lý sưu tầm) — thân đề đã
+      // hết, dừng đọc tại đây.
+      if (partNums[target].length) break;
+      part = target;
+      continue;
+    }
+    // Tiêu đề mục kiểu đề chính thức BGD: "A. Câu hỏi – Trả lời trắc
+    // nghiệm", "B. Câu hỏi – Trả lời đúng/sai", "C. Câu hỏi – Trả lời
+    // ngắn" — chữ cái A/B/C là thứ tự mục, không phải nhãn phương án.
+    if (t && (m = t.match(/^[abc]\s*[.):]\s*câu hỏi\s*[–—-]\s*trả lời\s+(.+)$/i))) {
+      finishQuestion();
+      const tail = m[1].toLowerCase();
+      const target = /đúng/.test(tail) ? 2 : /ngắn/.test(tail) ? 3 : /tự luận/.test(tail) ? 4 : 1;
+      if (partNums[target].length) break; // mục lặp lại trong phần đáp án/lời giải
+      part = target;
       continue;
     }
     // Phần đáp án / lời giải ở cuối file (đề sưu tầm hay có "PHẦN ĐÁP
@@ -3586,7 +3738,7 @@ function parseDocxExam(buf, formMeta, opts) {
     // nhất một câu; dòng "Đáp án: <số>" của Phần III không khớp các mẫu
     // này (đòi cụm từ đầy đủ, hoặc cả dòng chỉ gồm chữ "Đáp án").
     if (t && (part1.length || part2.length || part3.length || part4.length || cur) &&
-        (/^(?:phần\s+đáp án|đáp án\s+(?:và|&)|hướng dẫn\s+(?:giải|chấm)|lời giải chi tiết|bảng đáp án)\b/i.test(t) || /^đáp án\s*:?\s*$/i.test(t))) {
+        (/^(?:phần\s+đáp án|đáp án\s+(?:và|&|đề|chi tiết|tham khảo)|hướng dẫn\s+(?:giải|chấm)|lời giải chi tiết|bảng đáp án)(?=\s|$|[.:;…])/i.test(t) || /^đáp án\s*:?\s*$/i.test(t))) {
       finishQuestion();
       break;
     }
@@ -3595,7 +3747,7 @@ function parseDocxExam(buf, formMeta, opts) {
       // File không có dòng tiêu đề "PHẦN I" (rất hay gặp ở đề sưu tầm
       // kiểu cũ): gặp nhãn câu hỏi đầu tiên thì coi như đã vào Phần I,
       // thay vì bỏ qua mọi câu rồi báo "không đọc được câu nào".
-      if (/^(?:câu|question)\s+\d+(?:\s*[.):]|\s)/i.test(t)) part = 1;
+      if (/^(?:câu|question)\s+\d+(?:\s*[.):]|\s)/i.test(t) || (para.autoFmt === 'decimal' && para.autoNum === 1)) part = 1;
       else if ((m = t.match(/^tiêu đề\s*:\s*(.+)$/i))) meta.title = m[1].trim();
       else if ((m = t.match(/^môn\s*:\s*(.+)$/i))) meta.subject = m[1].trim();
       else if ((m = t.match(/^lớp\s*:\s*(.+)$/i))) meta.grade = m[1].trim();
@@ -3609,13 +3761,33 @@ function parseDocxExam(buf, formMeta, opts) {
       // part vừa chuyển thành 1 ở trên: rơi xuống xử lý câu hỏi bên dưới
     }
     // Bắt đầu câu mới ("Câu 1." / "Câu 1:" — đề tiếng Anh: "Question 1.")
-    if (t && (m = t.match(/^(?:câu|question)\s+(\d+)(?:\s*[.):]\s*|\s+)(.*)$/i))) {
+    let qStart = t ? t.match(/^(?:câu|question)\s+(\d+)(?:\s*[.):]\s*|\s+)(.*)$/i) : null;
+    if (qStart) typedSeen[part] = true;
+    // Đầu câu theo đánh số tự động của Word (đề BGD và đề sưu tầm dùng
+    // Numbering): đoạn mang số thập phân đúng số thứ tự đang chờ của
+    // phần, phần chưa từng gặp nhãn gõ tay, và đoạn không bắt đầu bằng
+    // nhãn phương án/ý — coi như đầu câu với số đó.
+    if (!qStart && t && part >= 1 && !typedSeen[part] && para.autoFmt === 'decimal' && para.autoNum != null
+        && !/^[A-Da-d][.):]\s/.test(t)) {
+      const arrLen = (part === 1 ? part1 : part === 2 ? part2 : part === 3 ? part3 : part4).length;
+      const posInPart = arrLen + (cur ? 1 : 0);
+      if (posInPart === 0 && autoBase[part] === undefined) autoBase[part] = para.autoNum - 1;
+      if (autoBase[part] !== undefined && para.autoNum === autoBase[part] + posInPart + 1) qStart = [null, String(para.autoNum), t];
+    }
+    if (qStart) {
+      const qNum = parseInt(qStart[1], 10);
+      // Phần III thiếu tiêu đề (gặp ở đề Sinh sưu tầm): đang ở Phần II,
+      // câu hiện tại đã đủ 4 ý mà lại thấy "Câu 1" — đó là Phần III bắt
+      // đầu không có tiêu đề, không phải câu Phần II mới.
+      const unlabeledP3 = part === 2 && qNum === 1 && part3.length === 0
+        && (part2.length + (cur ? 1 : 0)) >= 1 && (!cur || (cur.items && (cur.items.length === 4 || cur.items.length === 0)));
       finishQuestion();
-      const num = parseInt(m[1], 10);
-      if (part === 1) cur = { num, question: m[2], options: {}, marks: {}, explanation: '' };
-      else if (part === 2) cur = { num, question: m[2], items: [], explanation: '' };
-      else if (part === 3) cur = { num, question: m[2], answer: undefined, explanation: '' };
-      else cur = { num, question: m[2], explanation: '' }; // Phần IV tự luận: chỉ có nội dung câu hỏi, không có đáp án máy chấm
+      if (unlabeledP3) part = 3;
+      const num = qNum;
+      if (part === 1) cur = { num, question: qStart[2], options: {}, marks: {}, marksContent: {}, explanation: '' };
+      else if (part === 2) cur = { num, question: qStart[2], items: [], explanation: '' };
+      else if (part === 3) cur = { num, question: qStart[2], answer: undefined, explanation: '' };
+      else cur = { num, question: qStart[2], explanation: '' }; // Phần IV tự luận: chỉ có nội dung câu hỏi, không có đáp án máy chấm
       curItem = null; curOptKey = null; sink = 'question';
       attachImages(para); // hình nằm ngay trên dòng "Câu ..." thuộc về câu mới
       continue;
@@ -3643,14 +3815,24 @@ function parseDocxExam(buf, formMeta, opts) {
     if (part === 1 && Object.keys(cur.options).length < 4) {
       const KEYS = ['A', 'B', 'C', 'D'];
       const expect = KEYS[Object.keys(cur.options).length];
-      const labelRe = /([A-D])[.:](?=\s|$)/g;
+      const labelRe = /([A-D])[.:](?=\s|$|\d)/g;
       const found = [];
       let lm;
       while ((lm = labelRe.exec(t))) found.push({ key: lm[1], letterStart: lm.index });
       // Nhãn A trần ở đầu dòng, thiếu dấu "." ("A <công thức> B. ..." —
       // đề Chuyên Phan Bội Châu 06/12/2026, Câu 1–2): chỉ nhận khi A
       // đứng ngay đầu dòng và nhãn đầu tiên tìm được là B.
-      if (expect === 'A' && found.length && found[0].key === 'B' && /^A\s/.test(t)) found.unshift({ key: 'A', letterStart: 0 });
+      if (expect === 'A' && found.length && found[0].key === 'B') {
+        if (/^A\s/.test(t)) found.unshift({ key: 'A', letterStart: 0 });
+        // Nhãn A bị mất hẳn (đề Sinh sưu tầm: dòng bắt đầu thẳng bằng
+        // nội dung phương án A, hết câu mới tới "B. ..."): nhận khi
+        // phần trước nhãn B là một phương án hoàn chỉnh (kết thúc
+        // bằng dấu kết câu).
+        else {
+          const before = t.slice(0, found[0].letterStart).trim();
+          if (before.length >= 3 && /[.!?…]$/.test(before)) found.unshift({ key: 'A', letterStart: 0, noLabel: true });
+        }
+      }
       if (found.length && found[0].key === expect && found[0].letterStart === 0) {
         const chain = [found[0]];
         for (let k = KEYS.indexOf(expect) + 1; k < 4; k++) {
@@ -3677,7 +3859,7 @@ function parseDocxExam(buf, formMeta, opts) {
             // đề Sở Bà Rịa – Vũng Tàu 06/12/2026: chốt chặn cũ tưởng
             // "AC⊥SD." là mẩu chữ nên nhảy tới nhãn B ma ở cuối dòng
             // "…SB.", làm cả dòng dính thành một phương án).
-            if (segText.length > 12 || /[0-9=+*\/^|<>≤≥×÷√−-⊥∥∠°Δ→⇒∈⊂∪∩α-ωΑ-Ω]/.test(segText) || /[.!?…]$/.test(segText)) break;
+            if (segText.length > 12 || /[0-9=+*\/^|;<>≤≥×÷√−-⊥∥∠°Δ→⇒∈⊂∪∩α-ωΑ-Ω₀-₉⁰-⁹\u0300-\u036F\u1D2C-\u1D6F]/.test(segText) || /[.!?…]$/.test(segText)) break;
             pick = cands[ci + 1];
           }
           // Chốt chặn thứ hai: nhãn của phương án SAU NỮA cũng có thể
@@ -3688,12 +3870,30 @@ function parseDocxExam(buf, formMeta, opts) {
           // có dấu chấm cuối) — khi đó dừng chuỗi, phần còn lại của
           // dòng thuộc về phương án hiện tại.
           const segPrev = t.slice(prevTxt, pick.letterStart).trim();
-          if (segPrev.length <= 12 && !/[0-9=+*\/^|<>≤≥×÷√−-⊥∥∠°Δ→⇒∈⊂∪∩α-ωΑ-Ω]/.test(segPrev) && !/[.!?…]$/.test(segPrev)) break;
+          // Chỉ dừng chuỗi khi nhãn của phương án NGAY SAU cũng không
+          // có trong dòng này (nhãn thật của nó nằm ở đoạn sau). Nếu
+          // có (vd "A. DNA  RNA  B. RNA  DNA  C. ..." — nội dung
+          // phương án là mã gene ngắn trông như mẩu chữ) thì cứ tách
+          // tiếp, kẻo cả dòng dính thành một phương án (nhiều đề Sinh
+          // sưu tầm 06/12/2026).
+          const nextKey = KEYS[k + 1];
+          const restOk = !nextKey || found.some((f) => f.key === nextKey && f.letterStart > pick.letterStart);
+          if (segPrev.length <= 12 && !/[0-9=+*\/^|;<>≤≥×÷√−-⊥∥∠°Δ→⇒∈⊂∪∩α-ωΑ-Ω₀-₉⁰-⁹\u0300-\u036F\u1D2C-\u1D6F]/.test(segPrev) && !/[.!?…]$/.test(segPrev) && !restOk) break;
           chain.push(pick);
+        }
+        // Nhãn bị gõ lộn xộn (đề sưu tầm gõ nhầm kiểu "A. ... D. ...
+        // C. ... D. ..." — thừa một chữ D, thiếu B): chuỗi nhãn chuẩn
+        // không tách đủ mà số nhãn trong dòng vừa đúng số phương án
+        // còn thiếu thì gán lại nhãn theo VỊ TRÍ xuất hiện.
+        const need = 4 - KEYS.indexOf(expect);
+        if (chain.length < need && found.length === need) {
+          const posChain = found.map((f, i) => ({ key: KEYS[KEYS.indexOf(expect) + i], letterStart: f.letterStart }));
+          chain.length = 0;
+          chain.push(...posChain);
         }
         const segs = chain.map((L, i) => {
           const segEnd = i < chain.length - 1 ? chain[i + 1].letterStart : t.length;
-          let txtStart = L.letterStart + 2;
+          let txtStart = L.noLabel ? L.letterStart : L.letterStart + 2;
           while (txtStart < segEnd && t[txtStart] === ' ') txtStart++;
           return { key: L.key, letterStart: L.letterStart, txtStart, segEnd, text: t.slice(txtStart, segEnd).trim() };
         });
@@ -3712,6 +3912,7 @@ function parseDocxExam(buf, formMeta, opts) {
           for (const s of segs) {
             cur.options[s.key] = s.text;
             cur.marks[s.key] = spanMarked(para, lead + s.letterStart, lead + s.segEnd);
+            cur.marksContent[s.key] = spanMarked(para, lead + s.txtStart, lead + s.segEnd);
           }
           curOptKey = segs[segs.length - 1].key; sink = 'option';
           continue;
@@ -3725,7 +3926,20 @@ function parseDocxExam(buf, formMeta, opts) {
       const key = m[1];
       cur.options[key] = t.slice(m[0].length);
       cur.marks[key] = spanMarked(para, lead, line.length);
+      cur.marksContent[key] = spanMarked(para, lead + m[0].length, line.length);
       curOptKey = key; sink = 'option';
+      continue;
+    }
+    // Phần II dạng bảng (đề chính thức BGD): hàng tiêu đề bảng "Mệnh
+    // đề | Đúng | Sai" bị tách thành các đoạn riêng trước ý a — bỏ qua
+    // khi câu chưa có ý nào.
+    if (part === 2 && cur && !curItem && cur.items.length === 0 && /^(mệnh đề|đúng|sai)$/i.test(t)) continue;
+    // Nhãn ý "(a)" đứng một mình trong một ô bảng, nội dung ý nằm ở
+    // các đoạn tiếp theo (đi qua đường dòng tiếp nối như ý thường).
+    if (part === 2 && cur && (m = t.match(/^\(([a-d])\)\s*$/))) {
+      curItem = { label: m[1].toLowerCase(), text: '', answer: 'S', _marked: false };
+      cur.items.push(curItem);
+      sink = 'item';
       continue;
     }
     // Phần II: dòng ý a–d. Hai cách ghi đáp án đều được nhận:
@@ -3812,18 +4026,22 @@ function parseDocxExam(buf, formMeta, opts) {
     const nums = partNums[p];
     const rn = PART_ROMAN[p];
     if (!nums.length)
-      fail(`Phần ${rn}: không đọc được câu hỏi nào. Thầy/cô kiểm tra: tiêu đề phần ('PHẦN ${rn}' hoặc 'Phần ${p}') còn trong file không, và các câu phải được đánh số bằng chữ gõ tay dạng 'Câu 1.' hoặc 'Câu 1:' (không dùng nút đánh số tự động của Word).`);
-    for (let i = 0; i < nums.length; i++) {
-      if (nums[i] !== i + 1)
-        fail(`Phần ${rn}: đang chờ Câu ${i + 1} nhưng lại thấy Câu ${nums[i]} — có thể Câu ${i + 1} bị thiếu hoặc bị gõ sai định dạng (ví dụ thiếu dấu '.' hoặc ':' sau số câu). Thầy/cô kiểm tra lại đánh số câu trong Phần ${rn}.`);
+      fail(`Phần ${rn}: không đọc được câu hỏi nào. Thầy/cô kiểm tra: tiêu đề phần ('PHẦN ${rn}' hoặc 'Phần ${p}') còn trong file không, và các câu phải được đánh số dạng 'Câu 1.'/'Câu 1:' (gõ tay hoặc bằng nút đánh số tự động của Word đều được).`);
+    // Số câu phải tăng đều từng bước (không nhảy cóc, không lặp) —
+    // nhưng KHÔNG bắt buộc bắt đầu từ 1: một số đề đánh số liên tục
+    // qua các phần (Phần I câu 1–18, Phần II câu 19–22, Phần III câu
+    // 23–28) vẫn đọc đúng theo thứ tự câu trong phần.
+    for (let i = 1; i < nums.length; i++) {
+      if (nums[i] !== nums[i - 1] + 1)
+        fail(`Phần ${rn}: đang chờ Câu ${nums[i - 1] + 1} nhưng lại thấy Câu ${nums[i]} — có thể Câu ${nums[i - 1] + 1} bị thiếu hoặc bị gõ sai định dạng (ví dụ thiếu dấu '.' hoặc ':' sau số câu). Thầy/cô kiểm tra lại đánh số câu trong Phần ${rn}.`);
     }
   }
-  // Phần IV (tự luận) không bắt buộc phải có; nếu có thì số câu trong phần
-  // cũng phải liên tục từ 1 như các phần trắc nghiệm
+  // Phần IV (tự luận) không bắt buộc phải có; nếu có thì số câu trong
+  // phần cũng phải tăng đều từng bước như các phần trắc nghiệm
   if (partNums[4].length) {
-    for (let i = 0; i < partNums[4].length; i++) {
-      if (partNums[4][i] !== i + 1)
-        fail(`Phần IV: đang chờ Câu ${i + 1} nhưng lại thấy Câu ${partNums[4][i]} — kiểm tra lại đánh số câu trong Phần IV.`);
+    for (let i = 1; i < partNums[4].length; i++) {
+      if (partNums[4][i] !== partNums[4][i - 1] + 1)
+        fail(`Phần IV: đang chờ Câu ${partNums[4][i - 1] + 1} nhưng lại thấy Câu ${partNums[4][i]} — kiểm tra lại đánh số câu trong Phần IV.`);
     }
   }
 
