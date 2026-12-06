@@ -3912,7 +3912,17 @@ function csvCell(v) { return '"' + String(v ?? '').replace(/"/g, '""') + '"'; }
 // sinh nào, bất kể chế độ mở đáp án của đề. Học sinh mở trang này từ nút
 // "Tải đề về để in / làm lại" ở màn hình kết quả và màn hình xem lại bài
 // để in ra giấy làm lại.
-const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+// Dấu kết hợp trên đầu chữ (mũi tên véc-tơ ⃗, mũ ̂, ngã ̃, vòng ͡ do bộ
+// chuyển MathType sinh ra) không có trong nhiều phông điện thoại nên
+// hiện thành ô vuông — bọc chữ cái vào span.vo để CSS vẽ dấu bằng ký tự
+// thường (→ ^ ~ ⌒) lơ lửng phía trên (bạn báo ở trang xem trước đề
+// Test chương 2 ngày 06/12/2026: "2u⃗" hiện thành "2u" + ô vuông).
+const vecHtml = (s) => s
+  .replace(/([A-Za-zÀ-ỹΑ-Ωα-ω])⃗/g, '<span class="vo vo-arr">$1</span>')
+  .replace(/([A-Za-zÀ-ỹΑ-Ωα-ω])̂/g, '<span class="vo vo-hat">$1</span>')
+  .replace(/([A-Za-zÀ-ỹΑ-Ωα-ω])̃/g, '<span class="vo vo-til">$1</span>')
+  .replace(/([A-Za-zÀ-ỹΑ-Ωα-ω])͡/g, '<span class="vo vo-arc">$1</span>');
+const esc = (s) => vecHtml(String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])));
 // Chữ có xuống dòng (vd bảng số liệu chép ngay trong thân câu): escape
 // trước rồi mới đổi ký tự xuống dòng thành <br> để giữ bố cục khi in.
 const escBr = (s) => esc(s).replace(/\r\n|\r|\n/g, '<br>');
@@ -3967,6 +3977,12 @@ function renderPrintExam(exam) {
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <style>
   body { font-family: "Times New Roman", Times, serif; font-size: 14pt; line-height: 1.45; color: #000; margin: 24px auto; max-width: 820px; padding: 0 16px; }
+  .vo { position: relative; display: inline-block; line-height: 1; }
+  .vo::after { position: absolute; left: 50%; transform: translateX(-50%); top: -0.52em; font-size: 0.68em; line-height: 1; }
+  .vo-arr::after { content: '→'; font-weight: 700; }
+  .vo-hat::after { content: '^'; }
+  .vo-til::after { content: '~'; }
+  .vo-arc::after { content: '⌒'; }
   .toolbar { text-align: center; margin-bottom: 20px; }
   .toolbar button { font-family: inherit; font-size: 13pt; padding: 8px 22px; border: 1.5px solid #16a34a; background: #fff; color: #15803d; border-radius: 8px; cursor: pointer; }
   .school-head { text-align: center; }
