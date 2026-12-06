@@ -3636,9 +3636,20 @@ function parseDocxExam(buf, formMeta, opts) {
           const segEnd = i < chain.length - 1 ? chain[i + 1].letterStart : t.length;
           let txtStart = L.letterStart + 2;
           while (txtStart < segEnd && t[txtStart] === ' ') txtStart++;
-          return { key: L.key, letterStart: L.letterStart, segEnd, text: t.slice(txtStart, segEnd).trim() };
+          return { key: L.key, letterStart: L.letterStart, txtStart, segEnd, text: t.slice(txtStart, segEnd).trim() };
         });
-        if (segs.every((s) => s.text)) {
+        // Nhãn ma ở cuối dòng: công thức kết thúc bằng chữ cái + dấu
+        // chấm (vd "...B⃗C.") sinh thêm một "nhãn" rỗng ở cuối chuỗi —
+        // bỏ nhãn rỗng cuối và nới đoạn trước nó tới hết dòng, kẻo cả
+        // dòng bị phủ quyết rồi hai phương án dính vào nhau (gặp thật
+        // ở đề Test chương 2 ngày 06/12/2026, Câu 4: "A. ...D⃗C.B. ...").
+        while (segs.length > 1 && !segs[segs.length - 1].text) segs.pop();
+        if (segs.length) {
+          const lastSeg = segs[segs.length - 1];
+          lastSeg.segEnd = t.length;
+          lastSeg.text = t.slice(lastSeg.txtStart, t.length).trim();
+        }
+        if (segs.length && segs.every((s) => s.text)) {
           for (const s of segs) {
             cur.options[s.key] = s.text;
             cur.marks[s.key] = spanMarked(para, lead + s.letterStart, lead + s.segEnd);
