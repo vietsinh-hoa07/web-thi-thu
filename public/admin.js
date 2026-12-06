@@ -2153,8 +2153,26 @@ function mxFoldLegacyVDC(m) {
     }
   }
 }
+function mxNormalizeP2(m) {
+  // Từ 06/12/2026 Phần II đếm theo Ý như bản đặc tả chuẩn. Ma trận cũ
+  // chưa có cờ p2Mode mà tổng Phần II đúng bằng số CÂU cấu trúc là
+  // nhập theo câu -> nhân 4 thành ý ngay khi mở (lưu lại là xong).
+  const s = m.structure || {};
+  const n2 = Number(s.p2) || 0;
+  if (m.p2Mode === 'y' || !n2) { m.p2Mode = 'y'; return; }
+  let sum = 0;
+  for (const r of (m.rows || [])) for (const [lv] of MX_LV) sum += Number((((r.counts || {}).p2) || {})[lv]) || 0;
+  if (sum === n2 && sum !== n2 * 4) {
+    for (const r of (m.rows || [])) for (const [lv] of MX_LV) {
+      const c = (r.counts || {}).p2;
+      if (c) c[lv] = (Number(c[lv]) || 0) * 4;
+    }
+  }
+  m.p2Mode = 'y';
+}
 function mxFillEditor(m) {
   mxFoldLegacyVDC(m);
+  mxNormalizeP2(m);
   mxCurrent = m;
   $('mxEditor').style.display = 'block';
   $('mxEditorTitle').textContent = m.id ? 'Sửa ma trận: ' + m.title : 'Soạn ma trận mới';
@@ -2162,6 +2180,12 @@ function mxFillEditor(m) {
   mxSetPick('mxSubjectSel', 'mxSubjectCustom', m.subject || '');
   mxSetPick('mxGradeSel', 'mxGradeCustom', m.grade || '');
   $('mxDuration').value = m.durationMin || '';
+  $('mxOrg').value = m.org || '';
+  $('mxExamType').value = m.examType || '';
+  $('mxTiming').value = m.timing || '';
+  $('mxForm').value = m.form || '';
+  $('mxScope').value = m.scope || '';
+  $('mxNote').value = m.note || '';
   const s = m.structure || {};
   $('mxP1').value = s.p1 ?? 18; $('mxP2').value = s.p2 ?? 4; $('mxP3').value = s.p3 ?? 6; $('mxP4').value = s.p4 ?? 0;
   $('mxP1Pts').value = s.p1Points ?? 4.5; $('mxP2Pts').value = s.p2Points ?? 4; $('mxP3Pts').value = s.p3Points ?? 1.5; $('mxP4Pts').value = s.p4Points ?? 0;
@@ -2190,13 +2214,14 @@ function mxUnitControl(r, i) {
 function mxRenderRows() {
   $('mxRows').innerHTML = (mxCurrent.rows || []).map((r, i) => `
     <div class="mxrow" style="border:1px solid #e2e8f0;border-radius:10px;padding:10px;margin-bottom:10px">
+      <input type="text" class="mx-topic" data-i="${i}" value="${esc(r.topic || '')}" placeholder="Chủ đề — vd: Vật lí nhiệt (tự điền theo chương khi chọn bài)" style="margin:0 0 6px">
       <div class="flex">
         ${mxUnitControl(r, i)}
         <button class="btn danger small mx-delrow" data-i="${i}" type="button">Xoá dòng</button>
       </div>
       ${mxParts().map(([pt, pl]) => `
       <div style="margin-top:10px">
-        <div><b>${pl} — số câu</b></div>
+        <div><b>${pl} — ${pt === 'p2' ? 'số ý (mỗi câu 4 ý)' : 'số câu'}</b></div>
         <div class="flex" style="flex-wrap:nowrap;gap:6px;margin-top:2px">
         ${MX_LV.map(([lv, ln]) => `<label style="flex:1;display:flex;align-items:center;gap:4px;margin:0;font-weight:normal" title="${ln}">${lv}<input type="number" class="mx-cnt" data-i="${i}" data-p="${pt}" data-lv="${lv}" value="${(r.counts[pt] || {})[lv] || 0}" min="0" max="99" style="flex:1;min-width:0;margin:0"></label>`).join('')}
         </div>
@@ -2225,10 +2250,15 @@ function mxCollect() {
       const ta = document.querySelector(`.mx-spec[data-i="${i}"][data-lv="${lv}"]`);
       spec[lv] = ta ? ta.value : '';
     }
-    return { unit: unitVal, counts, spec };
+    const topicEl = document.querySelector(`.mx-topic[data-i="${i}"]`);
+    return { unit: unitVal, topic: topicEl ? topicEl.value.trim() : '', counts, spec };
   });
   return {
     id: mxCurrent.id || undefined,
+    org: $('mxOrg').value.trim(), examType: $('mxExamType').value.trim(),
+    timing: $('mxTiming').value.trim(), form: $('mxForm').value.trim(),
+    scope: $('mxScope').value.trim(), note: $('mxNote').value.trim(),
+    p2Mode: 'y',
     title: $('mxTitle').value.trim(), subject: mxSubjectValue(),
     grade: mxGradeValue(), durationMin: +$('mxDuration').value || '',
     hasP4: $('mxHasP4').checked,
@@ -2240,17 +2270,20 @@ function mxUpdateSummary() {
   const data = mxCollect();
   const s = data.structure;
   const perPart = {}; for (const [p] of MX_PT) perPart[p] = 0;
-  const lvP = { NB: 0, TH: 0, VD: 0 };
+  const lvQ = { NB: 0, TH: 0, VD: 0 };
   let totQ = 0, totP = 0;
+  const perOf = (pt) => pt === 'p2' ? (Number(s.p2Points) || 0) / Math.max(1, 4 * (Number(s.p2) || 0)) : mxPerQ(s, pt);
   for (const r of data.rows) for (const [pt] of MX_PT) for (const [lv] of MX_LV) {
     const c = r.counts[pt][lv] || 0;
-    perPart[pt] += c; totQ += c; totP += c * mxPerQ(s, pt); lvP[lv] += c * mxPerQ(s, pt);
+    perPart[pt] += c; totQ += c; totP += c * perOf(pt); lvQ[lv] += c;
   }
-  const chk = (got, want, label) => `${label}: ${got}/${want} câu ${got === want ? '✔' : '⚠️ lệch'}`;
+  const chk = (pt, pl) => pt === 'p2'
+    ? `${pl}: ${perPart[pt]}/${(s[pt] || 0) * 4} ý ${perPart[pt] === (s[pt] || 0) * 4 ? '✔' : '⚠️ lệch'}`
+    : `${pl}: ${perPart[pt]}/${s[pt]} câu ${perPart[pt] === s[pt] ? '✔' : '⚠️ lệch'}`;
   $('mxSummary').innerHTML =
-    `<b>Tổng: ${totQ} câu — ${mxFmt(totP)} điểm.</b> ` +
-    mxParts().map(([pt, pl]) => chk(perPart[pt], s[pt], pl)).join(' • ') + '<br>' +
-    'Tỉ lệ theo điểm: ' + MX_LV.map(([lv, ln]) => `${ln} ${totP > 0 ? mxFmt(lvP[lv] / totP * 100) : 0}%`).join(' • ');
+    `<b>Tổng: ${totQ} lệnh hỏi — ${mxFmt(totP)} điểm.</b> ` +
+    mxParts().map(([pt, pl]) => chk(pt, pl)).join(' • ') + '<br>' +
+    'Tỉ lệ theo lệnh hỏi: ' + MX_LV.map(([lv, ln]) => `${ln} ${totQ > 0 ? mxFmt(lvQ[lv] / totQ * 100) : 0}%`).join(' • ');
 }
 $('mxRows').addEventListener('input', mxUpdateSummary);
 $('mxRows').addEventListener('click', (e) => {
@@ -2271,6 +2304,14 @@ $('mxRows').addEventListener('change', (e) => {
   if (!sel) return;
   const c = document.querySelector(`.mx-unit-custom[data-i="${sel.dataset.i}"]`);
   if (c) c.style.display = sel.value === '__custom' ? 'block' : 'none';
+  const topicEl = document.querySelector(`.mx-topic[data-i="${sel.dataset.i}"]`);
+  if (topicEl && !topicEl.value.trim() && sel.value && sel.value !== '__custom') {
+    const ls = mxLessonsFor();
+    if (ls) {
+      const g = ls.groups.find(([, lessons]) => lessons.includes(sel.value));
+      if (g) topicEl.value = g[0].replace(/^Chương\s+\S+\.\s*/, '');
+    }
+  }
 });
 $('mxAddRowBtn').addEventListener('click', () => {
   mxCurrent.rows = mxCollect().rows;
