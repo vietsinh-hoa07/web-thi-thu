@@ -1914,6 +1914,45 @@ const MX_CHAPTERS = {
   '11': ['Chương 1. Cân bằng hóa học', 'Chương 2. Nitrogen – Sulfur', 'Chương 3. Đại cương về hóa học hữu cơ', 'Chương 4. Hydrocarbon', 'Chương 5. Dẫn xuất halogen – Alcohol – Phenol', 'Chương 6. Hợp chất carbonyl – Carboxylic acid'],
   '12': ['Chương 1. Ester – Lipid', 'Chương 2. Carbohydrate', 'Chương 3. Hợp chất chứa nitrogen', 'Chương 4. Polymer', 'Chương 5. Pin điện và điện phân', 'Chương 6. Đại cương về kim loại', 'Chương 7. Nguyên tố nhóm IA và nhóm IIA', 'Chương 8. Sơ lược về dãy kim loại chuyển tiếp thứ nhất và phức chất'],
 };
+
+// Danh sách BÀI theo từng chương của SGK Hóa học Kết nối tri thức
+// (đối chiếu mục lục SGK 06/12/2026): ma trận làm theo BÀI thay vì
+// theo chương vì chương bao quát quá (anh Sinh yêu cầu 06/12/2026).
+const MX_LESSONS = {
+  '10': [
+    ['Chương 1. Cấu tạo nguyên tử', ['Bài 1. Thành phần của nguyên tử', 'Bài 2. Nguyên tố hóa học', 'Bài 3. Cấu trúc lớp vỏ electron nguyên tử', 'Bài 4. Ôn tập chương 1']],
+    ['Chương 2. Bảng tuần hoàn các nguyên tố hóa học và định luật tuần hoàn', ['Bài 5. Cấu tạo của bảng tuần hoàn các nguyên tố hóa học', 'Bài 6. Xu hướng biến đổi một số tính chất của nguyên tử các nguyên tố trong một chu kì và trong một nhóm', 'Bài 7. Xu hướng biến đổi thành phần và một số tính chất của hợp chất trong một chu kì', 'Bài 8. Định luật tuần hoàn. Ý nghĩa của bảng tuần hoàn các nguyên tố hóa học', 'Bài 9. Ôn tập chương 2']],
+    ['Chương 3. Liên kết hóa học', ['Bài 10. Quy tắc octet', 'Bài 11. Liên kết ion', 'Bài 12. Liên kết cộng hóa trị', 'Bài 13. Liên kết hydrogen và tương tác van der Waals', 'Bài 14. Ôn tập chương 3']],
+    ['Chương 4. Phản ứng oxi hóa – khử', ['Bài 15. Phản ứng oxi hóa – khử', 'Bài 16. Ôn tập chương 4']],
+    ['Chương 5. Năng lượng hóa học', ['Bài 17. Biến thiên enthalpy trong các phản ứng hóa học', 'Bài 18. Ôn tập chương 5']],
+    ['Chương 6. Tốc độ phản ứng', ['Bài 19. Tốc độ phản ứng', 'Bài 20. Ôn tập chương 6']],
+    ['Chương 7. Nguyên tố nhóm VIIA (halogen)', ['Bài 21. Nhóm halogen', 'Bài 22. Hydrogen halide. Muối halide', 'Bài 23. Ôn tập chương 7']],
+  ],
+  '11': [
+    ['Chương 1. Cân bằng hóa học', ['Bài 1. Khái niệm về cân bằng hóa học', 'Bài 2. Cân bằng trong dung dịch nước', 'Bài 3. Ôn tập chương 1']],
+    ['Chương 2. Nitrogen – Sulfur', ['Bài 4. Nitrogen', 'Bài 5. Ammonia. Muối ammonium', 'Bài 6. Một số hợp chất của nitrogen với oxygen', 'Bài 7. Sulfur và sulfur dioxide', 'Bài 8. Sulfuric acid và muối sulfate', 'Bài 9. Ôn tập chương 2']],
+    ['Chương 3. Đại cương về hóa học hữu cơ', ['Bài 10. Hợp chất hữu cơ và hóa học hữu cơ', 'Bài 11. Phương pháp tách biệt và tinh chế hợp chất hữu cơ', 'Bài 12. Công thức phân tử hợp chất hữu cơ', 'Bài 13. Cấu tạo hóa học hợp chất hữu cơ', 'Bài 14. Ôn tập chương 3']],
+    ['Chương 4. Hydrocarbon', ['Bài 15. Alkane', 'Bài 16. Hydrocarbon không no', 'Bài 17. Arene (Hydrocarbon thơm)', 'Bài 18. Ôn tập chương 4']],
+    ['Chương 5. Dẫn xuất halogen – Alcohol – Phenol', ['Bài 19. Dẫn xuất halogen', 'Bài 20. Alcohol', 'Bài 21. Phenol', 'Bài 22. Ôn tập chương 5']],
+    ['Chương 6. Hợp chất carbonyl – Carboxylic acid', ['Bài 23. Hợp chất carbonyl', 'Bài 24. Carboxylic acid', 'Bài 25. Ôn tập chương 6']],
+  ],
+  '12': [
+    ['Chương 1. Ester – Lipid', ['Bài 1. Ester – Lipid', 'Bài 2. Xà phòng và chất giặt rửa tổng hợp', 'Bài 3. Ôn tập chương 1']],
+    ['Chương 2. Carbohydrate', ['Bài 4. Giới thiệu về carbohydrate. Glucose và fructose', 'Bài 5. Saccharose và maltose', 'Bài 6. Tinh bột và cellulose', 'Bài 7. Ôn tập chương 2']],
+    ['Chương 3. Hợp chất chứa nitrogen', ['Bài 8. Amine', 'Bài 9. Amino acid và peptide', 'Bài 10. Protein và enzyme', 'Bài 11. Ôn tập chương 3']],
+    ['Chương 4. Polymer', ['Bài 12. Đại cương về polymer', 'Bài 13. Vật liệu polymer', 'Bài 14. Ôn tập chương 4']],
+    ['Chương 5. Pin điện và điện phân', ['Bài 15. Thế điện cực và nguồn điện hóa học', 'Bài 16. Điện phân', 'Bài 17. Ôn tập chương 5']],
+    ['Chương 6. Đại cương về kim loại', ['Bài 18. Cấu tạo và liên kết trong tinh thể kim loại', 'Bài 19. Tính chất vật lí và tính chất hóa học của kim loại', 'Bài 20. Kim loại trong tự nhiên và phương pháp tách kim loại', 'Bài 21. Hợp kim', 'Bài 22. Sự ăn mòn kim loại', 'Bài 23. Ôn tập chương 6']],
+    ['Chương 7. Nguyên tố nhóm IA và nhóm IIA', ['Bài 24. Nguyên tố nhóm IA', 'Bài 25. Nguyên tố nhóm IIA', 'Bài 26. Ôn tập chương 7']],
+    ['Chương 8. Sơ lược về dãy kim loại chuyển tiếp thứ nhất và phức chất', ['Bài 27. Đại cương về kim loại chuyển tiếp dãy thứ nhất', 'Bài 28. Sơ lược về phức chất', 'Bài 29. Một số tính chất và ứng dụng của phức chất', 'Bài 30. Ôn tập chương 8']],
+  ],
+};
+function mxLessonsFor() {
+  const ch = mxChaptersFor();
+  if (!ch) return null;
+  const groups = MX_LESSONS[ch.grade] || [];
+  return { grade: ch.grade, groups, flat: groups.flatMap(([, ls]) => ls) };
+}
 function mxSubjectValue() { const s = $('mxSubjectSel'); return s.value === '__custom' ? $('mxSubjectCustom').value.trim() : s.value; }
 function mxGradeValue() { const s = $('mxGradeSel'); return s.value === '__custom' ? $('mxGradeCustom').value.trim() : s.value; }
 function mxSetPick(selId, customId, v) {
@@ -2029,20 +2068,23 @@ function mxFillEditor(m) {
   $('mxP1Pts').value = s.p1Points ?? 4.5; $('mxP2Pts').value = s.p2Points ?? 4; $('mxP3Pts').value = s.p3Points ?? 1.5; $('mxP4Pts').value = s.p4Points ?? 0;
   $('mxHasP4').checked = !!(m.hasP4 ?? ((s.p4 || 0) > 0 || (m.rows || []).some((r) => MX_LV.some(([lv]) => (((r.counts || {}).p4 || {})[lv] || 0) > 0))));
   mxApplyP4();
-  if (!m.id) { const ch = mxChaptersFor(); if (ch && m.rows && m.rows[0]) m.rows[0].unit = ch.list[0]; }
+  if (!m.id) { const ls = mxLessonsFor(); if (ls && ls.flat.length && m.rows && m.rows[0]) m.rows[0].unit = ls.flat[0]; }
   mxRenderRows();
   mxUpdateSummary();
   $('mxMsg').textContent = '';
   $('mxEditor').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 function mxUnitControl(r, i) {
-  const ch = mxChaptersFor();
+  const ls = mxLessonsFor();
   const u = r.unit || '';
-  if (!ch) return `<input type="text" class="mx-unit" data-i="${i}" value="${esc(u)}" placeholder="Nội dung ${i + 1} (chương/bài)…" style="flex:1;margin:0">`;
-  const isCustom = u && !ch.list.includes(u);
-  const opts = [`<option value="">— Chọn chương —</option>`]
-    .concat(ch.list.map((c) => `<option value="${esc(c)}" ${c === u ? 'selected' : ''}>${esc(c)}</option>`))
-    .concat([`<option value="__custom" ${isCustom ? 'selected' : ''}>Khác (tự nhập)…</option>`]).join('');
+  if (!ls) return `<input type="text" class="mx-unit" data-i="${i}" value="${esc(u)}" placeholder="Nội dung ${i + 1} (bài)…" style="flex:1;margin:0">`;
+  const isCustom = u && !ls.flat.includes(u);
+  const groups = ls.groups.map(([chName, lessons]) =>
+    `<optgroup label="${esc(chName)}">` +
+    lessons.map((b) => `<option value="${esc(b)}" ${b === u ? 'selected' : ''}>${esc(b)}</option>`).join('') +
+    `</optgroup>`).join('');
+  const opts = `<option value="">— Chọn bài —</option>` + groups +
+    `<option value="__custom" ${isCustom ? 'selected' : ''}>Khác (tự nhập)…</option>`;
   return `<span style="flex:1"><select class="mx-unit" data-i="${i}" style="margin:0">${opts}</select>` +
     `<input type="text" class="mx-unit-custom" data-i="${i}" value="${isCustom ? esc(u) : ''}" placeholder="Nhập nội dung khác…" style="margin:6px 0 0;display:${isCustom ? 'block' : 'none'}"></span>`;
 }
@@ -2134,10 +2176,10 @@ $('mxRows').addEventListener('change', (e) => {
 $('mxAddRowBtn').addEventListener('click', () => {
   mxCurrent.rows = mxCollect().rows;
   const r = mxBlankRow();
-  const ch = mxChaptersFor();
-  if (ch) {
+  const ls = mxLessonsFor();
+  if (ls) {
     const used = new Set(mxCurrent.rows.map((x) => x.unit));
-    const next = ch.list.find((c) => !used.has(c));
+    const next = ls.flat.find((c) => !used.has(c));
     if (next) r.unit = next;
   }
   mxCurrent.rows.push(r);
