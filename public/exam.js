@@ -752,6 +752,21 @@ function fmtDateTime(iso) {
   return Number.isNaN(d.getTime()) ? String(iso || '') : d.toLocaleString('vi-VN');
 }
 
+// Nút LÀM LẠI ở màn hình kết quả và màn hình xem lại bài nộp (anh Sinh
+// yêu cầu 06/12/2026): học sinh lỡ nộp bài vì bất cứ lý do gì (bấm nhầm,
+// hết giờ, bị tự nộp do rời tab) bấm vào là quay lại màn hình bắt đầu
+// để làm một lượt mới. Bài vừa nộp VẪN được lưu cho giáo viên — lượt
+// mới là một bài nộp riêng, báo cáo của giáo viên lấy bài tốt nhất.
+window.retakeExam = () => {
+  if (!confirm('Em muốn làm lại đề này từ đầu?\n\nBài vừa nộp vẫn được lưu cho giáo viên. Lượt làm mới sẽ là một bài nộp riêng.')) return;
+  clearAttempt();
+  location.reload();
+};
+function retakeHtml() {
+  return `<p style="margin-top:14px"><button type="button" class="btn" onclick="retakeExam()">🔁 Làm lại đề này</button></p>
+    <p class="muted">Nếu em lỡ nộp bài (bấm nhầm, hết giờ, bị tự nộp…) thì bấm Làm lại để làm một lượt mới. Bài vừa nộp vẫn được lưu cho giáo viên.</p>`;
+}
+
 function showResult(data, my, auto, reason = '') {
   document.getElementById('examForm').style.display = 'none';
   document.getElementById('timer').style.display = 'none';
@@ -794,6 +809,7 @@ function showResult(data, my, auto, reason = '') {
       : '<p class="score">Phần IV (tự luận): <b>chờ giáo viên chấm</b> — điểm tự luận sẽ được cộng thêm vào tổng điểm. Khi giáo viên chấm xong, em quay lại trang này, nhập họ tên + lớp rồi bấm “Xem lại bài đã nộp” để xem điểm.</p>') : ''}
     <p class="muted">Số lần rời khỏi tab thi: <b>${violations}</b>. Kết quả đã được lưu về cho giáo viên, em không cần gửi lại gì thêm.</p>
     ${printExamBtn()}
+    ${retakeHtml()}
     ${review}`;
   window.scrollTo({ top: 0, behavior: 'smooth' });
   if (data.hasPart4 && data.essayAutoGrade && data.gradeToken && data.submissionId) requestAutoEssayGrade(data);
@@ -853,7 +869,7 @@ function renderReview(data) {
       ? `<p class="score">Phần IV (tự luận): <b>${data.essayScore}</b> &nbsp;•&nbsp; Tổng điểm cuối: <b>${data.finalTotal}</b></p>`
       : '<p class="score">Phần IV (tự luận): <b>chờ giáo viên chấm</b> — điểm tự luận sẽ hiện ở đây khi giáo viên chấm xong.</p>') : ''}
     ${data.aiGrade ? '<div style="margin:8px 0"><b>Nhận xét của AI cho phần tự luận:</b>' + data.aiGrade.questions.map((q) => `<div style="margin:6px 0">Câu ${q.num}: <b>${q.score}/${q.maxScore}</b> — ${esc(q.comment)}</div>`).join('') + (data.aiGrade.comment ? `<p class="muted"><i>${esc(data.aiGrade.comment)}</i></p>` : '') + '</div>' : ''}
-    ${printExamBtn()}`;
+    ${printExamBtn()}${retakeHtml()}`;
   if (!data.released) {
     box.innerHTML = head + (data.scoreBlocked
       ? `<p>Em đạt <b>${data.finalTotal}</b> điểm. Giáo viên cài chỉ cho xem đáp án khi đạt từ <b>${data.answersMinScore}</b> điểm trở lên. Em ôn lại rồi làm lại đề để đạt điểm cao hơn, sau đó quay lại xem đáp án nhé.</p>`
