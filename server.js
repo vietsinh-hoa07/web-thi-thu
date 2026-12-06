@@ -3628,9 +3628,37 @@ function parseDocxExam(buf, formMeta, opts) {
       if (found.length && found[0].key === expect && found[0].letterStart === 0) {
         const chain = [found[0]];
         for (let k = KEYS.indexOf(expect) + 1; k < 4; k++) {
-          const nx = found.find((f) => f.key === KEYS[k] && f.letterStart > chain[chain.length - 1].letterStart);
-          if (!nx) break;
-          chain.push(nx);
+          const prev = chain[chain.length - 1];
+          let prevTxt = prev.letterStart + 2;
+          while (prevTxt < t.length && t[prevTxt] === ' ') prevTxt++;
+          const cands = found.filter((f) => f.key === KEYS[k] && f.letterStart > prev.letterStart);
+          if (!cands.length) break;
+          let pick = cands[0];
+          // Chốt chặn nhãn ma ở giữa dòng: nội dung phương án trước
+          // chứa đúng nhãn của phương án sau (vd "A. Điểm B. thuộc
+          // đường thẳng. B. …") — cắt ở nhãn đầu tiên thì đoạn trước
+          // chỉ còn một mẩu chữ ngắn ("Điểm") mà phía sau vẫn còn
+          // nhãn cùng chữ cái, nên đó là nhãn ma: lấy nhãn sau.
+          for (let ci = 0; ci < cands.length - 1; ci++) {
+            const segText = t.slice(prevTxt, cands[ci].letterStart).trim();
+            // Chỉ coi là nhãn ma khi đoạn bị cắt là một mẩu CHỮ ngắn
+            // ("Điểm", "câu", "trường hợp") — đoạn là công thức ngắn
+            // (có số hoặc dấu toán như = + | −) thì là nhãn thật,
+            // vd "|A⃗B|=|C⃗D|." dài đúng 12 ký tự mà vẫn là đáp án C
+            // của Câu 2 đề Test chương 2.
+            if (segText.length > 12 || /[0-9=+*\/^|<>≤≥×÷√−-]/.test(segText)) break;
+            pick = cands[ci + 1];
+          }
+          // Chốt chặn thứ hai: nhãn của phương án SAU NỮA cũng có thể
+          // là nhãn ma nằm ngay đầu nội dung phương án hiện tại (vd
+          // "B. Điểm C. thuộc…" — "C." ở đây thuộc câu chữ, phương án
+          // C thật nằm ở đoạn sau). Dấu hiệu: phần nội dung tính đến
+          // nhãn đó chỉ là một mẩu chữ ngắn chưa kết thúc câu (không
+          // có dấu chấm cuối) — khi đó dừng chuỗi, phần còn lại của
+          // dòng thuộc về phương án hiện tại.
+          const segPrev = t.slice(prevTxt, pick.letterStart).trim();
+          if (segPrev.length <= 12 && !/[0-9=+*\/^|<>≤≥×÷√−-]/.test(segPrev) && !/[.!?…]$/.test(segPrev)) break;
+          chain.push(pick);
         }
         const segs = chain.map((L, i) => {
           const segEnd = i < chain.length - 1 ? chain[i + 1].letterStart : t.length;
