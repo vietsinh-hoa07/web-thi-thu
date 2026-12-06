@@ -1108,7 +1108,7 @@ function renderClassPicker(which, classes) {
   const set = classPickState[which];
   for (const c of [...set]) if (!classes.includes(c)) set.delete(c);
   panel.innerHTML = classes.length
-    ? classes.map((c) => `<span class="class-row${set.has(c) ? ' sel' : ''}" onclick="pickClassRow('${which}', '${esc(c)}')"><span>${esc(c)}</span><span class="class-dot"></span></span>`).join('')
+    ? classes.map((c) => `<span class="class-row${set.has(c) ? ' sel' : ''}" onclick="pickClassRow('${which}', '${esc(c)}', event)"><span>${esc(c)}</span><span class="class-dot"></span></span>`).join('')
     : '<span class="class-row muted">Chưa có lớp nào</span>';
   btn.textContent = set.size ? [...set].sort().join(', ') : '— Tất cả các lớp —';
 }
@@ -1120,14 +1120,22 @@ window.toggleClassPanel = (which, ev) => {
   for (const k of Object.keys(classPickEls)) { const p2 = $(classPickEls[k].panel); if (p2) p2.style.display = 'none'; }
   panel.style.display = willOpen ? 'block' : 'none';
 };
-window.pickClassRow = (which, cls) => {
+window.pickClassRow = (which, cls, ev) => {
+  if (ev) ev.stopPropagation();
   const set = classPickState[which];
   if (set.has(cls)) set.delete(cls); else set.add(cls);
+  // Chỉ đổi vòng tròn ngay trên hàng vừa ấn, KHÔNG vẽ lại cả bảng và
+  // chặn sự kiện nổi bọt — trước đây vẽ lại bảng làm hàng bị gỡ khỏi
+  // trang giữa cú ấn, bộ xử lý ấn-ra-ngoài tưởng ấn ngoài nên tắt bảng
+  // sau mỗi lớp (anh Sinh báo 06/12/2026: chọn xong, khi nào muốn mới
+  // tắt). Bảng giờ chỉ tắt khi ấn lại nút chọn lớp hoặc ấn ra ngoài.
   const panel = $(classPickEls[which].panel);
-  if (panel) {
-    const classes = [...panel.querySelectorAll('.class-row')].map((r) => r.querySelector('span').textContent).filter((t) => t && t !== 'Chưa có lớp nào');
-    renderClassPicker(which, classes);
+  if (panel) for (const row of panel.querySelectorAll('.class-row')) {
+    const lab = row.querySelector('span');
+    if (lab && lab.textContent === cls) row.classList.toggle('sel', set.has(cls));
   }
+  const btn = $(classPickEls[which].btn);
+  if (btn) btn.textContent = set.size ? [...set].sort().join(', ') : '— Tất cả các lớp —';
   if (which === 'results') { updateExportLink(); loadSubs(); }
 };
 document.addEventListener('click', (e) => {
