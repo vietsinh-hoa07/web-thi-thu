@@ -2182,7 +2182,6 @@ function mxFillEditor(m) {
   $('mxDuration').value = m.durationMin || '';
   $('mxOrg').value = m.org || '';
   $('mxExamType').value = m.examType || '';
-  $('mxTiming').value = m.timing || '';
   $('mxForm').value = m.form || '';
   $('mxScope').value = m.scope || '';
   $('mxNote').value = m.note || '';
@@ -2271,7 +2270,7 @@ function mxCollect() {
   return {
     id: mxCurrent.id || undefined,
     org: $('mxOrg').value.trim(), examType: $('mxExamType').value.trim(),
-    timing: $('mxTiming').value.trim(), form: $('mxForm').value.trim(),
+    timing: '', form: $('mxForm').value.trim(),
     scope: $('mxScope').value.trim(), note: $('mxNote').value.trim(),
     p2Mode: 'y',
     title: $('mxTitle').value.trim(), subject: mxSubjectValue(),
