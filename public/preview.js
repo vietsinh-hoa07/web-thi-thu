@@ -13,10 +13,10 @@ const examId = decodeURIComponent(location.pathname.split('/').pop() || '');
 // nhiều phông điện thoại, hiện thành ô vuông — bọc vào span.vo để CSS vẽ
 // dấu bằng ký tự thường phía trên (xem .vo trong style.css).
 const vecHtml = (s) => s
-  .replace(/([A-Za-zÀ-ỹΑ-Ωα-ω])⃗/g, '<span class="vo vo-arr">$1</span>')
-  .replace(/([A-Za-zÀ-ỹΑ-Ωα-ω])̂/g, '<span class="vo vo-hat">$1</span>')
-  .replace(/([A-Za-zÀ-ỹΑ-Ωα-ω])̃/g, '<span class="vo vo-til">$1</span>')
-  .replace(/([A-Za-zÀ-ỹΑ-Ωα-ω])͡/g, '<span class="vo vo-arc">$1</span>');
+  .replace(/([A-Za-z0-9À-ỹΑ-Ωα-ω])⃗/g, '<span class="vo vo-arr">$1</span>')
+  .replace(/([A-Za-z0-9À-ỹΑ-Ωα-ω])̂/g, '<span class="vo vo-hat">$1</span>')
+  .replace(/([A-Za-z0-9À-ỹΑ-Ωα-ω])̃/g, '<span class="vo vo-til">$1</span>')
+  .replace(/([A-Za-z0-9À-ỹΑ-Ωα-ω])͡/g, '<span class="vo vo-arc">$1</span>');
 const esc = (s) => vecHtml(String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])));
 const pvIsTrue = (v) => v === true || v === 'Đ' || v === 'true' || v === 'Đúng';
 

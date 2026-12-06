@@ -3918,10 +3918,10 @@ function csvCell(v) { return '"' + String(v ?? '').replace(/"/g, '""') + '"'; }
 // thường (→ ^ ~ ⌒) lơ lửng phía trên (bạn báo ở trang xem trước đề
 // Test chương 2 ngày 06/12/2026: "2u⃗" hiện thành "2u" + ô vuông).
 const vecHtml = (s) => s
-  .replace(/([A-Za-zÀ-ỹΑ-Ωα-ω])⃗/g, '<span class="vo vo-arr">$1</span>')
-  .replace(/([A-Za-zÀ-ỹΑ-Ωα-ω])̂/g, '<span class="vo vo-hat">$1</span>')
-  .replace(/([A-Za-zÀ-ỹΑ-Ωα-ω])̃/g, '<span class="vo vo-til">$1</span>')
-  .replace(/([A-Za-zÀ-ỹΑ-Ωα-ω])͡/g, '<span class="vo vo-arc">$1</span>');
+  .replace(/([A-Za-z0-9À-ỹΑ-Ωα-ω])⃗/g, '<span class="vo vo-arr">$1</span>')
+  .replace(/([A-Za-z0-9À-ỹΑ-Ωα-ω])̂/g, '<span class="vo vo-hat">$1</span>')
+  .replace(/([A-Za-z0-9À-ỹΑ-Ωα-ω])̃/g, '<span class="vo vo-til">$1</span>')
+  .replace(/([A-Za-z0-9À-ỹΑ-Ωα-ω])͡/g, '<span class="vo vo-arc">$1</span>');
 const esc = (s) => vecHtml(String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])));
 // Chữ có xuống dòng (vd bảng số liệu chép ngay trong thân câu): escape
 // trước rồi mới đổi ký tự xuống dòng thành <br> để giữ bố cục khi in.
