@@ -2211,10 +2211,23 @@ function mxUnitControl(r, i) {
   return `<span style="flex:1"><select class="mx-unit" data-i="${i}" style="margin:0">${opts}</select>` +
     `<input type="text" class="mx-unit-custom" data-i="${i}" value="${isCustom ? esc(u) : ''}" placeholder="Nhập nội dung khác…" style="margin:6px 0 0;display:${isCustom ? 'block' : 'none'}"></span>`;
 }
+function mxChapterShort(chName) { return String(chName || '').replace(/^Chương\s+\S+\.\s*/, ''); }
+function mxTopicControl(r, i) {
+  const ls = mxLessonsFor();
+  const t = r.topic || '';
+  if (!ls) return `<input type="text" class="mx-topic" data-i="${i}" value="${esc(t)}" placeholder="Chủ đề (tên chương)…" style="margin:0 0 6px">`;
+  const chapters = [...new Set(ls.groups.map(([ch]) => mxChapterShort(ch)))];
+  const isCustom = t && !chapters.includes(t);
+  const opts = `<option value="">— Chọn chương (chủ đề) —</option>` +
+    chapters.map((ch) => `<option value="${esc(ch)}" ${ch === t ? 'selected' : ''}>${esc(ch)}</option>`).join('') +
+    `<option value="__custom" ${isCustom ? 'selected' : ''}>Khác (tự nhập)…</option>`;
+  return `<span style="display:block;margin:0 0 6px"><select class="mx-topic" data-i="${i}" style="margin:0">${opts}</select>` +
+    `<input type="text" class="mx-topic-custom" data-i="${i}" value="${isCustom ? esc(t) : ''}" placeholder="Nhập chủ đề khác…" style="margin:6px 0 0;display:${isCustom ? 'block' : 'none'}"></span>`;
+}
 function mxRenderRows() {
   $('mxRows').innerHTML = (mxCurrent.rows || []).map((r, i) => `
     <div class="mxrow" style="border:1px solid #e2e8f0;border-radius:10px;padding:10px;margin-bottom:10px">
-      <input type="text" class="mx-topic" data-i="${i}" value="${esc(r.topic || '')}" placeholder="Chủ đề — vd: Vật lí nhiệt (tự điền theo chương khi chọn bài)" style="margin:0 0 6px">
+      ${mxTopicControl(r, i)}
       <div class="flex">
         ${mxUnitControl(r, i)}
         <button class="btn danger small mx-delrow" data-i="${i}" type="button">Xoá dòng</button>
@@ -2251,7 +2264,9 @@ function mxCollect() {
       spec[lv] = ta ? ta.value : '';
     }
     const topicEl = document.querySelector(`.mx-topic[data-i="${i}"]`);
-    return { unit: unitVal, topic: topicEl ? topicEl.value.trim() : '', counts, spec };
+    let topicVal = topicEl ? topicEl.value : '';
+    if (topicVal === '__custom') { const tc = document.querySelector(`.mx-topic-custom[data-i="${i}"]`); topicVal = tc ? tc.value : ''; }
+    return { unit: unitVal, topic: topicVal.trim(), counts, spec };
   });
   return {
     id: mxCurrent.id || undefined,
@@ -2300,16 +2315,22 @@ for (const [selId, customId] of [['mxSubjectSel', 'mxSubjectCustom'], ['mxGradeS
   $(customId).addEventListener('change', mxRefreshChapterList);
 }
 $('mxRows').addEventListener('change', (e) => {
+  const tSel = e.target.closest('select.mx-topic');
+  if (tSel) {
+    const tc = document.querySelector(`.mx-topic-custom[data-i="${tSel.dataset.i}"]`);
+    if (tc) tc.style.display = tSel.value === '__custom' ? 'block' : 'none';
+    return;
+  }
   const sel = e.target.closest('select.mx-unit');
   if (!sel) return;
   const c = document.querySelector(`.mx-unit-custom[data-i="${sel.dataset.i}"]`);
   if (c) c.style.display = sel.value === '__custom' ? 'block' : 'none';
-  const topicEl = document.querySelector(`.mx-topic[data-i="${sel.dataset.i}"]`);
-  if (topicEl && !topicEl.value.trim() && sel.value && sel.value !== '__custom') {
+  const topicEl = document.querySelector(`select.mx-topic[data-i="${sel.dataset.i}"]`);
+  if (topicEl && !topicEl.value && sel.value && sel.value !== '__custom') {
     const ls = mxLessonsFor();
     if (ls) {
       const g = ls.groups.find(([, lessons]) => lessons.includes(sel.value));
-      if (g) topicEl.value = g[0].replace(/^Chương\s+\S+\.\s*/, '');
+      if (g) topicEl.value = mxChapterShort(g[0]);
     }
   }
 });
