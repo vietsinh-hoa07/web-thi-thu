@@ -221,8 +221,33 @@ function ensureReady() {
   return readyPromise;
 }
 
-const loadExams = () => (USE_REDIS ? redisGetJSON(REDIS_EXAMS_KEY, []) : Promise.resolve(readJSON(EXAMS_FILE, [])));
-const saveExams = (x) => (USE_REDIS ? redisSetJSON(REDIS_EXAMS_KEY, x) : Promise.resolve(writeJSON(EXAMS_FILE, x)));
+// Đệm trong tiến trình cho key exams (sửa băng thông 07/12/2026): trước
+// đây MỌI lượt mở đề/nộp bài/xem lại đều GET toàn bộ key exams (~1 MB)
+// từ Upstash, cuối tuần đông học sinh là ngốn băng thông. Nay tiến trình
+// giữ bản thô (chuỗi JSON) tối đa 60 giây và parse mới mỗi lần gọi —
+// mỗi nơi gọi vẫn nhận object riêng như trước nên việc sửa mảng rồi
+// saveExams như cũ không đổi; saveExams cập nhật luôn bản đệm. Chỉ áp
+// dụng khi chạy Redis (bản file đọc đĩa tại chỗ, giữ nguyên hành vi).
+const EXAMS_CACHE_TTL_MS = 60000;
+let examsRawCache = null; // { raw: string|null, at: number }
+async function loadExams() {
+  if (!USE_REDIS) return readJSON(EXAMS_FILE, []);
+  const now = Date.now();
+  if (examsRawCache && now - examsRawCache.at < EXAMS_CACHE_TTL_MS) {
+    if (examsRawCache.raw == null) return [];
+    try { return JSON.parse(examsRawCache.raw); } catch { return []; }
+  }
+  const raw = await redisGetRaw(REDIS_EXAMS_KEY);
+  examsRawCache = { raw, at: now };
+  if (raw == null) return [];
+  try { return JSON.parse(raw); } catch { return []; }
+}
+async function saveExams(x) {
+  if (!USE_REDIS) { writeJSON(EXAMS_FILE, x); return; }
+  const raw = JSON.stringify(x);
+  await redisCmd('SET', REDIS_EXAMS_KEY, raw);
+  examsRawCache = { raw, at: Date.now() };
+}
 // Đặt lịch mở đề: đề đang tắt có openAt (mốc giờ mở) thì khi đến giờ, lần
 // đọc danh sách đề kế tiếp tự bật đề và xoá lịch — máy chủ serverless
 // không có tiến trình chạy nền nên dùng cách "kích hoạt lười" này: đề mở
@@ -472,22 +497,68 @@ async function redisHGetAllMap(key) {
   }
   return out;
 }
-async function loadExamImages() {
+async function loadExamImagesFresh() {
   if (!USE_REDIS) return readJSON(IMAGES_FILE, {});
   const legacy = await redisGetJSON(REDIS_IMAGES_KEY, {});
   const hashed = await redisHGetAllMap(REDIS_IMAGES_HASH).catch(() => ({}));
   return { ...legacy, ...hashed };
 }
+// Đệm trong tiến trình cho kho hình gộp (sửa băng thông 07/12/2026):
+// bản gộp chỉ còn dùng ở vài đường quản trị tần suất thấp (xuất đề trộn,
+// thống kê dung lượng) nhưng vẫn nặng ~10 MB mỗi lần đọc; đệm 120 giây
+// và huỷ ngay khi có ghi hình trong cùng tiến trình.
+const IMAGES_CACHE_TTL_MS = 120000;
+let imagesCache = null; // { store, at }
+async function loadExamImages() {
+  const now = Date.now();
+  if (imagesCache && now - imagesCache.at < IMAGES_CACHE_TTL_MS) return imagesCache.store;
+  const store = await loadExamImagesFresh();
+  imagesCache = { store, at: now };
+  return store;
+}
+// Đọc hình của ĐÚNG một đề (sửa băng thông 07/12/2026 — đây là thủ phạm
+// chính của vụ treo kho 07/12/2026: trước đây mỗi request một ảnh ở
+// /img-upload đều gọi loadExamImages() tải TOÀN BỘ kho hình ~10 MB).
+// Ngữ nghĩa phải khớp đúng bản gộp {...legacy, ...hashed}: hash có field
+// của đề (kể cả field rỗng do deleteExamImagesFor ghi) thì field đó
+// thắng tuyệt đối; hash không có field thì lấy bucket trong kho cũ.
+// Đệm theo từng đề 120 giây trong tiến trình (một lớp học sinh mở cùng
+// đề cùng lúc chỉ tốn một lần đọc), huỷ khi đề đó được ghi/xoá hình.
+const examBucketCache = new Map(); // examId -> { bucket, at }
+async function loadExamImagesFor(examId) {
+  const now = Date.now();
+  const hit = examBucketCache.get(examId);
+  if (hit && now - hit.at < IMAGES_CACHE_TTL_MS) return hit.bucket;
+  let bucket = null;
+  if (!USE_REDIS) {
+    const all = readJSON(IMAGES_FILE, {});
+    bucket = all[examId] || null;
+  } else {
+    const h = await redisCmd('HGET', REDIS_IMAGES_HASH, examId).catch(() => null);
+    if (h != null) {
+      try { const v = JSON.parse(h); bucket = (v && typeof v === 'object') ? v : null; } catch { bucket = null; }
+    } else {
+      const legacy = await redisGetJSON(REDIS_IMAGES_KEY, {});
+      bucket = legacy[examId] || null;
+    }
+  }
+  examBucketCache.set(examId, { bucket, at: now });
+  return bucket;
+}
 async function saveExamImagesFor(examId, bucket) {
-  if (!USE_REDIS) { const all = readJSON(IMAGES_FILE, {}); all[examId] = bucket; writeJSON(IMAGES_FILE, all); return; }
-  await redisHSetJSON(REDIS_IMAGES_HASH, examId, bucket);
+  if (!USE_REDIS) { const all = readJSON(IMAGES_FILE, {}); all[examId] = bucket; writeJSON(IMAGES_FILE, all); }
+  else await redisHSetJSON(REDIS_IMAGES_HASH, examId, bucket);
+  imagesCache = null;
+  examBucketCache.delete(examId);
 }
 async function deleteExamImagesFor(examId) {
   // Ghi bucket rỗng thay vì HDEL: bản đọc gộp phủ hash lên kho cũ nên chỉ
   // field rỗng mới xoá được hình của đề còn nằm trong kho cũ; HDEL sẽ làm
   // hình cũ hiện lại khi đọc gộp.
-  if (!USE_REDIS) { const all = readJSON(IMAGES_FILE, {}); delete all[examId]; writeJSON(IMAGES_FILE, all); return; }
-  await redisHSetJSON(REDIS_IMAGES_HASH, examId, {});
+  if (!USE_REDIS) { const all = readJSON(IMAGES_FILE, {}); delete all[examId]; writeJSON(IMAGES_FILE, all); }
+  else await redisHSetJSON(REDIS_IMAGES_HASH, examId, {});
+  imagesCache = null;
+  examBucketCache.delete(examId);
 }
 
 // ---------- Tài khoản người dùng (quản trị + giáo viên) ----------
@@ -5560,8 +5631,11 @@ const handler = async (req, res) => {
     // tra theo khóa trong kho, không qua đường dẫn file.
     const upImgMatch = p.match(/^\/img-upload\/([a-z0-9][a-z0-9-]{1,60})\/([a-z0-9][a-z0-9-]*\.(?:png|jpe?g|gif|webp))$/);
     if (req.method === 'GET' && upImgMatch) {
-      const store = await loadExamImages();
-      const rec = store[upImgMatch[1]] && store[upImgMatch[1]][upImgMatch[2]];
+      // Chỉ đọc bucket của đúng đề này (loadExamImagesFor) — trước đây
+      // mỗi ảnh tải toàn bộ kho hình từ Redis, là nguyên nhân ngốn băng
+      // thông làm treo kho ngày 07/12/2026.
+      const bucket = await loadExamImagesFor(upImgMatch[1]);
+      const rec = bucket && bucket[upImgMatch[2]];
       if (!rec) return send(res, 404, 'Không tìm thấy hình', 'text/plain; charset=utf-8');
       const imgBuf = Buffer.from(rec.dataBase64 || '', 'base64');
       res.writeHead(200, {
@@ -6808,6 +6882,9 @@ module.exports.buildExamDocx = buildExamDocx;
 module.exports.buildMatrixDocx = buildMatrixDocx;
 module.exports.renderPrintMatrix = renderPrintMatrix;
 module.exports.loadExamImages = loadExamImages;
+module.exports.loadExamImagesFor = loadExamImagesFor;
+module.exports.loadExams = loadExams;
+module.exports.saveExams = saveExams;
 module.exports.saveExamImagesFor = saveExamImagesFor;
 module.exports.deleteExamImagesFor = deleteExamImagesFor;
 module.exports.shOptionRows = shOptionRows;
