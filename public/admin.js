@@ -405,6 +405,22 @@ window.saveCodeSettings = async (id) => {
   } catch (e) { if (msg) { msg.textContent = 'Lỗi: ' + e.message; msg.className = 'err'; msg.style.opacity = '1'; } }
 };
 
+// ----- Phân lớp cho đề: giáo viên khai sẵn danh sách lớp -----
+window.saveClasses = async (id) => {
+  const msg = $('classesMsg_' + id);
+  const raw = ($('classes_' + id) || {}).value || '';
+  const classes = [...new Set(raw.split(/[,;\n]+/).map((s) => s.trim()).filter(Boolean))];
+  try {
+    const res = await api('/api/admin/exams/' + id, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ classes }),
+    });
+    examsCache = examsCache.map((x) => (x.id === id ? { ...x, ...res.exam } : x));
+    renderExams();
+    flashSavedMsg('classesMsg_' + id);
+  } catch (e) { if (msg) { msg.textContent = 'Lỗi: ' + e.message; msg.className = 'err'; msg.style.opacity = '1'; } }
+};
+
 // ----- Phân bổ điểm 4 phần cho đề có Phần IV (tổng đúng 10) -----
 window.savePartScores = async (id) => {
   const msg = $('psMsg_' + id);
@@ -877,6 +893,12 @@ function renderExams() {
           <option value="on" ${e.requireCode ? 'selected' : ''}>Bắt buộc mã học sinh (chống nhập hộ)</option>
         </select>
         <span class="muted" id="codeMsg_${e.id}"></span>
+      </div>
+      <div class="set-row">
+        <span class="set-label">🏫 Phân lớp:</span>
+        <input type="text" id="classes_${e.id}" value="${esc((e.classes || []).join(', '))}" placeholder="VD: 12A4, 12A5, 12A6 — để trống = học sinh tự gõ lớp" style="flex:1;margin:0">
+        <button class="btn secondary small" onclick="saveClasses('${e.id}')">Lưu lớp</button>
+        <span class="muted" id="classesMsg_${e.id}">${e.classes && e.classes.length ? `Học sinh sẽ chọn 1 trong ${e.classes.length} lớp này` : ''}</span>
       </div>
       </div>${aiBlock(e)}
       </div>
