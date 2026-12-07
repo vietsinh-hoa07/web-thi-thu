@@ -405,6 +405,24 @@ window.saveCodeSettings = async (id) => {
   } catch (e) { if (msg) { msg.textContent = 'Lỗi: ' + e.message; msg.className = 'err'; msg.style.opacity = '1'; } }
 };
 
+// ----- Phân bổ điểm 4 phần cho đề có Phần IV (tổng đúng 10) -----
+window.savePartScores = async (id) => {
+  const msg = $('psMsg_' + id);
+  const vals = [1, 2, 3, 4].map((k) => parseFloat(String($('ps' + k + '_' + id).value).replace(',', '.')));
+  if (vals.some((v) => !Number.isFinite(v) || v < 0 || v > 10)) { if (msg) { msg.textContent = '⚠️ Mỗi phần phải là số từ 0 đến 10'; msg.className = 'err'; msg.style.opacity = '1'; } return; }
+  const sum = Math.round(vals.reduce((a, b) => a + b, 0) * 100) / 100;
+  if (Math.abs(sum - 10) > 0.001) { if (msg) { msg.textContent = `⚠️ Tổng 4 phần đang là ${fmtPs(sum)} — phải đúng 10`; msg.className = 'err'; msg.style.opacity = '1'; } return; }
+  try {
+    const res = await api('/api/admin/exams/' + id, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ partScores: { p1: vals[0], p2: vals[1], p3: vals[2], p4: vals[3] } }),
+    });
+    examsCache = examsCache.map((x) => (x.id === id ? { ...x, ...res.exam } : x));
+    renderExams();
+    flashSavedMsg('psMsg_' + id);
+  } catch (e) { if (msg) { msg.textContent = 'Lỗi: ' + e.message; msg.className = 'err'; msg.style.opacity = '1'; } }
+};
+
 // ----- Mã học sinh: nạp danh sách, xem và xoá mã -----
 let stuCodesCache = [];
 // Mã được GOM THEO NHÓM (lớp): chỉ nhóm đang mở mới hiện danh sách,
@@ -727,6 +745,7 @@ window.toggleExamCard = (id, el) => {
   if (ch) ch.textContent = open ? '▾' : '▸';
 };
 
+const fmtPs = (v) => (Math.round(v * 100) / 100).toString().replace('.', ',');
 function renderExams() {
   const link = (e) => `${location.origin}/thi/${e.id}`;
   $('examList').innerHTML = examsCache.length ? examsNewestFirst().map((e) => `
@@ -789,6 +808,15 @@ function renderExams() {
           <option value="manual" ${!e.essayAuto ? 'selected' : ''}>Giáo viên tự chấm (AI chỉ gợi ý khi bấm nút)</option>
         </select>
         <span class="muted" id="essayMsg_${e.id}"></span>
+      </div>
+      <div class="set-row">
+        <span class="set-label">🎯 Điểm từng phần:</span>
+        <span class="muted">Phần I</span><input type="text" inputmode="decimal" id="ps1_${e.id}" value="${fmtPs(e.partScores ? e.partScores.p1 : e.part1Count * 0.25)}" style="max-width:60px;margin:0">
+        <span class="muted">II</span><input type="text" inputmode="decimal" id="ps2_${e.id}" value="${fmtPs(e.partScores ? e.partScores.p2 : e.part2Count)}" style="max-width:60px;margin:0">
+        <span class="muted">III</span><input type="text" inputmode="decimal" id="ps3_${e.id}" value="${fmtPs(e.partScores ? e.partScores.p3 : e.part3Count * 0.25)}" style="max-width:60px;margin:0">
+        <span class="muted">IV</span><input type="text" inputmode="decimal" id="ps4_${e.id}" value="${fmtPs(e.partScores ? e.partScores.p4 : Math.max(0, 10 - e.part1Count * 0.25 - e.part2Count - e.part3Count * 0.25))}" style="max-width:60px;margin:0">
+        <button class="btn secondary small" onclick="savePartScores('${e.id}')">Lưu điểm</button>
+        <span class="muted" id="psMsg_${e.id}">${e.partScores ? 'Tổng 4 phần = 10 ✓ — web tự chia đều trong từng phần khi chấm' : '⚠️ Chưa phân bổ: nhập điểm 4 phần, tổng đúng 10 thì mới mở đề được'}</span>
       </div>` : ''}
       <div class="set-row">
         <span class="set-label">🔑 Mã HS:</span>
