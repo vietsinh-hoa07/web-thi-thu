@@ -814,6 +814,22 @@ window.toggleExamCard = (id, el) => {
 };
 
 const fmtPs = (v) => (Math.round(v * 100) / 100).toString().replace('.', ',');
+// Điểm gợi ý sẵn cho hàng "🎯 Điểm từng phần" (hiện cho MỌI đề từ
+// 07/12/2026, không chỉ đề có Phần IV — để đề thuần trắc nghiệm lệch
+// thang, vd 30 câu chỉ Phần I, cũng quy về đúng 10 được): đề có Phần
+// IV giữ cách cũ (mặc định theo số câu, Phần IV nhận phần còn lại tới
+// 10); đề không có Phần IV thì chia 10 điểm theo tỉ lệ điểm mặc định
+// của các phần hiện có (30 câu Phần I -> Phần I = 10).
+function psDefaults(e) {
+  if (e.partScores) return e.partScores;
+  const l1 = e.part1Count * 0.25, l2 = e.part2Count, l3 = e.part3Count * 0.25;
+  if (e.part4Count) return { p1: l1, p2: l2, p3: l3, p4: Math.max(0, 10 - l1 - l2 - l3) };
+  const L = l1 + l2 + l3;
+  if (!L) return { p1: 0, p2: 0, p3: 0, p4: 0 };
+  const r = (x) => Math.round(x * 100) / 100;
+  const p1 = r(10 * l1 / L), p2 = r(10 * l2 / L);
+  return { p1, p2, p3: r(10 - p1 - p2), p4: 0 };
+}
 function renderExams() {
   const link = (e) => `${location.origin}/thi/${e.id}`;
   for (const id of [...selectedExams]) if (!examsCache.some((e) => e.id === id)) selectedExams.delete(id);
@@ -890,16 +906,16 @@ function renderExams() {
           <option value="manual" ${!e.essayAuto ? 'selected' : ''}>Giáo viên tự chấm (AI chỉ gợi ý khi bấm nút)</option>
         </select>
         <span class="muted" id="essayMsg_${e.id}"></span>
-      </div>
+      </div>` : ''}
       <div class="set-row">
         <span class="set-label">🎯 Điểm từng phần:</span>
-        <span class="muted">Phần I</span><input type="text" inputmode="decimal" id="ps1_${e.id}" value="${fmtPs(e.partScores ? e.partScores.p1 : e.part1Count * 0.25)}" style="max-width:60px;margin:0">
-        <span class="muted">II</span><input type="text" inputmode="decimal" id="ps2_${e.id}" value="${fmtPs(e.partScores ? e.partScores.p2 : e.part2Count)}" style="max-width:60px;margin:0">
-        <span class="muted">III</span><input type="text" inputmode="decimal" id="ps3_${e.id}" value="${fmtPs(e.partScores ? e.partScores.p3 : e.part3Count * 0.25)}" style="max-width:60px;margin:0">
-        <span class="muted">IV</span><input type="text" inputmode="decimal" id="ps4_${e.id}" value="${fmtPs(e.partScores ? e.partScores.p4 : Math.max(0, 10 - e.part1Count * 0.25 - e.part2Count - e.part3Count * 0.25))}" style="max-width:60px;margin:0">
+        <span class="muted">Phần I</span><input type="text" inputmode="decimal" id="ps1_${e.id}" value="${fmtPs(psDefaults(e).p1)}" style="max-width:60px;margin:0">
+        <span class="muted">II</span><input type="text" inputmode="decimal" id="ps2_${e.id}" value="${fmtPs(psDefaults(e).p2)}" style="max-width:60px;margin:0">
+        <span class="muted">III</span><input type="text" inputmode="decimal" id="ps3_${e.id}" value="${fmtPs(psDefaults(e).p3)}" style="max-width:60px;margin:0">
+        <span class="muted">IV</span><input type="text" inputmode="decimal" id="ps4_${e.id}" value="${fmtPs(psDefaults(e).p4)}" style="max-width:60px;margin:0">
         <button class="btn secondary small" onclick="savePartScores('${e.id}')">Lưu điểm</button>
-        <span class="muted" id="psMsg_${e.id}">${e.partScores ? 'Tổng 4 phần = 10 ✓ — web tự chia đều trong từng phần khi chấm' : '⚠️ Chưa phân bổ: nhập điểm 4 phần, tổng đúng 10 thì mới mở đề được'}</span>
-      </div>` : ''}
+        <span class="muted" id="psMsg_${e.id}">${e.partScores ? 'Tổng 4 phần = 10 ✓ — web tự chia đều trong từng phần khi chấm' : (e.part4Count ? '⚠️ Chưa phân bổ: nhập điểm 4 phần, tổng đúng 10 thì mới mở đề được' : 'Chưa đặt: đang chấm theo mặc định (Phần I/III 0,25 điểm/câu, Phần II tối đa 1 điểm/câu). Muốn đổi thang điểm thì nhập điểm từng phần, tổng đúng 10 rồi bấm Lưu điểm.')}</span>
+      </div>
       <div class="set-row">
         <span class="set-label">🔑 Mã HS:</span>
         <select id="codeSel_${e.id}" onchange="saveCodeSettings('${e.id}')" style="margin:0">
