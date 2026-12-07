@@ -314,7 +314,7 @@ function saveAttempt() {
   const rec = {
     v: 1,
     name: document.getElementById('name').value.trim(),
-    className: document.getElementById('className').value.trim(),
+    className: currentClassName(),
     studentCode: (document.getElementById('studentCode') || {}).value || '',
     deadline: attemptDeadline,
     answers: collectAnswers(),
@@ -366,6 +366,28 @@ function showRestoreNotice() {
 }
 // ==== HẾT PHẦN TỰ LƯU BÀI ĐANG LÀM DỞ ====
 
+// Đề có phân lớp sẵn (exam.classes — giáo viên phân lớp trước): ô Lớp
+// là DROPDOWN chọn lớp thay vì gõ tay, để học sinh khỏi ghi lớp tùm lum
+// (12a4/12a04/a4/4...) làm hỏng thống kê của giáo viên. Hai hàm dưới
+// đây là cửa duy nhất đọc/ghi giá trị lớp ở phía học sinh: dropdown
+// đang hiện thì đọc/ghi ở dropdown, còn lại ở ô gõ như trước.
+function classSelectActive() {
+  const sel = document.getElementById('classNameSel');
+  return !!(sel && sel.style.display !== 'none' && sel.options.length > 1);
+}
+function currentClassName() {
+  if (classSelectActive()) return document.getElementById('classNameSel').value.trim();
+  return document.getElementById('className').value.trim();
+}
+function setClassName(v) {
+  const inp = document.getElementById('className');
+  inp.value = v || '';
+  if (classSelectActive()) {
+    const sel = document.getElementById('classNameSel');
+    sel.value = [...sel.options].some((o) => o.value === v) ? v : '';
+  }
+}
+
 fetch('/api/exams/' + encodeURIComponent(examId) + (wantPreview ? '?preview=1' : ''))
   .then(async (r) => {
     if (!r.ok) {
@@ -412,6 +434,24 @@ fetch('/api/exams/' + encodeURIComponent(examId) + (wantPreview ? '?preview=1' :
       if (t2) t2.textContent = 'Xem lại bài đã nộp bằng mã học sinh để đối chiếu đáp án khi giáo viên cho phép';
       const rh = document.getElementById('reviewHint');
       if (rh) rh.innerHTML = 'Em đã nộp bài rồi và muốn kiểm tra lại câu sai? Nhập <b>mã học sinh</b> của em ở ô phía trên rồi bấm nút dưới đây. Đáp án và hướng dẫn giải chỉ hiện khi giáo viên đã mở xem đáp án cho đề này.';
+    }
+    // Đề có phân lớp sẵn (và không dùng mã học sinh): thay ô gõ Lớp
+    // bằng dropdown chọn lớp trong danh sách giáo viên đã phân.
+    if (Array.isArray(exam.classes) && exam.classes.length && !exam.requireCode) {
+      const sel = document.getElementById('classNameSel');
+      const inp = document.getElementById('className');
+      if (sel && inp) {
+        sel.innerHTML = '<option value="">— Chọn lớp của em —</option>' + exam.classes.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
+        inp.style.display = 'none';
+        sel.style.display = '';
+        if (previewMode) sel.value = exam.classes[0];
+        if (!previewMode) {
+          const t1 = document.getElementById('tipStart');
+          if (t1) t1.textContent = 'Chỉ cần nhập họ tên và chọn lớp là bắt đầu làm bài';
+          const rh2 = document.getElementById('reviewHint');
+          if (rh2) rh2.innerHTML = 'Em đã nộp bài rồi và muốn kiểm tra lại câu sai? Nhập đúng <b>họ tên</b> và <b>chọn đúng lớp</b> đã dùng khi nộp bài (ở hai ô trên) rồi bấm nút dưới đây. Đáp án và hướng dẫn giải chỉ hiện khi giáo viên đã mở xem đáp án cho đề này.';
+        }
+      }
     }
     document.getElementById('exam-title').textContent = exam.title;
     // Banner gọn theo yêu cầu: chỉ tên đề (đề số mấy + môn), tên giáo viên
@@ -684,7 +724,7 @@ document.getElementById('startBtn').addEventListener('click', async () => {
   const saved = previewMode ? null : loadAttemptRecord();
   if (saved) {
     document.getElementById('name').value = saved.name || '';
-    document.getElementById('className').value = saved.className || '';
+    setClassName(saved.className || '');
     const sc = document.getElementById('studentCode');
     if (sc && saved.studentCode) sc.value = saved.studentCode;
     if (saved.deadline > Date.now()) { startAttempt(saved); return; }
@@ -710,7 +750,7 @@ document.getElementById('startBtn').addEventListener('click', async () => {
     }
   }
   const name = document.getElementById('name').value.trim();
-  const className = document.getElementById('className').value.trim();
+  const className = currentClassName();
   if (!name || !className) { document.getElementById('introErr').textContent = 'Em hãy nhập đầy đủ họ tên và lớp.'; return; }
   startAttempt(null);
 });
@@ -760,7 +800,7 @@ async function submitExam(auto = false, reason = '') {
   const payload = {
     examId,
     name: document.getElementById('name').value.trim(),
-    className: document.getElementById('className').value.trim(),
+    className: currentClassName(),
     studentCode: (document.getElementById('studentCode') || {}).value || '',
     answers: collectAnswers(),
     violations,
@@ -918,7 +958,7 @@ function reviewHowText() {
 // ----- Xem lại bài đã nộp (đáp án + hướng dẫn giải khi giáo viên đã mở) -----
 document.getElementById('reviewBtn').addEventListener('click', async () => {
   let name = document.getElementById('name').value.trim();
-  let className = document.getElementById('className').value.trim();
+  let className = currentClassName();
   const errEl = document.getElementById('reviewErr');
   errEl.textContent = '';
   // Đề bật mã học sinh: xem lại bằng MÃ (họ tên/lớp khóa gõ, học sinh
