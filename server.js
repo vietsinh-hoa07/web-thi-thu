@@ -728,12 +728,22 @@ function finalTotalOf(sub) {
 // Trường shuffle (không bắt buộc, mặc định false): khi true, trang thi tự đảo
 // thứ tự câu/ý/phương án ở phía học sinh; đáp án gửi lên vẫn theo thứ tự gốc
 // nên server chấm như bình thường, không cần biết thứ tự đã đảo.
+// Danh sách lớp được phân cho đề (tính năng Phân lớp — anh Sinh yêu cầu
+// 07/12/2026): giáo viên khai sẵn các lớp của đề, học sinh CHỌN lớp
+// trong danh sách thay vì gõ tay (tránh 12a4/12a04/a4/4... làm hỏng
+// thống kê theo lớp). Mảng rỗng/không có trường classes = học sinh tự
+// gõ lớp như trước đây.
+function classListOf(exam) {
+  if (!exam || !Array.isArray(exam.classes)) return [];
+  return exam.classes.filter((c) => typeof c === 'string' && c.trim()).map((c) => c.trim());
+}
 function publicExam(exam, teacher) {
   return {
     id: exam.id, title: exam.title, subject: exam.subject, grade: exam.grade,
     code: exam.code, durationMinutes: exam.durationMinutes, header: exam.header,
     shuffle: exam.shuffle === true,
     requireCode: exam.requireCode === true,
+    ...(classListOf(exam).length ? { classes: classListOf(exam) } : {}),
     ...(partScoresOf(exam) ? { partScores: partScoresOf(exam) } : {}),
     ...(teacher ? { teacherName: teacher.teacherName, teacherInfo: teacher.teacherInfo } : {}),
     part1: exam.part1.map((q) => ({ question: q.question, options: q.options, ...(q.image ? { image: q.image } : {}), ...(Array.isArray(q.images) && q.images.length ? { images: q.images } : {}) })),
@@ -977,6 +987,7 @@ function examSummary(exam, subs) {
     partScores: exam.partScores || null,
     essayAuto: exam.essayAuto !== false,
     requireCode: exam.requireCode === true,
+    classes: classListOf(exam),
     showAnswers: settings.showAnswers, answersReleaseAt: settings.answersReleaseAt, answersMinScore: settings.answersMinScore,
     shuffle: exam.shuffle === true,
     submissionCount: subs ? subs.filter((s) => s.examId === exam.id).length : undefined,
@@ -5703,8 +5714,19 @@ const handler = async (req, res) => {
         body.className = rec.className;
       }
       const name = String(body.name || '').trim();
-      const className = String(body.className || '').trim();
+      let className = String(body.className || '').trim();
       if (!name || !className) return send(res, 400, { error: 'Thiếu họ tên hoặc lớp' });
+      // Đề có phân lớp sẵn: lớp gửi lên phải thuộc danh sách giáo viên
+      // đã phân cho đề, và lưu theo đúng tên chuẩn trong danh sách —
+      // thống kê theo lớp không bị tách nhóm vì khác cách ghi.
+      if (!exam.requireCode) {
+        const assigned = classListOf(exam);
+        if (assigned.length) {
+          const hit = assigned.find((c) => c.toLowerCase() === className.toLowerCase());
+          if (!hit) return send(res, 400, { error: 'Lớp em chọn không nằm trong danh sách lớp của đề này — em chọn lại lớp trong danh sách nhé' });
+          className = hit;
+        }
+      }
       const answers = body.answers || {};
       const graded = gradeExam(exam, answers);
       // Phần IV tự luận: chỉ nhận bài làm đã làm sạch — mỗi câu gồm đoạn chữ
@@ -6619,6 +6641,19 @@ const handler = async (req, res) => {
               return send(res, 400, { error: 'Tổng điểm 4 phần phải đúng 10 — thầy/cô kiểm tra lại' });
             exam.partScores = { p1: round2(v[0]), p2: round2(v[1]), p3: round2(v[2]), p4: round2(v[3]) };
           }
+        }
+        // Phân lớp cho đề (07/12/2026): danh sách lớp giáo viên phân
+        // cho đề này; học sinh sẽ chọn lớp trong danh sách. Mảng rỗng
+        // = xoá phân lớp, học sinh tự gõ lớp như trước.
+        if (body.classes !== undefined) {
+          if (!Array.isArray(body.classes)) return send(res, 400, { error: 'Danh sách lớp không hợp lệ' });
+          const cleaned = [];
+          for (const c of body.classes) {
+            const t = String(c || '').trim().slice(0, 30);
+            if (t && !cleaned.includes(t)) cleaned.push(t);
+            if (cleaned.length >= 50) break;
+          }
+          if (cleaned.length) exam.classes = cleaned; else delete exam.classes;
         }
         // Bật/tắt tay thì lịch mở/tắt đề (nếu có) hết hiệu lực — giáo
         // viên đã tự quyết định trạng thái, để lịch cũ sẽ gây khó hiểu.
