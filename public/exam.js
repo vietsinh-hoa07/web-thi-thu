@@ -542,9 +542,12 @@ function renderQuestions() {
     card.style.display = '';
     card.querySelector('h2').textContent = `${label} (${fmtPts(n * per)} điểm)`;
   };
-  setHead('part1', 'Phần I. Trắc nghiệm nhiều phương án lựa chọn', disp.part1.length, 0.25);
-  setHead('part2', 'Phần II. Trắc nghiệm đúng – sai', disp.part2.length, 1);
-  setHead('part3', 'Phần III. Trả lời ngắn', disp.part3.length, 0.25);
+  // Đề có Phần IV đã phân bổ điểm 4 phần (tổng 10): tiêu đề mỗi
+  // phần hiện đúng số điểm của phần đó thay vì mặc định theo số câu.
+  const ps = disp.partScores || null;
+  setHead('part1', 'Phần I. Trắc nghiệm nhiều phương án lựa chọn', disp.part1.length, ps && disp.part1.length ? ps.p1 / disp.part1.length : 0.25);
+  setHead('part2', 'Phần II. Trắc nghiệm đúng – sai', disp.part2.length, ps && disp.part2.length ? ps.p2 / disp.part2.length : 1);
+  setHead('part3', 'Phần III. Trả lời ngắn', disp.part3.length, ps && disp.part3.length ? ps.p3 / disp.part3.length : 0.25);
   document.getElementById('part1').innerHTML = disp.part1.map((q, d) => `
     <div class="q"><div class="qtext">Câu ${d + 1}. ${esc(q.question)}</div>${imgHtml(q)}
     ${q.options.map((op, oi) => `<label class="opt"><input type="radio" name="p1_${d}" value="${op.key}"> <b>${SHUFFLE_LETTERS[oi]}.</b> ${esc(op.text)}</label>`).join('')}
@@ -566,6 +569,7 @@ function renderQuestions() {
   const p4card = document.getElementById('part4Card');
   if (disp.part4 && disp.part4.length) {
     p4card.style.display = '';
+    p4card.querySelector('h2').textContent = `Phần IV. Tự luận (${fmtPts(ps ? ps.p4 : 10)} điểm)`;
     document.getElementById('part4').innerHTML = disp.part4.map((q, d) => `
     <div class="q"><div class="qtext">Câu ${d + 1}. ${esc(q.question)}</div>${imgHtml(q)}
     <textarea name="p4_${d}" rows="5" placeholder="Gõ bài làm của em vào đây, hoặc làm ra giấy rồi chụp ảnh nộp ở nút bên dưới"></textarea>
@@ -857,13 +861,17 @@ function showResult(data, my, auto, reason = '') {
   } else {
     review = '<p class="muted">Giáo viên chưa mở xem đáp án cho đề này.</p>';
   }
+  const ps = exam.partScores || null;
+  const max1 = ps ? ps.p1 : exam.part1.length * 0.25;
+  const max2 = ps ? ps.p2 : exam.part2.length;
+  const max3 = ps ? ps.p3 : exam.part3.length * 0.25;
   const el = document.getElementById('result');
   el.style.display = 'block';
   el.innerHTML = `
     <h2>${reason === 'leave' ? 'Bài đã được nộp do rời khỏi tab thi 2 lần' : auto ? 'Hết giờ — bài đã được tự nộp' : 'Đã nộp bài thành công'}</h2>
     ${reason === 'leave' ? '<p class="err">Em đã rời khỏi tab thi lần thứ 2 nên hệ thống tự nộp bài với những đáp án đã làm. Việc này đã được ghi lại cho giáo viên.</p>' : ''}
-    <p class="score">Phần I: <b>${data.scorePart1}</b>/${exam.part1.length * 0.25} &nbsp;•&nbsp; Phần II: <b>${data.scorePart2}</b>/${exam.part2.length} &nbsp;•&nbsp; Phần III: <b>${data.scorePart3}</b>/${exam.part3.length * 0.25}</p>
-    <p class="score">Tổng điểm${data.hasPart4 ? ' trắc nghiệm' : ''}: <b>${data.total}/${exam.part1.length * 0.25 + exam.part2.length + exam.part3.length * 0.25}</b></p>
+    <p class="score">Phần I: <b>${data.scorePart1}</b>/${max1} &nbsp;•&nbsp; Phần II: <b>${data.scorePart2}</b>/${max2} &nbsp;•&nbsp; Phần III: <b>${data.scorePart3}</b>/${max3}</p>
+    <p class="score">Tổng điểm${data.hasPart4 ? ' trắc nghiệm' : ''}: <b>${data.total}/${max1 + max2 + max3}</b></p>
     ${data.hasPart4 ? (data.essayAutoGrade
       ? '<p class="score" id="essayAiWait">🤖 AI đang chấm phần tự luận của em — thường mất khoảng 20–40 giây. <b>Em đừng tắt trang này nhé…</b></p><div id="essayAiResult"></div>'
       : '<p class="score">Phần IV (tự luận): <b>chờ giáo viên chấm</b> — điểm tự luận sẽ được cộng thêm vào tổng điểm. Khi giáo viên chấm xong, em quay lại trang này, ' + reviewHowText() + ' rồi bấm “Xem lại bài đã nộp” để xem điểm.</p>') : ''}
