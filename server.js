@@ -2410,6 +2410,13 @@ const MT_PUA_MAP = {
   // phân ∫₁⁴ [f(x)+2]dx trong đề Toán Sở Ninh Bình 06/12/2026 — thiếu
   // mã này là cả công thức bị báo "không tự chuyển được").
   0xEF0A: ' ',
+  // 0xEF08: thêm một ký tự giãn cách cùng họ EF (đề Toán THCS sưu
+  // tầm 07/12/2026).
+  0xEF08: ' ',
+  // 0xF10F: chữ P in nghiêng trong font Euclid của MathType (đối
+  // chiếu ảnh WMF kèm công thức: "P = 2I₀²R" — đề Lý Sở Lạng Sơn
+  // 07/12/2026; họ F100+ là chữ hoa in nghiêng, F10F ứng chữ P).
+  0xF10F: 'P',
 };
 
 const T_END = 0, T_LINE = 1, T_CHAR = 2, T_TMPL = 3, T_PILE = 4, T_MATRIX = 5,
@@ -3267,7 +3274,11 @@ function docxParagraphs(xml, oleText, numCtx) {
             }
           }
         }
-        if (text) runs.push({ text, red, underline, highlight });
+        // Chuẩn hoá NFC ngay ở từng run: file gõ tiếng Việt tách dấu
+        // (NFD) làm các NHÃN "Câu"/"PHẦN"/"Đáp án:" không khớp mẫu
+        // nhận dạng (đề Hóa sưu tầm 07/12/2026: "Câu" tách dấu bị bỏ
+        // qua như không có nhãn) và dấu thanh hiển thị lơ lửng.
+        if (text) runs.push({ text: text.normalize('NFC'), red, underline, highlight });
       } else if (rm[2] !== undefined || rm[3] !== undefined) {
         // Khối công thức Equation Editor: đổi thành run chữ thường. Đánh
         // dấu đáp án (tô đỏ/gạch chân) nằm ngay trong công thức — nếu có —
@@ -3275,7 +3286,7 @@ function docxParagraphs(xml, oleText, numCtx) {
         const txt = ommlToText(rm[0]);
         if (txt) {
           const mf = ommlMarkFlags(rm[0]);
-          runs.push({ text: txt, red: mf.red, underline: mf.underline });
+          runs.push({ text: txt.normalize('NFC'), red: mf.red, underline: mf.underline });
         }
       }
       // <w:r/> tự đóng không có chữ — bỏ qua
@@ -3324,7 +3335,7 @@ function docxParagraphs(xml, oleText, numCtx) {
       if (numId && numId !== '0' && ilvl === 0 && numCtx.byNum.has(numId)) {
         const info = numCtx.byNum.get(numId);
         numCounters[numId] = (numCounters[numId] === undefined ? info.start - 1 : numCounters[numId]) + 1;
-        if (info.fmt === 'decimal') { autoNum = numCounters[numId]; autoFmt = 'decimal'; }
+        if (info.fmt === 'decimal' || info.fmt === 'upperLetter' || info.fmt === 'lowerLetter') { autoNum = numCounters[numId]; autoFmt = info.fmt; }
       }
     }
     paras.push({ runs, text: runs.map((r) => r.text).join(''), imageIds: imageIds.filter((x) => !dropImgRids.has(x)), mathTypeFallbackRids, autoNum, autoFmt });
@@ -3766,6 +3777,10 @@ function parseDocxExam(buf, formMeta, opts) {
       // "Phần 2: Tự luận") là phần tự luận của web (Phần IV) dù số
       // phần trong file là II hay III.
       if (/tự luận/i.test(t)) target = 4;
+      // Nhưng tiêu đề "PHẦN III. Câu hỏi trả lời ngắn và tự luận"
+      // (đề Hóa sưu tầm 07/12/2026) là phần TRẢ LỜI NGẮN có kèm chữ
+      // tự luận trong tên gọi — chữ "trả lời ngắn" thắng, về Phần III.
+      if (/trả lời ngắn/i.test(t)) target = 3;
       // Tiêu đề phần LẶP LẠI một phần đã có câu: đó là mục đáp án/lời
       // giải ở cuối file lặp lại khung đề (đề Lý sưu tầm) — thân đề đã
       // hết, dừng đọc tại đây.
@@ -3915,6 +3930,13 @@ function parseDocxExam(buf, formMeta, opts) {
       // đánh số tự luận lặp lại từ đầu).
       if (part === 4 && partNums[4].length && qNum === partNums[4][0]) { finishQuestion(); break; }
       finishQuestion();
+      // Dòng tiếp nối của TIÊU ĐỀ phần bị tách làm hai đoạn ("PHẦN
+      // II. ... Thí sinh trả lời từ" + "Câu 1 đến Câu 4. Trong mỗi ý
+      // a), b), c), d)...") — đoạn sau bắt đầu bằng nhãn "Câu 1"
+      // nhưng phần thân là "đến Câu 4..." (chữ của tiêu đề), không
+      // phải câu hỏi thật: bỏ qua, đừng tạo câu ma (đề Hóa sưu tầm
+      // 07/12/2026).
+      if (/^đến\s+(?:câu|question)\s+\d+/i.test((qStart[2] || '').trim())) continue;
       if (unlabeledP3) part = 3;
       if (unlabeledP2) part = 2;
       if (unlabeledP2b) part = 2;
@@ -3933,10 +3955,21 @@ function parseDocxExam(buf, formMeta, opts) {
       // phương án còn lại ở đoạn sau): rơi xuống bộ tách phương án
       // chung dòng ở dưới với t là phần sau nhãn câu, mốc đánh dấu
       // lùi theo đúng vị trí phần đó trong dòng gốc.
-      if (part === 1 && qStart[2] && /[A-D][.:](?=\s|$|\d)/.test(qStart[2])) {
-        smBase = lead + (t.length - qStart[2].length);
-        t = qStart[2];
-        stemLine = true;
+      if (part === 1 && qStart[2]) {
+        // Chỉ rơi xuống bộ tách khi dòng câu hỏi thật sự chứa nhãn
+        // phương án: một "nhãn" A/C đơn độc đứng ngay sau con số là
+        // ĐƠN VỊ đo (cường độ dòng điện "4 A.", điện lượng "3 C.")
+        // chứ không phải phương án — nhận nhầm là thân câu bị cắt
+        // thành "phương án A" còn các phương án thật bị nuốt mất
+        // (đề Lý sưu tầm 07/12/2026, 3 file cùng lỗi này).
+        const stemLabels = [...qStart[2].matchAll(/([A-D])[.:](?=\s|$|\d|[a-zà-ỹ])/g)];
+        const unitTrap = stemLabels.length === 1 && (stemLabels[0][1] === 'A' || stemLabels[0][1] === 'C')
+          && /\d[.,]?\d*\s*[a-zA-Zµ]*$/.test(qStart[2].slice(0, stemLabels[0].index).trim());
+        if (stemLabels.length && !unitTrap) {
+          smBase = lead + (t.length - qStart[2].length);
+          t = qStart[2];
+          stemLine = true;
+        } else continue;
       } else continue;
     }
     if (!cur) continue; // dòng lạ trước câu đầu tiên của phần — bỏ qua
@@ -3975,7 +4008,15 @@ function parseDocxExam(buf, formMeta, opts) {
       const itemLabelRe = /([a-d])[.)]\s/g;
       const cuts = [];
       let im;
-      while ((im = itemLabelRe.exec(t))) cuts.push({ key: im[1], at: im.index });
+      // Nhãn ý phải đứng ở biên từ (đầu dòng hoặc sau khoảng trắng/
+      // dấu câu): chữ cái cuối của một từ tiếng Việt + dấu chấm kết
+      // câu ("...thành cốc. Hiện tượng...") không phải nhãn ý — nhận
+      // nhầm là ý bị cắt đôi tại đúng chữ đó (đề Lý sưu tầm
+      // 07/12/2026: ý b bị cắt thành ý b + ý "c" ma).
+      while ((im = itemLabelRe.exec(t))) {
+        if (im.index > 0 && /[A-Za-zÀ-ỹ]/.test(t[im.index - 1])) continue;
+        cuts.push({ key: im[1], at: im.index });
+      }
       // Các nhãn phải LIỀN NHAU theo bảng chữ cái (a→b→c→d): nội
       // dung một ý có thể chứa ký tự kiểu "d)" ở giữa câu (dữ kiện
       // của ý a nhắc tới ý d) — nhãn nhảy cóc như a rồi d không
@@ -4039,6 +4080,11 @@ function parseDocxExam(buf, formMeta, opts) {
         if (stemLine && pre) { headOk = true; stemPrefix = pre; }
         else if (pre.length <= 4 && !/[A-Za-zÀ-ỹ]/.test(pre)) headOk = true;
       }
+      // "Nhãn" đơn độc là đơn vị đo (dòng thân câu bắt đầu kiểu "4 A.
+      // là cường độ...") thì không phải phương án — không tách (xem
+      // chú thích ở chỗ dòng câu hỏi dính phương án).
+      if (headOk && found.length === 1 && (found[0].key === 'A' || found[0].key === 'C')
+          && /\d[.,]?\d*\s*[a-zA-Zµ]*$/.test(t.slice(0, found[0].letterStart).trim())) headOk = false;
       if (headOk) {
         const chain = [found[0]];
         for (let k = KEYS.indexOf(expect) + 1; k < 4; k++) {
@@ -4176,6 +4222,34 @@ function parseDocxExam(buf, formMeta, opts) {
       cur.marksContent[key] = spanMarked(para, lead + m[0].length, line.length);
       curOptKey = key; sink = 'option';
       continue;
+    }
+    // Phương án/ý đánh số TỰ ĐỘNG bằng chữ cái trong Word (numFmt
+    // upperLetter cho phương án A–D, lowerLetter cho ý a–d — đoạn
+    // không hề chứa nhãn chữ, Word tự chèn khi hiển thị; đề Hóa sưu
+    // tầm 07/12/2026 dùng kiểu này): số thứ tự của đoạn (para.autoNum,
+    // đếm theo từng danh sách trong file) cho biết đó là phương án/ý
+    // thứ mấy. Nhãn đã thu rồi hoặc số ngoài 1–4 thì bỏ qua như dòng
+    // thường (danh sách không khởi động lại giữa các câu thì số cứ
+    // tăng — khi đó các đoạn sau tự rơi về dòng tiếp nối).
+    if (part === 1 && cur && para.autoFmt === 'upperLetter' && para.autoNum >= 1 && para.autoNum <= 4) {
+      const key = 'ABCD'[para.autoNum - 1];
+      if (!(key in cur.options)) {
+        cur.options[key] = t;
+        cur.marks[key] = spanMarked(para, lead, line.length);
+        cur.marksContent[key] = spanMarked(para, lead, line.length);
+        curOptKey = key; sink = 'option';
+        continue;
+      }
+    }
+    if (part === 2 && cur && para.autoFmt === 'lowerLetter' && para.autoNum >= 1 && para.autoNum <= 4) {
+      const label = 'abcd'[para.autoNum - 1];
+      if (!cur.items.some((it) => it.label === label)) {
+        const marked = spanMarked(para, lead, line.length);
+        curItem = { label, text: t, answer: marked ? 'Đ' : 'S', _marked: marked };
+        cur.items.push(curItem);
+        sink = 'item';
+        continue;
+      }
     }
     // Phần II dạng bảng (đề chính thức BGD): hàng tiêu đề bảng "Mệnh
     // đề | Đúng | Sai" bị tách thành các đoạn riêng trước ý a — bỏ qua
