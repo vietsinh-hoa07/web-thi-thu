@@ -583,15 +583,38 @@ async function regradeExamSubs(exam, allSubs) {
   return { total, changed };
 }
 
+// Phân bổ điểm 4 phần do giáo viên nhập cho đề CÓ Phần IV tự luận
+// (exam.partScores = {p1, p2, p3, p4}, tổng đúng 10 — bạn chốt
+// 07/12/2026: "yêu cầu họ nhập điểm vào 4 phần sao cho tổng là 10,
+// khi nhập vào web sẽ tự chia theo đúng quy định"). Trả về null nếu
+// đề chưa nhập hoặc số liệu không hợp lệ — khi đó chấm theo mặc
+// định cũ (Phần I/III 0,25 điểm/câu, Phần II tối đa 1 điểm/câu,
+// Phần IV thang 10 riêng).
+function partScoresOf(exam) {
+  const ps = exam && exam.partScores;
+  if (!ps) return null;
+  const v = [ps.p1, ps.p2, ps.p3, ps.p4].map((x) => (typeof x === 'number' && Number.isFinite(x) ? x : NaN));
+  if (v.some((x) => !(x >= 0)) || Math.abs(v[0] + v[1] + v[2] + v[3] - 10) > 0.001) return null;
+  return { p1: v[0], p2: v[1], p3: v[2], p4: v[3] };
+}
+
 function gradeExam(exam, answers) {
   const a1 = Array.isArray(answers.part1) ? answers.part1 : [];
   const a2 = Array.isArray(answers.part2) ? answers.part2 : [];
   const a3 = Array.isArray(answers.part3) ? answers.part3 : [];
+  // Có phân bổ điểm thì chia đều trong từng phần theo đúng quy
+  // định: Phần I/III mỗi câu = điểm phần ÷ số câu; Phần II mỗi câu
+  // tối đa = điểm phần ÷ số câu, trong câu vẫn theo thang ý đúng
+  // 0,10/0,25/0,50/1,00 (tỉ lệ trên điểm tối đa của câu).
+  const ps = partScoresOf(exam);
+  const w1 = ps && exam.part1.length ? ps.p1 / exam.part1.length : 0.25;
+  const q2max = ps && exam.part2.length ? ps.p2 / exam.part2.length : 1;
+  const w3 = ps && exam.part3.length ? ps.p3 / exam.part3.length : 0.25;
 
   let s1 = 0;
   const detail1 = exam.part1.map((q, i) => {
     const ok = String(a1[i] || '').toUpperCase() === String(q.answer).toUpperCase();
-    if (ok) s1 += 0.25;
+    if (ok) s1 += w1;
     return ok;
   });
 
@@ -604,7 +627,7 @@ function gradeExam(exam, answers) {
       if (ok) correctCount++;
       return ok;
     });
-    const pts = PART2_SCALE[correctCount] || 0;
+    const pts = round2((PART2_SCALE[correctCount] || 0) * q2max);
     s2 += pts;
     return { correctCount, points: pts, items };
   });
@@ -612,7 +635,7 @@ function gradeExam(exam, answers) {
   let s3 = 0;
   const detail3 = exam.part3.map((q, i) => {
     const ok = !Number.isNaN(parseNum(a3[i])) && Math.abs(parseNum(a3[i]) - parseNum(q.answer)) < 1e-9;
-    if (ok) s3 += 0.25;
+    if (ok) s3 += w3;
     return ok;
   });
 
@@ -640,6 +663,7 @@ function publicExam(exam, teacher) {
     code: exam.code, durationMinutes: exam.durationMinutes, header: exam.header,
     shuffle: exam.shuffle === true,
     requireCode: exam.requireCode === true,
+    ...(partScoresOf(exam) ? { partScores: partScoresOf(exam) } : {}),
     ...(teacher ? { teacherName: teacher.teacherName, teacherInfo: teacher.teacherInfo } : {}),
     part1: exam.part1.map((q) => ({ question: q.question, options: q.options, ...(q.image ? { image: q.image } : {}), ...(Array.isArray(q.images) && q.images.length ? { images: q.images } : {}) })),
     part2: exam.part2.map((q) => ({ question: q.question, ...(q.image ? { image: q.image } : {}), ...(Array.isArray(q.images) && q.images.length ? { images: q.images } : {}), items: q.items.map((it) => ({ label: it.label, text: it.text })) })),
@@ -877,7 +901,9 @@ function examSummary(exam, subs) {
     active: exam.active !== false,
     openAt: exam.openAt || null,
     closeAt: exam.closeAt || null,
+    part1Count: exam.part1.length, part2Count: exam.part2.length, part3Count: exam.part3.length,
     part4Count: Array.isArray(exam.part4) ? exam.part4.length : 0,
+    partScores: exam.partScores || null,
     essayAuto: exam.essayAuto !== false,
     requireCode: exam.requireCode === true,
     showAnswers: settings.showAnswers, answersReleaseAt: settings.answersReleaseAt, answersMinScore: settings.answersMinScore,
@@ -1205,7 +1231,7 @@ async function callAiReview(exam, part) {
 // điểm chỉ được lưu khi giáo viên kiểm tra và bấm Lưu như chấm tay.
 const AI_GRADE_SYSTEM_PROMPT = `Bạn là giáo viên chấm bài tự luận. Hãy chấm bài làm của học sinh theo từng câu, bám sát hướng dẫn chấm/đáp án tham khảo nếu đề có gửi kèm.
 Nguyên tắc chấm:
-- Điểm tối đa mỗi câu được ghi rõ ở từng câu; tổng điểm cả phần tối đa 10.
+- Điểm tối đa mỗi câu được ghi rõ ở từng câu; tổng điểm tối đa của cả phần được ghi ở phần mô tả đề đi kèm.
 - Chấm theo ý đúng, mức độ đầy đủ và chính xác của bài làm. Bài viết tay trong ảnh có thể khó đọc — hãy cố hiểu theo ý của học sinh, đừng trừ điểm vì chữ xấu hay lỗi chính tả nhỏ.
 - Câu bỏ trống hoặc lạc đề hẳn: 0 điểm.
 - Cho điểm theo bước 0,25 (ví dụ 3,25; 4,5).
@@ -1215,9 +1241,13 @@ Chỉ trả về JSON thuần đúng dạng {"questions":[{"num":1,"score":4.5,"
 function buildEssayGradeParts(exam, sub) {
   const qs = Array.isArray(exam.part4) ? exam.part4 : [];
   const n = qs.length;
-  const maxEach = Math.round((10 / n) * 100) / 100;
+  // Đề đã phân bổ điểm 4 phần thì Phần IV chỉ còn p4 điểm (tổng cả
+  // đề vẫn 10); chưa phân bổ thì Phần IV thang 10 riêng như cũ.
+  const ps = partScoresOf(exam);
+  const partTotal = ps ? ps.p4 : 10;
+  const maxEach = Math.round((partTotal / n) * 100) / 100;
   const answers = (sub.answers && Array.isArray(sub.answers.part4)) ? sub.answers.part4 : [];
-  const parts = [{ text: `Đề thi môn ${exam.subject || ''}${exam.grade ? ' — ' + exam.grade : ''}. Phần IV tự luận có ${n} câu, mỗi câu tối đa ${maxEach} điểm, tổng cả phần tối đa 10 điểm. Hãy chấm bài làm của học sinh dưới đây.` }];
+  const parts = [{ text: `Đề thi môn ${exam.subject || ''}${exam.grade ? ' — ' + exam.grade : ''}. Phần IV tự luận có ${n} câu, mỗi câu tối đa ${maxEach} điểm, tổng cả phần tối đa ${partTotal} điểm. Hãy chấm bài làm của học sinh dưới đây.` }];
   qs.forEach((q, i) => {
     const e = answers[i] || {};
     let t = `\n--- Câu ${i + 1} (tối đa ${maxEach} điểm) ---\nĐề bài: ${q.question}`;
@@ -6232,6 +6262,8 @@ const handler = async (req, res) => {
         const t = new Date(body.openAt).getTime();
         if (!Number.isFinite(t)) return send(res, 400, { error: 'Thời gian mở đề không hợp lệ' });
         if (exam.active !== false) return send(res, 400, { error: 'Đề đang mở — chỉ đặt lịch cho đề đang tắt' });
+        if (Array.isArray(exam.part4) && exam.part4.length && !partScoresOf(exam))
+          return send(res, 400, { error: 'Đề có Phần IV tự luận: thầy/cô nhập điểm cho 4 phần (tổng đúng 10) ở mục "Điểm từng phần" trong thẻ của đề này trước khi hẹn giờ mở đề' });
         if (t <= Date.now()) {
           exam.active = true;
           exam.openAt = null;
@@ -6476,9 +6508,30 @@ const handler = async (req, res) => {
         const body = await readBody(req);
         const exams = await loadExams(); const exam = exams.find((e) => e.id === examAdminMatch[1]);
         if (!exam || !canManage(exam)) return send(res, 404, { error: 'Không tìm thấy đề' });
+        // Phân bổ điểm 4 phần cho đề có Phần IV (bạn chốt 07/12/2026):
+        // giáo viên nhập điểm từng phần, tổng phải đúng 10; khi chấm,
+        // web tự chia đều trong từng phần theo đúng quy định.
+        if (body.partScores !== undefined) {
+          if (body.partScores === null) delete exam.partScores;
+          else {
+            const pso = body.partScores || {};
+            const v = ['p1', 'p2', 'p3', 'p4'].map((k) => (typeof pso[k] === 'number' ? pso[k] : parseFloat(String(pso[k]).replace(',', '.'))));
+            if (v.some((x) => !Number.isFinite(x) || x < 0 || x > 10))
+              return send(res, 400, { error: 'Điểm từng phần phải là số từ 0 đến 10' });
+            if (Math.abs(v[0] + v[1] + v[2] + v[3] - 10) > 0.001)
+              return send(res, 400, { error: 'Tổng điểm 4 phần phải đúng 10 — thầy/cô kiểm tra lại' });
+            exam.partScores = { p1: round2(v[0]), p2: round2(v[1]), p3: round2(v[2]), p4: round2(v[3]) };
+          }
+        }
         // Bật/tắt tay thì lịch mở/tắt đề (nếu có) hết hiệu lực — giáo
         // viên đã tự quyết định trạng thái, để lịch cũ sẽ gây khó hiểu.
-        if (typeof body.active === 'boolean') { exam.active = body.active; exam.openAt = null; exam.closeAt = null; }
+        if (typeof body.active === 'boolean') {
+          // Đề có Phần IV mà chưa phân bổ điểm (tổng 10) thì chưa mở
+          // cho học sinh — tránh tổng điểm cuối vượt thang 10.
+          if (body.active === true && Array.isArray(exam.part4) && exam.part4.length && !partScoresOf(exam))
+            return send(res, 400, { error: 'Đề có Phần IV tự luận: thầy/cô nhập điểm cho 4 phần (tổng đúng 10) ở mục "Điểm từng phần" trong thẻ của đề này trước khi mở đề' });
+          exam.active = body.active; exam.openAt = null; exam.closeAt = null;
+        }
         await saveExams(exams);
         return send(res, 200, { ok: true, exam: examSummary(exam, subs) });
       }
@@ -6532,7 +6585,8 @@ const handler = async (req, res) => {
           delete sub.essayGradedBy;
         } else {
           const v = typeof raw === 'number' ? raw : parseFloat(String(raw).replace(',', '.'));
-          if (!Number.isFinite(v) || v < 0 || v > 10) return send(res, 400, { error: 'Điểm tự luận phải là số từ 0 đến 10' });
+          const essayCap = partScoresOf(subExam) ? partScoresOf(subExam).p4 : 10;
+          if (!Number.isFinite(v) || v < 0 || v > essayCap) return send(res, 400, { error: `Điểm tự luận phải là số từ 0 đến ${essayCap} (điểm tối đa của Phần IV ở đề này)` });
           sub.essayScore = round2(v);
           sub.essayGradedAt = new Date().toISOString();
           sub.essayGradedBy = me.displayName || me.username || me.id;
