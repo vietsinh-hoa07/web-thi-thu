@@ -745,6 +745,15 @@ const expandedExams = new Set();
 // xoá một lần. selectedExams sống qua các lần vẽ lại danh sách; đề nào
 // không còn trong examsCache thì tự rơi khỏi tập chọn (xem renderExams).
 const selectedExams = new Set();
+// Chế độ chọn để xoá hàng loạt: mặc định TẮT để danh sách đề gọn,
+// không bị vướng ô tích trước mỗi đề (anh Sinh yêu cầu sửa tối
+// 07/12/2026). Trên cùng danh sách chỉ có nút "Chọn"; bấm vào mới hiện
+// ô tích trước các đề và nút đó đổi thành "Chọn tất cả" — bấm lần nữa
+// là chọn hết, bấm tiếp khi đã chọn hết thì bỏ chọn hết. "Huỷ" thoát
+// chế độ chọn, danh sách trở lại gọn như cũ.
+let bulkMode = false;
+window.bulkEnterMode = () => { bulkMode = true; renderExams(); };
+window.bulkExitMode = () => { bulkMode = false; selectedExams.clear(); renderExams(); };
 window.bulkToggleExam = (id, checked) => {
   if (checked) selectedExams.add(id); else selectedExams.delete(id);
   updateBulkBar();
@@ -752,9 +761,9 @@ window.bulkToggleExam = (id, checked) => {
 function syncBulkChecks() {
   document.querySelectorAll('.bulk-check').forEach((c) => { c.checked = selectedExams.has(c.dataset.bulk); });
 }
-window.bulkSelectAll = (checked) => {
-  selectedExams.clear();
-  if (checked) for (const e of examsCache) selectedExams.add(e.id);
+window.bulkToggleAll = () => {
+  if (examsCache.length && selectedExams.size === examsCache.length) selectedExams.clear();
+  else { selectedExams.clear(); for (const e of examsCache) selectedExams.add(e.id); }
   syncBulkChecks(); updateBulkBar();
 };
 window.bulkSelectOff = () => {
@@ -766,13 +775,12 @@ window.bulkClearSelection = () => { selectedExams.clear(); syncBulkChecks(); upd
 function updateBulkBar() {
   if (!$('bulkBar')) return;
   const n = selectedExams.size;
-  $('bulkCount').textContent = n ? `Đã chọn ${n} đề` : '';
+  const count = $('bulkCount'); if (count) count.textContent = n ? `Đã chọn ${n} đề` : '';
   const del = $('bulkDelBtn');
-  del.disabled = !n;
-  del.textContent = n ? `🗑 Xoá ${n} đề đã chọn` : '🗑 Xoá đã chọn';
-  $('bulkClearBtn').disabled = !n;
-  const all = $('bulkAll');
-  if (all) { all.checked = n > 0 && n === examsCache.length; all.indeterminate = n > 0 && n < examsCache.length; }
+  if (del) { del.disabled = !n; del.textContent = n ? `🗑 Xoá ${n} đề đã chọn` : '🗑 Xoá đã chọn'; }
+  const clr = $('bulkClearBtn'); if (clr) clr.disabled = !n;
+  const allBtn = $('bulkAllBtn');
+  if (allBtn) allBtn.textContent = examsCache.length && n === examsCache.length ? 'Bỏ chọn tất cả' : 'Chọn tất cả';
 }
 window.bulkDeleteSelected = async () => {
   const ids = [...selectedExams];
@@ -780,6 +788,7 @@ window.bulkDeleteSelected = async () => {
   if (!confirm(`Xoá ${ids.length} đề đã chọn? Bài nộp của các đề này vẫn được giữ lại. Việc xoá không khôi phục được.`)) return;
   const r = await api('/api/admin/exams/bulk-delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids }) });
   selectedExams.clear();
+  bulkMode = false;
   showPanel();
   if (r && r.skipped && r.skipped.length) alert(`Đã xoá ${r.deleted.length} đề. ${r.skipped.length} đề không xoá được (không thuộc quyền quản lý của bạn).`);
 };
@@ -808,17 +817,22 @@ const fmtPs = (v) => (Math.round(v * 100) / 100).toString().replace('.', ',');
 function renderExams() {
   const link = (e) => `${location.origin}/thi/${e.id}`;
   for (const id of [...selectedExams]) if (!examsCache.some((e) => e.id === id)) selectedExams.delete(id);
-  const bulkBar = `
+  const bulkBar = bulkMode ? `
     <div id="bulkBar" style="position:sticky;top:0;background:#fff;z-index:5;padding:8px 2px;border-bottom:1px solid #e2e8f0;display:flex;flex-wrap:wrap;gap:8px;align-items:center">
-      <label style="display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="bulkAll" onchange="bulkSelectAll(this.checked)" style="width:19px;height:19px;margin:0"> <b>Chọn tất cả</b></label>
+      <button class="btn secondary small" id="bulkAllBtn" onclick="bulkToggleAll()">Chọn tất cả</button>
       <button class="btn secondary small" onclick="bulkSelectOff()">Chọn các đề đang tắt</button>
       <span class="muted" id="bulkCount"></span>
       <button class="btn danger small" id="bulkDelBtn" onclick="bulkDeleteSelected()">🗑 Xoá đã chọn</button>
       <button class="btn secondary small" id="bulkClearBtn" onclick="bulkClearSelection()">Bỏ chọn</button>
+      <button class="btn secondary small" onclick="bulkExitMode()">Huỷ</button>
+    </div>` : `
+    <div id="bulkBar" style="padding:4px 2px 10px;display:flex;gap:8px;align-items:center">
+      <button class="btn secondary small" onclick="bulkEnterMode()">☑️ Chọn</button>
+      <span class="muted">Bấm Chọn nếu muốn xoá nhiều đề cùng lúc</span>
     </div>`;
   $('examList').innerHTML = examsCache.length ? bulkBar + examsNewestFirst().map((e) => `
     <div style="border-bottom:1px solid #e2e8f0;padding:10px 0">
-      <div onclick="toggleExamCard('${e.id}', this)" style="cursor:pointer;display:flex;align-items:flex-start;gap:6px"><input type="checkbox" class="bulk-check" data-bulk="${e.id}" ${selectedExams.has(e.id) ? 'checked' : ''} onclick="event.stopPropagation()" onchange="bulkToggleExam('${e.id}', this.checked)" style="width:20px;height:20px;flex:none;margin:2px 0 0" title="Tích để xoá hàng loạt"><span style="flex:1"><b>${esc(e.title)}</b> ${e.active ? '<span class="ok">● Đang mở</span>' : '<span class="err">● Đang tắt</span>'}${!e.active && e.openAt ? ` <span class="muted">⏰ Sẽ mở lúc ${new Date(e.openAt).toLocaleString('vi-VN')}</span>` : ''}${e.active && e.closeAt ? ` <span class="muted">⏰ Sẽ tắt lúc ${new Date(e.closeAt).toLocaleString('vi-VN')}</span>` : ''}</span><span class="muted exam-chev">${expandedExams.has(e.id) ? '▾' : '▸'}</span></div>
+      <div onclick="toggleExamCard('${e.id}', this)" style="cursor:pointer;display:flex;align-items:flex-start;gap:6px">${bulkMode ? `<input type="checkbox" class="bulk-check" data-bulk="${e.id}" ${selectedExams.has(e.id) ? 'checked' : ''} onclick="event.stopPropagation()" onchange="bulkToggleExam('${e.id}', this.checked)" style="width:20px;height:20px;flex:none;margin:2px 0 0" title="Tích để xoá hàng loạt">` : ''}<span style="flex:1"><b>${esc(e.title)}</b> ${e.active ? '<span class="ok">● Đang mở</span>' : '<span class="err">● Đang tắt</span>'}${!e.active && e.openAt ? ` <span class="muted">⏰ Sẽ mở lúc ${new Date(e.openAt).toLocaleString('vi-VN')}</span>` : ''}${e.active && e.closeAt ? ` <span class="muted">⏰ Sẽ tắt lúc ${new Date(e.closeAt).toLocaleString('vi-VN')}</span>` : ''}</span><span class="muted exam-chev">${expandedExams.has(e.id) ? '▾' : '▸'}</span></div>
       <div id="examBody_${e.id}" style="${expandedExams.has(e.id) ? '' : 'display:none'}">
       <span class="muted">${esc(e.subject || '')} • ${esc(e.grade || '')} • Mã: ${esc(e.code || '')} • ${e.durationMinutes} phút • ${e.submissionCount} bài nộp</span><br>
       <span class="muted">Link thi: <a href="/thi/${e.id}" target="_blank">${link(e)}</a></span><br>
