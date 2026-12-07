@@ -827,7 +827,7 @@ function renderExams() {
       <button class="btn secondary small" onclick="bulkExitMode()">Huỷ</button>
     </div>` : `
     <div id="bulkBar" style="padding:4px 2px 10px;display:flex;gap:8px;align-items:center">
-      <button class="btn secondary small" onclick="bulkEnterMode()">☑️ Chọn</button>
+      <button class="btn secondary small" onclick="bulkEnterMode()" title="Chọn đề để xoá hàng loạt" style="padding:2px 9px;font-size:19px;line-height:1.2;margin:0">☑️</button>
       <span class="muted">Bấm Chọn nếu muốn xoá nhiều đề cùng lúc</span>
     </div>`;
   $('examList').innerHTML = examsCache.length ? bulkBar + examsNewestFirst().map((e) => `
