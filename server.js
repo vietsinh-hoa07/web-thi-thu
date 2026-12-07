@@ -6627,10 +6627,14 @@ const handler = async (req, res) => {
         const body = await readBody(req);
         const exams = await loadExams(); const exam = exams.find((e) => e.id === examAdminMatch[1]);
         if (!exam || !canManage(exam)) return send(res, 404, { error: 'Không tìm thấy đề' });
-        // Phân bổ điểm 4 phần cho đề có Phần IV (bạn chốt 07/12/2026):
+        // Phân bổ điểm 4 phần (bạn chốt 07/12/2026 cho đề có Phần IV;
+        // mở rộng cho MỌI đề cùng ngày để đề thuần trắc nghiệm lệch
+        // thang — vd 30 câu chỉ Phần I — cũng quy về đúng 10 được):
         // giáo viên nhập điểm từng phần, tổng phải đúng 10; khi chấm,
         // web tự chia đều trong từng phần theo đúng quy định.
+        let psTouched = false;
         if (body.partScores !== undefined) {
+          psTouched = true;
           if (body.partScores === null) delete exam.partScores;
           else {
             const pso = body.partScores || {};
@@ -6665,7 +6669,11 @@ const handler = async (req, res) => {
           exam.active = body.active; exam.openAt = null; exam.closeAt = null;
         }
         await saveExams(exams);
-        return send(res, 200, { ok: true, exam: examSummary(exam, subs) });
+        // Đổi phân bổ điểm (đặt mới hay xoá) thì chấm lại ngay toàn bộ
+        // bài nộp của đề theo thang mới — cùng nguyên tắc tự chấm lại
+        // khi đổi đáp án — để mọi bài nộp cùng một thang điểm.
+        const regraded = psTouched ? await regradeExamSubs(exam, await loadSubs()) : null;
+        return send(res, 200, { ok: true, exam: examSummary(exam, subs), ...(regraded ? { regraded } : {}) });
       }
       if (examAdminMatch && req.method === 'DELETE') {
         const exams = await loadExams(); const idx = exams.findIndex((e) => e.id === examAdminMatch[1]);
