@@ -5776,15 +5776,25 @@ const handler = async (req, res) => {
       // tập hợp nên nhiều học sinh nộp cùng một tích tắc cũng không mất bài.
       await addSub(sub);
       // Chỉ kèm đáp án + chi tiết đúng/sai khi giáo viên đã mở xem đáp án cho
-      // đề này (chế độ "immediate", hoặc "scheduled" đã tới giờ mở). Chưa mở
-      // thì kết quả chỉ có điểm số — tránh học sinh chụp đáp án gửi cho bạn
-      // khác đang thi.
+      // đề này (chế độ "immediate", hoặc "scheduled" đã tới giờ mở) VÀ điểm
+      // của chính bài nộp này đạt ngưỡng tối thiểu giáo viên cài (nếu có).
+      // Cổng điểm áp cho cả màn hình kết quả ngay sau khi nộp — trước đây
+      // nó chỉ áp ở luồng xem lại bài, nên học sinh dưới ngưỡng vẫn chụp
+      // được đáp án chi tiết ngay lúc nộp (bạn phát hiện khi test phía học
+      // sinh 08/12/2026). Điểm so ngưỡng là tổng cuối của bài nộp này;
+      // tự luận chưa chấm thì tính phần đã có, cùng cách finalTotalOf xử
+      // lý bài chưa có điểm tự luận ở luồng xem lại.
       const settings = answerSettings(exam);
-      const released = answersReleased(exam);
+      const releasedByTime = answersReleased(exam);
+      const scoreOk = !settings.answersMinScore || finalTotalOf(sub) >= settings.answersMinScore;
+      const released = releasedByTime && scoreOk;
       const result = {
         scorePart1: graded.scorePart1, scorePart2: graded.scorePart2, scorePart3: graded.scorePart3,
         total: graded.total, violations, submissionId: sub.id, submittedAt: sub.submittedAt,
         answersMode: settings.showAnswers, answersReleaseAt: settings.answersReleaseAt, released,
+        answersMinScore: settings.answersMinScore,
+        scoreBlocked: settings.showAnswers !== 'off' && releasedByTime && !scoreOk,
+        finalTotal: finalTotalOf(sub),
         ...(hasPart4 ? { hasPart4: true, essayPending: true } : {}),
         ...(sub.gradeToken ? { essayAutoGrade: true, gradeToken: sub.gradeToken } : {}),
       };
