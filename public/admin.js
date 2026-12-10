@@ -146,8 +146,8 @@ async function showPanel() {
 // ----- Tab: chuyển qua lại giữa Tải đề lên / Cài đặt đề / Các đề đang mở / Kết quả thi HS / Tài khoản giáo viên -----
 // Chỉ ẩn/hiện, không tải lại dữ liệu nên trạng thái đang mở (bài nộp, form...) được giữ nguyên.
 window.switchTab = (name) => {
-  const panels = { upload: $('tabUpload'), settings: $('tabSettings'), results: $('tabResults'), stats: $('tabStats'), matrix: $('tabMatrix'), accounts: $('tabAccounts'), shuffle: $('tabShuffle') };
-  const btns = { upload: $('tabBtnUpload'), settings: $('tabBtnSettings'), results: $('tabBtnResults'), stats: $('tabBtnStats'), matrix: $('tabBtnMatrix'), accounts: $('tabBtnAccounts'), shuffle: $('tabBtnShuffle') };
+  const panels = { upload: $('tabUpload'), settings: $('tabSettings'), results: $('tabResults'), stats: $('tabStats'), matrix: $('tabMatrix'), accounts: $('tabAccounts'), shuffle: $('tabShuffle'), bank: $('tabBank') };
+  const btns = { upload: $('tabBtnUpload'), settings: $('tabBtnSettings'), results: $('tabBtnResults'), stats: $('tabBtnStats'), matrix: $('tabBtnMatrix'), accounts: $('tabBtnAccounts'), shuffle: $('tabBtnShuffle'), bank: $('tabBtnBank') };
   if (!panels[name]) name = 'upload';
   for (const k of Object.keys(panels)) {
     panels[k].style.display = k === name ? 'block' : 'none';
@@ -159,6 +159,7 @@ window.switchTab = (name) => {
   if (name === 'matrix') loadMatrixList();
   if (name === 'accounts') loadStudentCodes();
   if (name === 'results') loadSubs();
+  if (name === 'bank') loadQBank();
   // Thanh nổi thống kê sử dụng: hiện thống nhất ở mọi tab (chỉ quản trị).
   if (meCache && meCache.role === 'admin') $('usageBar').style.display = 'block';
   };
@@ -2691,3 +2692,280 @@ $('mxDeleteBtn').addEventListener('click', () => {
 
 // Nếu đã có cookie đăng nhập từ trước thì vào thẳng panel
 showPanel();
+
+
+// ----- Ngân hàng câu hỏi Hóa (riêng từng giáo viên) -----
+// Chia 5 mục (bạn chốt 10/12/2026): Lớp 10, Lớp 11, Lớp 12, Ôn thi
+// TNTHPT, Ôn HSG. Mục là trục chính của tab; bài/mức độ là nhãn phụ.
+const QB_CATS = [['', 'Tất cả'], ['lop10', 'Lớp 10'], ['lop11', 'Lớp 11'], ['lop12', 'Lớp 12'], ['tnthpt', 'Ôn thi TNTHPT'], ['hsg', 'Ôn HSG']];
+const QB_CAT_NAME = { lop10: 'Lớp 10', lop11: 'Lớp 11', lop12: 'Lớp 12', tnthpt: 'Ôn thi TNTHPT', hsg: 'Ôn HSG' };
+const QB_CAT_GRADE = { lop10: '10', lop11: '11', lop12: '12', tnthpt: '12', hsg: '' };
+let qbSummaries = null; // null = chưa tải
+let qbCategory = ''; // mục đang xem, '' = tất cả
+let qbEditId = null;
+let qbEditImages = null; // giữ trường hình của câu đang sửa để lưu không làm mất hình
+
+function qbEffCat(r) {
+  return r.category || (r.grade === '10' ? 'lop10' : r.grade === '11' ? 'lop11' : r.grade === '12' ? 'lop12' : '');
+}
+function qbLessonsOf(grade) {
+  const out = [];
+  for (const [chapter, lessons] of (MX_LESSONS[grade] || [])) for (const lesson of lessons) out.push({ chapter, lesson });
+  return out;
+}
+function qbFillLessonSelect(sel, grade, current, emptyLabel) {
+  const items = qbLessonsOf(grade);
+  sel.innerHTML = `<option value="">${esc(emptyLabel)}</option>` + items.map(({ chapter, lesson }) =>
+    `<option value="${esc(lesson)}" data-chapter="${esc(chapter)}">${esc(lesson)}</option>`).join('');
+  if (current) sel.value = current;
+}
+function qbChapterOfLesson(grade, lesson) {
+  const f = qbLessonsOf(grade).find((x) => x.lesson === lesson);
+  return f ? f.chapter : '';
+}
+async function loadQBank() {
+  const sel = $('qbImpExam');
+  const cur = sel.value;
+  sel.innerHTML = '<option value="">— Chọn đề —</option>' + (examsCache || []).map((e) => `<option value="${esc(e.id)}">${esc(e.title || e.id)}</option>`).join('');
+  if (cur) sel.value = cur;
+  try {
+    qbSummaries = await api('/api/admin/qbank');
+  } catch (e) {
+    $('qbMsg').className = 'err';
+    $('qbMsg').textContent = 'Không tải được ngân hàng: ' + e.message;
+    return;
+  }
+  renderQbCats();
+  renderQBank();
+}
+function renderQbCats() {
+  const counts = {};
+  for (const r of (qbSummaries || [])) { const c = qbEffCat(r); counts[c] = (counts[c] || 0) + 1; }
+  $('qbCats').innerHTML = QB_CATS.map(([cat, name]) => {
+    const n = cat === '' ? (qbSummaries || []).length : (counts[cat] || 0);
+    const active = qbCategory === cat;
+    return `<button type="button" onclick="qbSetCategory('${cat}')" style="border:1px solid ${active ? '#0284c7' : '#bae6fd'};background:${active ? '#0284c7' : '#f0f9ff'};color:${active ? '#fff' : '#0369a1'};border-radius:999px;padding:6px 14px;cursor:pointer;font-size:14px">${esc(name)} • ${n} câu</button>`;
+  }).join('');
+}
+window.qbSetCategory = (cat) => {
+  qbCategory = cat;
+  qbFillLessonSelect($('qbFilterLesson'), QB_CAT_GRADE[cat] || '', '', 'Tất cả bài');
+  renderQbCats();
+  renderQBank();
+};
+function qbFiltered() {
+  const les = $('qbFilterLesson').value, lv = $('qbFilterLevel').value, tp = $('qbFilterType').value;
+  const kw = $('qbSearch').value.trim().toLowerCase();
+  return (qbSummaries || []).filter((r) =>
+    (!qbCategory || qbEffCat(r) === qbCategory) &&
+    (!les || r.lesson === les) &&
+    (!lv || (lv === 'none' ? !r.level : r.level === lv)) &&
+    (!tp || r.type === tp) &&
+    (!kw || r.snippet.toLowerCase().includes(kw)));
+}
+function renderQBank() {
+  if (!qbSummaries) return;
+  const list = qbFiltered();
+  $('qbCount').textContent = `Đang hiện ${list.length} câu${qbCategory ? ` trong mục ${QB_CAT_NAME[qbCategory]}` : ''} / tổng ${qbSummaries.length} câu trong ngân hàng của bạn.`;
+  const typeName = { p1: 'Phần I', p2: 'Phần II', p3: 'Phần III' };
+  const chip = (t) => `<span style="background:#f0f9ff;border:1px solid #bae6fd;border-radius:999px;padding:1px 8px">${esc(t)}</span>`;
+  $('qbList').innerHTML = list.slice(0, 200).map((r) => `
+    <div style="border-bottom:1px solid #e2e8f0;padding:10px 0">
+      <div style="display:flex;gap:6px;flex-wrap:wrap;font-size:12px">
+        ${chip(typeName[r.type] || r.type)}
+        ${chip(QB_CAT_NAME[qbEffCat(r)] || 'Chưa phân mục')}
+        ${chip(r.lesson || 'Chưa gắn bài')}
+        ${chip(r.level || 'Chưa gắn mức')}
+        ${r.hasImage ? chip('🖼 Có hình') : ''}
+      </div>
+      <div style="margin:6px 0">${esc(r.snippet)}${r.snippet.length >= 160 ? '…' : ''}</div>
+      <div class="muted" style="font-size:13px">Đáp án: <b>${esc(r.answer)}</b>${r.source ? ` • Nguồn: ${esc(r.source)}` : ''}</div>
+      <div style="margin-top:6px;display:flex;gap:6px">
+        <button class="btn secondary small" onclick="qbEdit('${r.id}')">✏️ Sửa</button>
+        <button class="btn secondary small" style="color:#b91c1c" onclick="qbDelete('${r.id}')">🗑 Xoá</button>
+      </div>
+    </div>`).join('') || '<p class="muted">Chưa có câu nào trong mục này. Hãy nạp câu từ một đề có sẵn hoặc file Word ở phía trên.</p>';
+}
+window.qbDelete = async (id) => {
+  if (!confirm('Xoá câu này khỏi ngân hàng?')) return;
+  try {
+    await api('/api/admin/qbank/' + encodeURIComponent(id), { method: 'DELETE' });
+    qbSummaries = (qbSummaries || []).filter((r) => r.id !== id);
+    renderQbCats();
+    renderQBank();
+  } catch (e) { alert(e.message); }
+};
+window.qbEdit = async (id) => {
+  try {
+    const rec = await api('/api/admin/qbank/' + encodeURIComponent(id));
+    qbOpenEditor(rec);
+  } catch (e) { alert(e.message); }
+};
+function qbOpenEditor(rec) {
+  qbEditId = rec ? rec.id : null;
+  const q = rec ? rec.q : { question: '', explanation: '', options: { A: '', B: '', C: '', D: '' }, answer: 'A', items: [{ text: '', answer: 'S' }, { text: '', answer: 'S' }, { text: '', answer: 'S' }, { text: '', answer: 'S' }] };
+  qbEditImages = rec ? { image: q.image || null, images: q.images || null } : null;
+  const type = rec ? rec.type : 'p1';
+  const cat = rec ? (rec.category || qbEffCat(rec)) : qbCategory;
+  const items = q.items && q.items.length ? q.items : [{ text: '', answer: 'S' }, { text: '', answer: 'S' }, { text: '', answer: 'S' }, { text: '', answer: 'S' }];
+  $('qbEditBox').innerHTML = `
+    <h4 style="margin-top:0">${rec ? '✏️ Sửa câu hỏi' : '＋ Thêm câu hỏi mới'}</h4>
+    <div style="display:flex;gap:6px;flex-wrap:wrap">
+      <label style="flex:1;min-width:110px">Loại câu
+        <select id="qbEType" ${rec ? 'disabled' : ''} style="width:100%">
+          <option value="p1" ${type === 'p1' ? 'selected' : ''}>Phần I — trắc nghiệm</option>
+          <option value="p2" ${type === 'p2' ? 'selected' : ''}>Phần II — đúng/sai</option>
+          <option value="p3" ${type === 'p3' ? 'selected' : ''}>Phần III — trả lời ngắn</option>
+        </select></label>
+      <label style="flex:1;min-width:120px">Mục
+        <select id="qbECategory" style="width:100%">
+          <option value="">— Mục —</option>
+          ${Object.keys(QB_CAT_NAME).map((c) => `<option value="${c}" ${cat === c ? 'selected' : ''}>${QB_CAT_NAME[c]}</option>`).join('')}
+        </select></label>
+      <label style="flex:2;min-width:170px">Bài
+        <select id="qbELesson" style="width:100%"></select></label>
+      <label style="flex:1;min-width:100px">Mức độ
+        <select id="qbELevel" style="width:100%">
+          <option value="">— Mức —</option>
+          ${[['NB', 'Nhận biết'], ['TH', 'Thông hiểu'], ['VD', 'Vận dụng']].map(([v, t]) => `<option value="${v}" ${rec && rec.level === v ? 'selected' : ''}>${t}</option>`).join('')}
+        </select></label>
+    </div>
+    <label>Nội dung câu hỏi
+      <textarea id="qbEQuestion" rows="3" style="width:100%">${esc(q.question || '')}</textarea></label>
+    <div id="qbEP1">
+      ${['A', 'B', 'C', 'D'].map((L) => `<label>Phương án ${L}<input type="text" id="qbEOpt${L}" value="${esc((q.options || {})[L] || '')}" style="width:100%"></label>`).join('')}
+      <label>Đáp án đúng
+        <select id="qbEAnswer1">${['A', 'B', 'C', 'D'].map((L) => `<option value="${L}" ${q.answer === L ? 'selected' : ''}>${L}</option>`).join('')}</select></label>
+    </div>
+    <div id="qbEP2">
+      ${items.map((it, i) => `<div style="display:flex;gap:6px;margin:4px 0">
+        <input type="text" id="qbEItemText${i}" value="${esc(it.text || '')}" placeholder="Ý ${i + 1}" style="flex:1">
+        <select id="qbEItemAns${i}"><option value="Đ" ${it.answer === 'Đ' ? 'selected' : ''}>Đúng</option><option value="S" ${it.answer !== 'Đ' ? 'selected' : ''}>Sai</option></select>
+      </div>`).join('')}
+    </div>
+    <div id="qbEP3">
+      <label>Đáp án (số hoặc chữ)<input type="text" id="qbEAnswer3" value="${esc(type === 'p3' ? String(q.answer ?? '') : '')}" style="width:100%"></label>
+    </div>
+    <label>Hướng dẫn giải
+      <textarea id="qbEExplanation" rows="2" style="width:100%">${esc(q.explanation || '')}</textarea></label>
+    <p style="display:flex;gap:6px;margin-bottom:0">
+      <button class="btn small" id="qbESave" type="button">Lưu câu hỏi</button>
+      <button class="btn secondary small" id="qbECancel" type="button">Huỷ</button>
+    </p>`;
+  $('qbEditBox').style.display = 'block';
+  const catSel = $('qbECategory'), lessonSel = $('qbELesson');
+  qbFillLessonSelect(lessonSel, QB_CAT_GRADE[catSel.value] || '', rec ? rec.lesson : '', '— Bài (không bắt buộc) —');
+  catSel.addEventListener('change', () => qbFillLessonSelect(lessonSel, QB_CAT_GRADE[catSel.value] || '', '', '— Bài (không bắt buộc) —'));
+  const typeSel = $('qbEType');
+  const syncType = () => {
+    const t = typeSel.value;
+    $('qbEP1').style.display = t === 'p1' ? 'block' : 'none';
+    $('qbEP2').style.display = t === 'p2' ? 'block' : 'none';
+    $('qbEP3').style.display = t === 'p3' ? 'block' : 'none';
+  };
+  typeSel.addEventListener('change', syncType);
+  syncType();
+  $('qbECancel').addEventListener('click', () => { $('qbEditBox').style.display = 'none'; qbEditId = null; });
+  $('qbESave').addEventListener('click', qbSaveEditor);
+  $('qbEditBox').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+async function qbSaveEditor() {
+  const type = $('qbEType').value;
+  const category = $('qbECategory').value;
+  const grade = QB_CAT_GRADE[category] || '';
+  const lesson = $('qbELesson').value;
+  const chapter = lesson ? qbChapterOfLesson(grade, lesson) : '';
+  const q = { question: $('qbEQuestion').value, explanation: $('qbEExplanation').value };
+  if (qbEditImages) {
+    if (qbEditImages.image) q.image = qbEditImages.image;
+    if (qbEditImages.images && qbEditImages.images.length) q.images = qbEditImages.images;
+  }
+  if (type === 'p1') {
+    q.options = { A: $('qbEOptA').value, B: $('qbEOptB').value, C: $('qbEOptC').value, D: $('qbEOptD').value };
+    q.answer = $('qbEAnswer1').value;
+  } else if (type === 'p2') {
+    q.items = [0, 1, 2, 3].map((i) => ({ text: $('qbEItemText' + i).value, answer: $('qbEItemAns' + i).value }));
+  } else {
+    q.answer = $('qbEAnswer3').value;
+  }
+  const payload = { type, category, lesson, chapter, level: $('qbELevel').value, q };
+  try {
+    if (qbEditId) {
+      await api('/api/admin/qbank/' + encodeURIComponent(qbEditId), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    } else {
+      await api('/api/admin/qbank', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    }
+    $('qbEditBox').style.display = 'none';
+    qbEditId = null;
+    $('qbMsg').className = 'ok';
+    $('qbMsg').textContent = 'Đã lưu câu hỏi ✔';
+    await loadQBank();
+  } catch (e) { alert(e.message); }
+}
+function qbImpLabels() {
+  const category = $('qbImpCategory').value;
+  const lesson = $('qbImpLesson').value;
+  const chapter = lesson ? qbChapterOfLesson(QB_CAT_GRADE[category] || '', lesson) : '';
+  return { category, lesson, chapter, level: $('qbImpLevel').value };
+}
+function qbImpReport(r) {
+  let s = `Đã nạp thêm ${r.added} câu`;
+  if (r.skippedDup) s += ` • bỏ ${r.skippedDup} câu trùng đã có`;
+  if (r.skippedNoAnswer) s += ` • bỏ ${r.skippedNoAnswer} câu thiếu đáp án`;
+  if (r.warnings && r.warnings.length) s += ` • file có ${r.warnings.length} cảnh báo đọc`;
+  return s;
+}
+$('qbImpCategory').addEventListener('change', () => qbFillLessonSelect($('qbImpLesson'), QB_CAT_GRADE[$('qbImpCategory').value] || '', '', '— Bài (không bắt buộc) —'));
+for (const id of ['qbFilterLesson', 'qbFilterLevel', 'qbFilterType']) $(id).addEventListener('change', renderQBank);
+$('qbSearch').addEventListener('input', renderQBank);
+$('qbAddBtn').addEventListener('click', () => qbOpenEditor(null));
+$('qbImpExamBtn').addEventListener('click', async () => {
+  const examId = $('qbImpExam').value;
+  const msg = $('qbImpMsg');
+  if (!examId) { msg.className = 'err'; msg.textContent = 'Hãy chọn một đề trước.'; return; }
+  msg.className = 'muted'; msg.textContent = 'Đang nạp…';
+  try {
+    const r = await api('/api/admin/qbank/import-exam', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ examId, ...qbImpLabels() }) });
+    msg.className = 'ok'; msg.textContent = qbImpReport(r) + ' ✔';
+    await loadQBank();
+  } catch (e) { msg.className = 'err'; msg.textContent = 'Nạp thất bại: ' + e.message; }
+});
+$('qbImpDocxBtn').addEventListener('click', () => {
+  const f = $('qbImpFile').files[0];
+  const msg = $('qbImpMsg');
+  if (!f) { msg.className = 'err'; msg.textContent = 'Hãy chọn file Word trước.'; return; }
+  msg.className = 'muted'; msg.textContent = 'Đang đọc và nạp file…';
+  const rd = new FileReader();
+  rd.onload = async () => {
+    try {
+      const docxBase64 = String(rd.result).split(',')[1] || '';
+      const r = await api('/api/admin/qbank/import-docx', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ docxBase64, filename: f.name, ...qbImpLabels() }) });
+      msg.className = 'ok'; msg.textContent = qbImpReport(r) + ' ✔';
+      await loadQBank();
+    } catch (e) { msg.className = 'err'; msg.textContent = 'Nạp thất bại: ' + e.message; }
+  };
+  rd.onerror = () => { msg.className = 'err'; msg.textContent = 'Không đọc được file.'; };
+  rd.readAsDataURL(f);
+});
+$('qbAiTagBtn').addEventListener('click', async () => {
+  if (!qbCategory) { alert('Hãy bấm vào một mục (Lớp 10, Lớp 11, Lớp 12 hoặc Ôn thi TNTHPT) ở phía trên trước, để AI gắn nhãn theo đúng danh sách bài của mục đó.'); return; }
+  if (qbCategory === 'hsg') { alert('Mục Ôn HSG không gắn theo bài SGK nên AI không gắn nhãn bài cho mục này; mức độ bạn tự gắn khi sửa từng câu nhé.'); return; }
+  const grade = QB_CAT_GRADE[qbCategory];
+  const targets = (qbSummaries || []).filter((r) => qbEffCat(r) === qbCategory && (!r.lesson || !r.level)).slice(0, 40);
+  if (!targets.length) { alert('Không có câu chưa gắn nhãn nào trong mục này.'); return; }
+  const items = qbLessonsOf(grade);
+  const lessonChapter = {};
+  for (const x of items) lessonChapter[x.lesson] = x.chapter;
+  const btn = $('qbAiTagBtn');
+  btn.disabled = true;
+  const old = btn.textContent;
+  btn.textContent = `🤖 AI đang gắn nhãn cho ${targets.length} câu…`;
+  try {
+    const r = await api('/api/admin/qbank/ai-tag', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: targets.map((t) => t.id), lessons: items.map((x) => x.lesson), lessonChapter }) });
+    $('qbMsg').className = 'ok';
+    $('qbMsg').textContent = `AI đã gắn nhãn cho ${r.updated}/${targets.length} câu ✔`;
+    await loadQBank();
+  } catch (e) { alert(e.message); }
+  btn.disabled = false;
+  btn.textContent = old;
+});
