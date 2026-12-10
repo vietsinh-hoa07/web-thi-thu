@@ -381,6 +381,199 @@ const REDIS_MATRICES_KEY = 'web-thi-thu:matrices';
 const MATRICES_FILE = path.join(DATA_DIR, 'matrices.json');
 const loadMatrices = () => (USE_REDIS ? redisGetJSON(REDIS_MATRICES_KEY, []) : Promise.resolve(readJSON(MATRICES_FILE, [])));
 const saveMatrices = (x) => (USE_REDIS ? redisSetJSON(REDIS_MATRICES_KEY, x) : Promise.resolve(writeJSON(MATRICES_FILE, x)));
+
+// ---------- Ngân hàng câu hỏi Hóa (bạn chốt 10/12/2026: đợt 1 chỉ môn ----------
+// Hóa, riêng từng giáo viên như đề thi; nguồn từ đề GV khác tính sau).
+// Cách lưu rút kinh nghiệm vụ tràn băng thông 07/12/2026: Redis dùng MỘT
+// HASH RIÊNG cho mỗi giáo viên (key web-thi-thu:qbank:<ownerId>), mỗi câu
+// là một field — thêm/sửa/xoá chạm đúng một field, liệt kê chỉ đọc hash
+// của chính giáo viên đó, không đọc cả kho. Hình của câu lưu vào bucket
+// hình mang chính id câu hỏi (tái dùng kho hình theo "đề" sẵn có, đường
+// /img-upload/<id câu>/<file> chạy như hình đề) nên xoá đề nguồn không
+// làm mất hình của câu đã nạp. Bản file: một object { ownerId: [câu] }.
+const REDIS_QBANK_PREFIX = 'web-thi-thu:qbank:';
+const QBANK_FILE = path.join(DATA_DIR, 'qbank.json');
+const QB_LEVELS = ['NB', 'TH', 'VD'];
+const qbCache = new Map(); // ownerId -> { list, at }
+async function loadQBank(ownerId) {
+  if (!USE_REDIS) {
+    const all = readJSON(QBANK_FILE, {});
+    return (Array.isArray(all[ownerId]) ? all[ownerId] : []).map((q) => ({ ...q }));
+  }
+  const now = Date.now();
+  const hit = qbCache.get(ownerId);
+  if (hit && now - hit.at < 60000) return hit.list.map((q) => ({ ...q }));
+  const list = await redisHGetAllJSON(REDIS_QBANK_PREFIX + ownerId);
+  qbCache.set(ownerId, { list, at: now });
+  return list.map((q) => ({ ...q }));
+}
+async function qbPut(ownerId, rec) {
+  if (!USE_REDIS) {
+    const all = readJSON(QBANK_FILE, {});
+    const arr = Array.isArray(all[ownerId]) ? all[ownerId] : [];
+    const ix = arr.findIndex((q) => q.id === rec.id);
+    if (ix >= 0) arr[ix] = rec; else arr.push(rec);
+    all[ownerId] = arr;
+    writeJSON(QBANK_FILE, all);
+  } else await redisHSetJSON(REDIS_QBANK_PREFIX + ownerId, rec.id, rec);
+  qbCache.delete(ownerId);
+}
+async function qbRemove(ownerId, id) {
+  if (!USE_REDIS) {
+    const all = readJSON(QBANK_FILE, {});
+    all[ownerId] = (Array.isArray(all[ownerId]) ? all[ownerId] : []).filter((q) => q.id !== id);
+    writeJSON(QBANK_FILE, all);
+  } else await redisHDel(REDIS_QBANK_PREFIX + ownerId, [id]);
+  qbCache.delete(ownerId);
+}
+// Băm nội dung câu hỏi để chống nạp trùng (chuẩn hoá: thường hoá, gộp
+// khoảng trắng — cùng một câu nạp từ hai đề khác nhau vẫn nhận ra).
+function qbHashOf(text) {
+  return crypto.createHash('sha1').update(String(text || '').toLowerCase().replace(/\s+/g, ' ').trim()).digest('hex');
+}
+// Làm sạch một câu theo đúng định dạng câu của đề (Phần I/II/III). Trả
+// null nếu câu không dùng được: trống nội dung, Phần I chưa có đáp án
+// đúng, Phần III chưa có đáp án — ngân hàng không chứa câu thiếu đáp án
+// (khác luồng tải đề, nơi câu thiếu đáp án vẫn lên được kèm cảnh báo).
+function qbCleanQ(type, q) {
+  q = (q && typeof q === 'object') ? q : {};
+  const question = String(q.question || '').slice(0, 4000);
+  if (!question.trim()) return null;
+  const out = { question };
+  if (q.explanation) out.explanation = String(q.explanation).slice(0, 4000);
+  if (typeof q.image === 'string' && q.image) out.image = q.image.slice(0, 300);
+  if (Array.isArray(q.images) && q.images.length) out.images = q.images.filter((x) => typeof x === 'string').slice(0, 8);
+  if (type === 'p1') {
+    if (!['A', 'B', 'C', 'D'].includes(q.answer)) return null;
+    out.options = {};
+    for (const L of ['A', 'B', 'C', 'D']) out.options[L] = String((q.options || {})[L] || '').slice(0, 2000);
+    out.answer = q.answer;
+  } else if (type === 'p2') {
+    out.items = (Array.isArray(q.items) ? q.items : []).slice(0, 4).map((it) => ({ text: String((it || {}).text || '').slice(0, 2000), answer: (it || {}).answer === 'Đ' ? 'Đ' : 'S' }));
+    while (out.items.length < 4) out.items.push({ text: '', answer: 'S' });
+  } else {
+    if (q.answer === undefined || q.answer === null || String(q.answer).trim() === '') return null;
+    out.answer = typeof q.answer === 'number' ? q.answer : String(q.answer).slice(0, 200);
+  }
+  return out;
+}
+// Ngân hàng chia 5 mục (bạn chốt 10/12/2026): Lớp 10, Lớp 11, Lớp 12,
+// Ôn thi TNTHPT, Ôn HSG. Mục lớp suy ra luôn khối lớp; mục Ôn thi
+// TNTHPT mặc định lớp 12; Ôn HSG không gắn khối lớp.
+const QB_CATEGORIES = ['lop10', 'lop11', 'lop12', 'tnthpt', 'hsg'];
+function qbLabels(body) {
+  body = body || {};
+  const category = QB_CATEGORIES.includes(body.category) ? body.category : '';
+  let grade = ['10', '11', '12'].includes(String(body.grade)) ? String(body.grade) : '';
+  if (category === 'lop10') grade = '10';
+  else if (category === 'lop11') grade = '11';
+  else if (category === 'lop12') grade = '12';
+  else if (category === 'tnthpt' && !grade) grade = '12';
+  else if (category === 'hsg') grade = '';
+  return {
+    category, grade,
+    chapter: String(body.chapter || '').slice(0, 200),
+    lesson: String(body.lesson || '').slice(0, 200),
+    level: QB_LEVELS.includes(body.level) ? body.level : '',
+  };
+}
+// Các file hình một câu đang tham chiếu (đường /img-upload/<id>/<file>).
+function qbImageFilesOf(q) {
+  const files = new Set();
+  const grab = (u) => {
+    if (typeof u !== 'string') return;
+    const m = u.match(/\/img-upload\/[^/]+\/([^/?#]+)/);
+    if (m) { try { files.add(decodeURIComponent(m[1])); } catch { files.add(m[1]); } }
+  };
+  grab(q && q.image);
+  ((q && q.images) || []).forEach(grab);
+  return [...files];
+}
+function qbRewriteImages(q, fromId, toId) {
+  const rw = (u) => (typeof u === 'string' ? u.split('/img-upload/' + fromId + '/').join('/img-upload/' + toId + '/') : u);
+  if (q.image) q.image = rw(q.image);
+  if (Array.isArray(q.images)) q.images = q.images.map(rw);
+}
+// Nạp toàn bộ câu Phần I/II/III của một đề (đề có sẵn trên web hoặc đề
+// vừa đọc từ file Word) vào ngân hàng của giáo viên: bỏ câu trùng (theo
+// băm nội dung), bỏ câu thiếu đáp án, chép hình sang bucket riêng của
+// từng câu để xoá đề nguồn không ảnh hưởng.
+async function qbImportFromExam(ownerId, examLike, sourceBucket, labels) {
+  const existing = await loadQBank(ownerId);
+  const hashes = new Set(existing.map((r) => r.hash));
+  let added = 0, skippedDup = 0, skippedNoAnswer = 0;
+  for (const [type, arr] of [['p1', examLike.part1], ['p2', examLike.part2], ['p3', examLike.part3]]) {
+    for (const rawQ of (Array.isArray(arr) ? arr : [])) {
+      const cleaned = qbCleanQ(type, rawQ);
+      if (!cleaned) { skippedNoAnswer++; continue; }
+      const hash = qbHashOf(cleaned.question);
+      if (hashes.has(hash)) { skippedDup++; continue; }
+      hashes.add(hash);
+      const rec = {
+        id: 'q-' + crypto.randomUUID().slice(0, 8), ownerId, subject: 'Hóa học',
+        category: labels.category, grade: labels.grade, chapter: labels.chapter, lesson: labels.lesson, level: labels.level,
+        type, q: cleaned, hash,
+        source: String(examLike.title || examLike.id || '').slice(0, 200),
+        createdAt: new Date().toISOString(),
+      };
+      const files = qbImageFilesOf(rawQ);
+      if (files.length && sourceBucket) {
+        const bucket = {};
+        for (const f of files) if (sourceBucket[f]) bucket[f] = sourceBucket[f];
+        if (Object.keys(bucket).length) {
+          await saveExamImagesFor(rec.id, bucket);
+          qbRewriteImages(rec.q, examLike.id, rec.id);
+        }
+      }
+      await qbPut(ownerId, rec);
+      added++;
+    }
+  }
+  return { added, skippedDup, skippedNoAnswer };
+}
+// AI gắn nhãn (bài + mức độ) cho một loạt câu: gửi kèm danh sách bài của
+// lớp để AI chỉ chọn trong danh sách đó; kết quả lọc lại ở route (bài
+// phải thuộc danh sách, mức phải là NB/TH/VD) nên AI trả lạ cũng không
+// lọt nhãn sai vào ngân hàng.
+async function callGeminiTag(recs, lessons) {
+  const lessonList = lessons.map((l, i) => `${i + 1}. ${l}`).join('\n');
+  const qList = recs.map((r, i) => {
+    let t = `Câu ${i + 1} [${r.type === 'p1' ? 'trắc nghiệm 4 lựa chọn' : r.type === 'p2' ? 'đúng/sai' : 'trả lời ngắn'}]: ${String(r.q.question || '').slice(0, 500)}`;
+    if (r.type === 'p1' && r.q.options) t += '\n' + ['A', 'B', 'C', 'D'].map((L) => `${L}. ${String(r.q.options[L] || '').slice(0, 120)}`).join(' | ');
+    if (r.type === 'p3') t += `\nĐáp án: ${r.q.answer}`;
+    return t;
+  }).join('\n\n');
+  const prompt = `Dưới đây là danh sách các BÀI trong SGK Hóa học Kết nối tri thức (chỉ được chọn trong danh sách này):\n${lessonList}\n\nVà ${recs.length} câu hỏi. Với mỗi câu, hãy xác định: (1) câu thuộc BÀI nào trong danh sách trên (ghi đúng nguyên văn tên bài); (2) mức độ nhận thức theo Công văn 7991/BGDĐT-GDTrH: "NB" (nhận biết: nhớ và nhắc lại kiến thức), "TH" (thông hiểu: giải thích, phân loại, tính toán đơn giản áp dụng trực tiếp), "VD" (vận dụng: phân tích, tổng hợp, giải quyết vấn đề nhiều bước hoặc tình huống mới).\n\n${qList}\n\nTrả về DUY NHẤT một mảng JSON, mỗi phần tử dạng {"n": số thứ tự câu, "lesson": "tên bài nguyên văn", "level": "NB|TH|VD"}. Không thêm chữ nào ngoài JSON.`;
+  const candidates = [...new Set([GEMINI_MODEL, ...GEMINI_FALLBACK_MODELS])];
+  let lastErr = null;
+  for (const model of candidates) {
+    try {
+      const res = await fetch(`${GEMINI_API_BASE}/v1beta/models/${model}:generateContent`, {
+        method: 'POST',
+        headers: { 'x-goog-api-key': GEMINI_API_KEY, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: 8192, responseMimeType: 'application/json' } }),
+        signal: AbortSignal.timeout(60000),
+      });
+      if (!res.ok) { lastErr = new Error('AI trả HTTP ' + res.status); continue; }
+      const data = await res.json().catch(() => null);
+      const cand = data && Array.isArray(data.candidates) ? data.candidates[0] : null;
+      const text = cand && cand.content && Array.isArray(cand.content.parts)
+        ? cand.content.parts.filter((pt) => pt && !pt.thought && typeof pt.text === 'string').map((pt) => pt.text).join('')
+        : '';
+      const a = text.indexOf('['), b = text.lastIndexOf(']');
+      if (a < 0 || b <= a) { lastErr = new Error('AI trả về không đúng định dạng'); continue; }
+      const arr = JSON.parse(text.slice(a, b + 1));
+      const out = new Map();
+      for (const it of (Array.isArray(arr) ? arr : [])) {
+        const n = Number(it && it.n);
+        if (Number.isInteger(n) && n >= 1 && n <= recs.length) out.set(n - 1, { lesson: String(it.lesson || ''), level: String(it.level || '') });
+      }
+      if (out.size) return out;
+      lastErr = new Error('AI không gắn được nhãn nào');
+    } catch (e) { lastErr = e; }
+  }
+  throw aiHttpError(502, 'AI gắn nhãn thất bại: ' + (lastErr ? lastErr.message : 'không rõ'));
+}
 // Bộ đếm sử dụng cho thống kê của quản trị: { [userId]: { shuffles } }.
 // Trộn đề không lưu lại gì nên số lượt trộn phải đếm riêng tại thời điểm
 // trộn; lỗi đếm không bao giờ được làm hỏng thao tác chính.
@@ -6136,6 +6329,114 @@ const handler = async (req, res) => {
           await saveMatrices(matrices);
           return send(res, 201, created);
         }
+      }
+
+      // ===== Ngân hàng câu hỏi Hóa (riêng từng giáo viên) =====
+      if (p === '/api/admin/qbank' || p.startsWith('/api/admin/qbank/')) {
+        const own = await loadQBank(me.id);
+        if (req.method === 'GET' && p === '/api/admin/qbank')
+          return send(res, 200, own.map((r) => ({
+            id: r.id, type: r.type, category: r.category || '', grade: r.grade || '', chapter: r.chapter || '', lesson: r.lesson || '', level: r.level || '',
+            source: r.source || '', createdAt: r.createdAt,
+            snippet: String((r.q || {}).question || '').slice(0, 160),
+            hasImage: !!((r.q || {}).image || ((r.q || {}).images || []).length),
+            answer: r.type === 'p2' ? (r.q.items || []).map((i) => i.answer).join('') : String((r.q || {}).answer ?? ''),
+          })));
+        if (req.method === 'POST' && p === '/api/admin/qbank/import-exam') {
+          const body = await readBody(req);
+          const exam = (await loadExams()).find((e) => e.id === body.examId);
+          if (!exam || !canManage(exam)) return send(res, 404, { error: 'Không tìm thấy đề' });
+          const bucket = await loadExamImagesFor(exam.id);
+          const r = await qbImportFromExam(me.id, exam, bucket, qbLabels(body));
+          return send(res, 200, { ok: true, ...r });
+        }
+        if (req.method === 'POST' && p === '/api/admin/qbank/import-docx') {
+          const body = await readBody(req, 32 * 1024 * 1024);
+          if (!body || typeof body.docxBase64 !== 'string') return send(res, 400, { error: 'Thiếu file Word' });
+          const tempId = 'qbimp-' + crypto.randomUUID().slice(0, 8);
+          let examData;
+          try {
+            examData = parseDocxExam(Buffer.from(body.docxBase64, 'base64'), { id: tempId, title: 'Nạp từ file Word', subject: 'Hóa học', durationMinutes: 45 }, { allowMissingAnswers: true });
+          } catch (e) {
+            return send(res, 400, { error: 'Không đọc được file Word: ' + e.message });
+          }
+          // Nguồn của câu nạp từ file là tên file, để sau này truy lại được
+          if (body.filename) examData.title = String(body.filename).replace(/\.docx$/i, '').slice(0, 200);
+          const bucket = {};
+          for (const im of (examData._pendingImages || [])) bucket[im.fileName] = { contentType: im.contentType, dataBase64: im.data.toString('base64') };
+          const warnings = examData._warnings || [];
+          const r = await qbImportFromExam(me.id, examData, bucket, qbLabels(body));
+          return send(res, 200, { ok: true, ...r, warnings });
+        }
+        if (req.method === 'POST' && p === '/api/admin/qbank/ai-tag') {
+          if (!GEMINI_API_KEY) return send(res, 503, { error: 'Chưa cấu hình khóa AI trên máy chủ.' });
+          const body = await readBody(req);
+          const lessons = (Array.isArray(body.lessons) ? body.lessons : []).map((s) => String(s).slice(0, 200)).filter(Boolean).slice(0, 40);
+          const lessonChapter = (body.lessonChapter && typeof body.lessonChapter === 'object') ? body.lessonChapter : {};
+          const ids = new Set((Array.isArray(body.ids) ? body.ids : []).slice(0, 40).map(String));
+          const recs = own.filter((r) => ids.has(r.id));
+          if (!lessons.length || !recs.length) return send(res, 400, { error: 'Thiếu danh sách bài hoặc câu hỏi cần gắn nhãn' });
+          try {
+            const tags = await callGeminiTag(recs, lessons);
+            let updated = 0;
+            for (const [ix, t] of tags) {
+              const r = recs[ix];
+              if (!r) continue;
+              let changed = false;
+              if (t.lesson && lessons.includes(t.lesson) && r.lesson !== t.lesson) {
+                r.lesson = t.lesson;
+                if (lessonChapter[t.lesson]) r.chapter = String(lessonChapter[t.lesson]).slice(0, 200);
+                changed = true;
+              }
+              if (QB_LEVELS.includes(t.level) && r.level !== t.level) { r.level = t.level; changed = true; }
+              if (changed) { r.updatedAt = new Date().toISOString(); await qbPut(me.id, r); updated++; }
+            }
+            return send(res, 200, { ok: true, updated });
+          } catch (e) {
+            return send(res, e.aiStatus || 502, { error: e.message });
+          }
+        }
+        if (req.method === 'POST' && p === '/api/admin/qbank') {
+          const body = await readBody(req);
+          const type = ['p1', 'p2', 'p3'].includes(body.type) ? body.type : null;
+          if (!type) return send(res, 400, { error: 'Loại câu không hợp lệ' });
+          const q = qbCleanQ(type, body.q);
+          if (!q) return send(res, 400, { error: 'Câu hỏi thiếu nội dung hoặc chưa có đáp án' });
+          const rec = {
+            id: 'q-' + crypto.randomUUID().slice(0, 8), ownerId: me.id, subject: 'Hóa học',
+            ...qbLabels(body), type, q, hash: qbHashOf(q.question),
+            source: String(body.source || 'Nhập tay').slice(0, 200),
+            createdAt: new Date().toISOString(),
+          };
+          if (own.some((r) => r.hash === rec.hash)) return send(res, 409, { error: 'Câu này đã có trong ngân hàng của bạn' });
+          await qbPut(me.id, rec);
+          return send(res, 201, rec);
+        }
+        const qbGet = p.match(/^\/api\/admin\/qbank\/([a-z0-9-]+)$/i);
+        if (qbGet) {
+          const rec = own.find((x) => x.id === qbGet[1]);
+          if (!rec) return send(res, 404, { error: 'Không tìm thấy câu hỏi' });
+          if (req.method === 'GET') return send(res, 200, rec);
+          if (req.method === 'DELETE') {
+            await qbRemove(me.id, rec.id);
+            await deleteExamImagesFor(rec.id).catch(() => {});
+            return send(res, 200, { ok: true });
+          }
+          if (req.method === 'PATCH') {
+            const body = await readBody(req);
+            if (body.q) {
+              const q = qbCleanQ(rec.type, body.q);
+              if (!q) return send(res, 400, { error: 'Câu hỏi thiếu nội dung hoặc chưa có đáp án' });
+              rec.q = q;
+              rec.hash = qbHashOf(q.question);
+            }
+            Object.assign(rec, qbLabels({ category: rec.category, grade: rec.grade, chapter: rec.chapter, lesson: rec.lesson, level: rec.level, ...body }));
+            rec.updatedAt = new Date().toISOString();
+            await qbPut(me.id, rec);
+            return send(res, 200, rec);
+          }
+        }
+        return send(res, 404, { error: 'Không tìm thấy' });
       }
 
       // ===== AI duyệt đề (Gemini) — chỉ hoạt động khi đã cấu hình khoá =====
