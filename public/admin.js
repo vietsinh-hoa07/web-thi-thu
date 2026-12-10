@@ -156,6 +156,7 @@ window.switchTab = (name) => {
   // Ghi nhớ mục đang xem để khi quay lại từ trang xem trước (cùng tab)
   // trang quản lý mở lại đúng mục đó, không nhảy về mục mặc định.
   try { sessionStorage.setItem('adminTab', name); } catch { /* bỏ qua nếu trình duyệt chặn */ }
+  if (typeof qbCloseModal === 'function') qbCloseModal();
   if (name === 'matrix') loadMatrixList();
   if (name === 'accounts') loadStudentCodes();
   if (name === 'results') loadSubs();
@@ -2753,7 +2754,25 @@ window.qbSetCategory = (cat) => {
   qbFillLessonSelect($('qbFilterLesson'), QB_CAT_GRADE[cat] || '', '', 'Tất cả bài');
   renderQbCats();
   renderQBank();
+  qbOpenModal();
 };
+// Danh sách câu mở trong cửa sổ riêng (bạn yêu cầu 10/12/2026): ấn vào một
+// mục của ngân hàng thì cửa sổ bật lên, trang phía sau không còn bị kéo dài
+// theo danh sách 700+ câu nữa.
+function qbOpenModal() {
+  const counts = {};
+  for (const r of (qbSummaries || [])) { const c = qbEffCat(r); counts[c] = (counts[c] || 0) + 1; }
+  const n = qbCategory === '' ? (qbSummaries || []).length : (counts[qbCategory] || 0);
+  $('qbModalTitle').textContent = `🏦 ${qbCategory ? QB_CAT_NAME[qbCategory] : 'Tất cả câu hỏi'} • ${n} câu`;
+  $('qbModal').style.display = 'block';
+  $('qbModal').scrollTop = 0;
+  document.body.style.overflow = 'hidden';
+}
+function qbCloseModal() {
+  const m = $('qbModal');
+  if (m) m.style.display = 'none';
+  document.body.style.overflow = '';
+}
 function qbFiltered() {
   const les = $('qbFilterLesson').value, lv = $('qbFilterLevel').value, tp = $('qbFilterType').value;
   const kw = $('qbSearch').value.trim().toLowerCase();
@@ -2786,7 +2805,7 @@ function renderQBank() {
         <button class="btn secondary small" onclick="qbEdit('${r.id}')">✏️ Sửa</button>
         <button class="btn secondary small" style="color:#b91c1c" onclick="qbDelete('${r.id}')">🗑 Xoá</button>
       </div>
-    </div>`).join('') || '<p class="muted">Chưa có câu nào trong mục này. Hãy nạp câu từ một đề có sẵn hoặc file Word ở phía trên.</p>';
+    </div>`).join('') || '<p class="muted">Chưa có câu nào trong mục này. Đóng cửa sổ này rồi nạp câu từ một đề có sẵn hoặc file Word ở phần “Nạp câu vào ngân hàng”.</p>';
   qbRenderSelInfo();
 }
 window.qbDelete = async (id) => {
@@ -2975,6 +2994,10 @@ $('qbAiTagBtn').addEventListener('click', async () => {
 });
 
 // ===== Ngân hàng câu hỏi đợt 2: chọn câu → ráp đề online / xuất Word =====
+// Cửa sổ danh sách câu: nút Đóng, ấn ra ngoài khung, hoặc phím Esc đều đóng được.
+$('qbModalCloseBtn').addEventListener('click', qbCloseModal);
+$('qbModal').addEventListener('click', (e) => { if (e.target === $('qbModal')) qbCloseModal(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('qbModal').style.display !== 'none') qbCloseModal(); });
 // Khung ráp đề mặc định đóng; ấn nút mới bật ra (bạn yêu cầu 10/12/2026).
 $('qbAsmToggleBtn').addEventListener('click', () => {
   const panel = $('qbAsmPanel');
