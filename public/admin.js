@@ -2975,6 +2975,12 @@ $('qbAiTagBtn').addEventListener('click', async () => {
 });
 
 // ===== Ngân hàng câu hỏi đợt 2: chọn câu → ráp đề online / xuất Word =====
+// Khung ráp đề mặc định đóng; ấn nút mới bật ra (bạn yêu cầu 10/12/2026).
+$('qbAsmToggleBtn').addEventListener('click', () => {
+  const panel = $('qbAsmPanel');
+  panel.style.display = panel.style.display === 'none' ? '' : 'none';
+});
+$('qbAsmCloseBtn').addEventListener('click', () => { $('qbAsmPanel').style.display = 'none'; });
 function qbSelectedIds() {
   return (qbSummaries || []).filter((r) => qbSel.has(r.id)).map((r) => r.id);
 }
@@ -2982,8 +2988,10 @@ function qbRenderSelInfo() {
   const el = $('qbSelInfo');
   if (!el) return;
   const sel = (qbSummaries || []).filter((r) => qbSel.has(r.id));
+  const tgl = $('qbAsmToggleBtn');
+  if (tgl) tgl.textContent = `🧩 Ráp đề từ các câu đã chọn (${sel.length} câu)`;
   if (!sel.length) {
-    el.textContent = 'Chưa chọn câu nào — tích ô “Chọn ráp đề” ở mỗi câu phía trên, hoặc dùng các nút chọn nhanh dưới đây.';
+    el.textContent = 'Chưa chọn câu nào — tích ô “Chọn ráp đề” ở mỗi câu trong danh sách, hoặc dùng các nút chọn nhanh dưới đây.';
     return;
   }
   const c = { p1: 0, p2: 0, p3: 0 };
