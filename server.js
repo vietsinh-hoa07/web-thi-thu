@@ -274,6 +274,20 @@ async function activateDueExams(exams) {
   return exams;
 }
 const loadExamsActivated = async () => activateDueExams(await loadExams());
+// Đọc thẳng kho, bỏ qua bộ nhớ đệm 60 giây của tiến trình này. Chỉ dùng khi
+// bản đệm KHÔNG thấy đề cần tìm: các tiến trình serverless khác nhau giữ đệm
+// riêng, đề vừa tạo ở tiến trình này có thể chưa hiện ở tiến trình kia trong
+// tối đa 60 giây (đã tái hiện 10/12/2026: ráp đề xong mở link báo "Không tìm
+// thấy đề", tải lại thì được). Đọc thẳng chỉ xảy ra khi bản đệm trượt nên
+// không làm tăng băng thông đáng kể.
+async function loadExamsFresh() {
+  if (!USE_REDIS) return readJSON(EXAMS_FILE, []);
+  const raw = await redisGetRaw(REDIS_EXAMS_KEY);
+  examsRawCache = { raw, at: Date.now() };
+  if (raw == null) return [];
+  try { return JSON.parse(raw); } catch { return []; }
+}
+const loadExamsActivatedFresh = async () => activateDueExams(await loadExamsFresh());
 // ---------- Kho bài nộp ----------
 // Đọc tất cả bài nộp (mảng, thứ tự nộp tăng dần theo submittedAt như trước).
 // Redis: đọc từ hash "web-thi-thu:subs" (HGETALL). Thứ tự field của hash
@@ -5872,7 +5886,8 @@ const handler = async (req, res) => {
     }
     const getExamMatch = p.match(/^\/api\/exams\/([a-z0-9-]+)$/i);
     if (req.method === 'GET' && getExamMatch) {
-      const exam = (await loadExamsActivated()).find((e) => e.id === getExamMatch[1]);
+      let exam = (await loadExamsActivated()).find((e) => e.id === getExamMatch[1]);
+      if (!exam) exam = (await loadExamsActivatedFresh()).find((e) => e.id === getExamMatch[1]);
       if (!exam) return send(res, 404, { error: 'Không tìm thấy đề' });
       // Xem trước của giáo viên: chủ đề hoặc quản trị (đang đăng nhập trang
       // quản lý) mở /thi/<id>?preview=1 thì xem được cả khi đề đang tắt.
@@ -5892,7 +5907,8 @@ const handler = async (req, res) => {
       // Giới hạn body nâng lên 16 MB vì bài tự luận Phần IV có thể kèm ảnh
       // chụp bài làm dạng base64 (trang thi đã nén ảnh trước khi gửi)
       const body = await readBody(req, 16 * 1024 * 1024);
-      const exam = (await loadExamsActivated()).find((e) => e.id === body.examId);
+      let exam = (await loadExamsActivated()).find((e) => e.id === body.examId);
+      if (!exam) exam = (await loadExamsActivatedFresh()).find((e) => e.id === body.examId);
       if (!exam) return send(res, 404, { error: 'Không tìm thấy đề' });
       if (exam.active === false) return send(res, 403, { error: 'Đề đang tắt' });
       // Đề bật mã học sinh: họ tên + lớp lấy từ mã (chống nhập hộ), bỏ qua
@@ -6566,7 +6582,7 @@ const handler = async (req, res) => {
       }
 
       if (req.method === 'GET' && p === '/api/admin/exams')
-        return send(res, 200, (await loadExamsActivated())
+        return send(res, 200, (await (url.searchParams.get('fresh') === '1' ? loadExamsActivatedFresh() : loadExamsActivated()))
           .filter((e) => canManage(e))
           .map((e) => ({ ...examSummary(e, subs), ownerId: ownerOf(e), aiReview: aiReviewSummary(e) })));
 
