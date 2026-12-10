@@ -255,6 +255,32 @@
       <p id="qbMsg"></p>
       <div id="qbEditBox" style="display:none;border:1px solid #bbf7d0;background:#f0fdf4;border-radius:8px;padding:10px 14px;margin:10px 0"></div>
       <div id="qbList"></div>
+      <div style="border-top:1px dashed #cbd5e1;margin-top:14px;padding-top:12px">
+        <h4 style="margin:0 0 4px">🧩 Ráp đề từ các câu đã chọn</h4>
+        <p class="muted" id="qbSelInfo" style="margin:4px 0">Chưa chọn câu nào — tích ô “Chọn ráp đề” ở mỗi câu phía trên, hoặc dùng các nút chọn nhanh dưới đây.</p>
+        <p style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0">
+          <button class="btn secondary small" id="qbPickFilteredBtn" type="button">Chọn tất cả câu đang hiện</button>
+          <button class="btn secondary small" id="qbClearSelBtn" type="button">Bỏ chọn hết</button>
+        </p>
+        <p style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:8px 0">
+          <span>Chọn ngẫu nhiên trong các câu đang hiện:</span>
+          <label>Phần I <input type="number" id="qbRnd1" min="0" max="200" placeholder="số câu" style="width:72px"></label>
+          <label>Phần II <input type="number" id="qbRnd2" min="0" max="200" placeholder="số câu" style="width:72px"></label>
+          <label>Phần III <input type="number" id="qbRnd3" min="0" max="200" placeholder="số câu" style="width:72px"></label>
+          <button class="btn secondary small" id="qbRandomBtn" type="button">🎲 Chọn ngẫu nhiên</button>
+        </p>
+        <p style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0">
+          <input type="text" id="qbAsmTitle" placeholder="Tên đề, ví dụ: Đề luyện tập Chương 1 — Hóa 12" style="flex:2;min-width:220px">
+          <input type="text" id="qbAsmId" placeholder="ID đề (để trống = tự tạo từ tên)" style="flex:1;min-width:160px">
+        </p>
+        <p style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:8px 0">
+          <label>Thời gian <input type="number" id="qbAsmDur" value="50" min="1" max="600" style="width:70px"> phút</label>
+          <label>Mã đề khi xuất Word <input type="number" id="qbAsmCode" value="101" min="1" max="9999" style="width:76px"></label>
+          <button class="btn small" id="qbAssembleBtn" type="button">🧩 Tạo đề thi online</button>
+          <button class="btn secondary small" id="qbExportBtn" type="button">⬇ Xuất Word in giấy (.zip)</button>
+        </p>
+        <p id="qbAsmMsg"></p>
+      </div>
     </div>
     </div><!-- /tabBank -->
 
