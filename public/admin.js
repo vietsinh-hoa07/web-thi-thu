@@ -2704,6 +2704,7 @@ let qbSummaries = null; // null = chưa tải
 let qbCategory = ''; // mục đang xem, '' = tất cả
 let qbEditId = null;
 let qbEditImages = null; // giữ trường hình của câu đang sửa để lưu không làm mất hình
+let qbSel = new Set(); // các câu đã tích chọn để ráp đề (đợt 2)
 
 function qbEffCat(r) {
   return r.category || (r.grade === '10' ? 'lop10' : r.grade === '11' ? 'lop11' : r.grade === '12' ? 'lop12' : '');
@@ -2780,16 +2781,19 @@ function renderQBank() {
       </div>
       <div style="margin:6px 0">${esc(r.snippet)}${r.snippet.length >= 160 ? '…' : ''}</div>
       <div class="muted" style="font-size:13px">Đáp án: <b>${esc(r.answer)}</b>${r.source ? ` • Nguồn: ${esc(r.source)}` : ''}</div>
-      <div style="margin-top:6px;display:flex;gap:6px">
+      <div style="margin-top:6px;display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+        <label style="display:flex;align-items:center;gap:4px;font-size:13px;cursor:pointer"><input type="checkbox" ${qbSel.has(r.id) ? 'checked' : ''} onchange="qbToggleSel('${r.id}', this.checked)" style="width:17px;height:17px"> Chọn ráp đề</label>
         <button class="btn secondary small" onclick="qbEdit('${r.id}')">✏️ Sửa</button>
         <button class="btn secondary small" style="color:#b91c1c" onclick="qbDelete('${r.id}')">🗑 Xoá</button>
       </div>
     </div>`).join('') || '<p class="muted">Chưa có câu nào trong mục này. Hãy nạp câu từ một đề có sẵn hoặc file Word ở phía trên.</p>';
+  qbRenderSelInfo();
 }
 window.qbDelete = async (id) => {
   if (!confirm('Xoá câu này khỏi ngân hàng?')) return;
   try {
     await api('/api/admin/qbank/' + encodeURIComponent(id), { method: 'DELETE' });
+    qbSel.delete(id);
     qbSummaries = (qbSummaries || []).filter((r) => r.id !== id);
     renderQbCats();
     renderQBank();
@@ -2968,4 +2972,105 @@ $('qbAiTagBtn').addEventListener('click', async () => {
   } catch (e) { alert(e.message); }
   btn.disabled = false;
   btn.textContent = old;
+});
+
+// ===== Ngân hàng câu hỏi đợt 2: chọn câu → ráp đề online / xuất Word =====
+function qbSelectedIds() {
+  return (qbSummaries || []).filter((r) => qbSel.has(r.id)).map((r) => r.id);
+}
+function qbRenderSelInfo() {
+  const el = $('qbSelInfo');
+  if (!el) return;
+  const sel = (qbSummaries || []).filter((r) => qbSel.has(r.id));
+  if (!sel.length) {
+    el.textContent = 'Chưa chọn câu nào — tích ô “Chọn ráp đề” ở mỗi câu phía trên, hoặc dùng các nút chọn nhanh dưới đây.';
+    return;
+  }
+  const c = { p1: 0, p2: 0, p3: 0 };
+  for (const r of sel) c[r.type] = (c[r.type] || 0) + 1;
+  el.textContent = `Đã chọn ${sel.length} câu (Phần I: ${c.p1} • Phần II: ${c.p2} • Phần III: ${c.p3}).`;
+}
+window.qbToggleSel = (id, on) => {
+  if (on) qbSel.add(id); else qbSel.delete(id);
+  qbRenderSelInfo();
+};
+$('qbPickFilteredBtn').addEventListener('click', () => {
+  for (const r of qbFiltered()) qbSel.add(r.id);
+  renderQBank();
+  qbRenderSelInfo();
+});
+$('qbClearSelBtn').addEventListener('click', () => {
+  qbSel.clear();
+  renderQBank();
+  qbRenderSelInfo();
+});
+$('qbRandomBtn').addEventListener('click', () => {
+  const want = { p1: parseInt($('qbRnd1').value, 10) || 0, p2: parseInt($('qbRnd2').value, 10) || 0, p3: parseInt($('qbRnd3').value, 10) || 0 };
+  if (!want.p1 && !want.p2 && !want.p3) { alert('Hãy nhập số câu muốn chọn ngẫu nhiên cho ít nhất một phần.'); return; }
+  const pool = qbFiltered();
+  qbSel = new Set();
+  const short = [];
+  for (const t of ['p1', 'p2', 'p3']) {
+    if (!want[t]) continue;
+    const arr = pool.filter((r) => r.type === t);
+    for (let i = arr.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [arr[i], arr[j]] = [arr[j], arr[i]]; }
+    if (arr.length < want[t]) short.push(`Phần ${t === 'p1' ? 'I' : t === 'p2' ? 'II' : 'III'} chỉ có ${arr.length} câu đang hiện (bạn xin ${want[t]})`);
+    for (const r of arr.slice(0, want[t])) qbSel.add(r.id);
+  }
+  renderQBank();
+  qbRenderSelInfo();
+  const msg = $('qbAsmMsg');
+  msg.className = short.length ? 'err' : 'ok';
+  msg.textContent = short.length ? ('Đã chọn được ' + qbSel.size + ' câu. Lưu ý: ' + short.join('; ') + '.') : `Đã chọn ngẫu nhiên ${qbSel.size} câu ✔`;
+});
+function qbAsmPayload() {
+  return {
+    ids: qbSelectedIds(),
+    title: $('qbAsmTitle').value.trim(),
+    id: $('qbAsmId').value.trim(),
+    durationMinutes: parseInt($('qbAsmDur').value, 10) || 50,
+    code: parseInt($('qbAsmCode').value, 10) || 101,
+  };
+}
+$('qbAssembleBtn').addEventListener('click', async () => {
+  const msg = $('qbAsmMsg');
+  const payload = qbAsmPayload();
+  if (!payload.ids.length) { msg.className = 'err'; msg.textContent = 'Chưa chọn câu nào để ráp đề.'; return; }
+  if (!payload.title) { msg.className = 'err'; msg.textContent = 'Hãy nhập tên đề.'; return; }
+  const btn = $('qbAssembleBtn');
+  btn.disabled = true;
+  msg.className = 'muted'; msg.textContent = 'Đang tạo đề…';
+  try {
+    const r = await api('/api/admin/qbank/assemble', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    msg.className = 'ok';
+    msg.innerHTML = `Đã tạo đề <b>${esc(r.exam.title)}</b> (Phần I: ${r.exam.counts.p1} • Phần II: ${r.exam.counts.p2} • Phần III: ${r.exam.counts.p3}). Link cho học sinh: <b>${esc(location.origin + r.link)}</b>. Đề đang ${r.exam.active ? 'MỞ' : 'TẮT'} — chỉnh thêm (lịch mở, đảo đề, phân lớp…) ở tab Cài đặt đề.`;
+    if (typeof loadExams === 'function') loadExams().catch(() => {});
+  } catch (e) { msg.className = 'err'; msg.textContent = 'Tạo đề thất bại: ' + e.message; }
+  btn.disabled = false;
+});
+$('qbExportBtn').addEventListener('click', async () => {
+  const msg = $('qbAsmMsg');
+  const payload = qbAsmPayload();
+  if (!payload.ids.length) { msg.className = 'err'; msg.textContent = 'Chưa chọn câu nào để xuất.'; return; }
+  const btn = $('qbExportBtn');
+  btn.disabled = true;
+  msg.className = 'muted'; msg.textContent = 'Đang tạo file Word…';
+  try {
+    const resp = await fetch('/api/admin/qbank/export-word', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    if (!resp.ok) {
+      const d = await resp.json().catch(() => ({}));
+      throw new Error(d.error || 'Không xuất được file');
+    }
+    const blob = await resp.blob();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'de-tu-ngan-hang.zip';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    msg.className = 'ok';
+    msg.textContent = `Đã xuất file zip gồm đề mã ${payload.code} (file de-${payload.code}.docx) và bang-dap-an.docx ✔`;
+  } catch (e) { msg.className = 'err'; msg.textContent = 'Xuất file thất bại: ' + e.message; }
+  btn.disabled = false;
 });
