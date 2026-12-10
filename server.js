@@ -6396,6 +6396,93 @@ const handler = async (req, res) => {
             return send(res, e.aiStatus || 502, { error: e.message });
           }
         }
+        // Đợt 2: ráp các câu đã chọn thành một đề. Hình của từng câu được chép
+        // sang bucket của đề mới với tên file img-<số> để không đụng nhau.
+        async function qbAssemble(ids, examId) {
+          const byId = new Map(own.map((r) => [r.id, r]));
+          const recs = [];
+          for (const id of Array.isArray(ids) ? ids.slice(0, 200) : []) {
+            const r = byId.get(String(id));
+            if (r && !recs.includes(r)) recs.push(r);
+          }
+          if (!recs.length) return null;
+          const bucket = {};
+          let imgN = 0;
+          const parts = { part1: [], part2: [], part3: [] };
+          for (const rec of recs) {
+            const q = JSON.parse(JSON.stringify(rec.q || {}));
+            const list = [];
+            if (q.image) list.push(q.image);
+            if (Array.isArray(q.images)) list.push(...q.images);
+            const refs = [];
+            if (list.length) {
+              const srcBucket = await loadExamImagesFor(rec.id).catch(() => ({}));
+              for (const ref of list) {
+                const m = String(ref).match(/^\/img-upload\/[a-z0-9-]+\/([a-z0-9-]+\.[a-z]+)$/i);
+                if (m && srcBucket[m[1]]) {
+                  const name = 'img-' + (++imgN) + '.' + m[1].split('.').pop().toLowerCase();
+                  bucket[name] = srcBucket[m[1]];
+                  refs.push('/img-upload/' + examId + '/' + name);
+                } else if (String(ref).startsWith('/img/')) {
+                  refs.push(String(ref)); // hình tĩnh đóng gói sẵn trong web, giữ nguyên đường dẫn
+                }
+              }
+            }
+            delete q.image; delete q.images;
+            if (refs.length) q.images = refs;
+            if (rec.type === 'p1') parts.part1.push(q);
+            else if (rec.type === 'p2') parts.part2.push(q);
+            else parts.part3.push(q);
+          }
+          return { parts, bucket };
+        }
+        if (req.method === 'POST' && p === '/api/admin/qbank/assemble') {
+          const body = await readBody(req);
+          const title = String((body && body.title) || '').trim().slice(0, 200);
+          if (!title) return send(res, 400, { error: 'Hãy nhập tên đề' });
+          const examId = slugifyId(String((body && body.id) || '') || title);
+          if (!examId) return send(res, 400, { error: 'Tên đề chưa hợp lệ để tạo ID — hãy tự đặt ID đề khác' });
+          const built = await qbAssemble(body && body.ids, examId);
+          if (!built) return send(res, 400, { error: 'Chưa chọn câu nào (hoặc các câu đã chọn không còn trong ngân hàng)' });
+          const exams = await loadExams();
+          if (exams.some((e) => e.id === examId)) return send(res, 409, { error: 'Đã có đề với ID ' + examId + ' — hãy đổi tên đề hoặc đặt ID khác' });
+          const dur = parseInt(body && body.durationMinutes, 10);
+          const exam = { id: examId, title, subject: 'Hóa học', durationMinutes: dur > 0 && dur <= 600 ? dur : 50, ownerId: me.id, active: !AI_CONFIGURED, createdAt: new Date().toISOString(), ...built.parts };
+          const errs = validateExam(exam);
+          if (errs.length) return send(res, 400, { error: errs.join('; ') });
+          const settings = normalizeAnswerSettings(exam);
+          exam.showAnswers = settings.showAnswers;
+          if (settings.answersAt) exam.answersAt = settings.answersAt; else delete exam.answersAt;
+          exams.push(exam);
+          await saveExams(exams);
+          if (Object.keys(built.bucket).length) await saveExamImagesFor(examId, built.bucket).catch(() => {});
+          return send(res, 200, { ok: true, exam: { id: exam.id, title: exam.title, active: exam.active, counts: { p1: exam.part1.length, p2: exam.part2.length, p3: exam.part3.length } }, link: '/thi/' + examId });
+        }
+        if (req.method === 'POST' && p === '/api/admin/qbank/export-word') {
+          const body = await readBody(req);
+          const title = String((body && body.title) || '').trim().slice(0, 200) || 'Đề từ ngân hàng câu hỏi';
+          const tempId = 'qbx-' + crypto.randomUUID().slice(0, 8);
+          const built = await qbAssemble(body && body.ids, tempId);
+          if (!built) return send(res, 400, { error: 'Chưa chọn câu nào (hoặc các câu đã chọn không còn trong ngân hàng)' });
+          const dur = parseInt(body && body.durationMinutes, 10);
+          const exam = { id: tempId, title, subject: 'Hóa học', durationMinutes: dur > 0 && dur <= 600 ? dur : 50, ...built.parts };
+          const code = Math.min(9999, Math.max(1, parseInt(body && body.code, 10) || 101));
+          const toVariantQ = (q, part) => {
+            const images = shImagesOf(q);
+            if (part === 'p1') return { question: q.question, options: ['A', 'B', 'C', 'D'].map((L) => (q.options || {})[L] ?? ''), answer: q.answer, images };
+            if (part === 'p2') return { question: q.question, items: q.items || [], images };
+            return { question: q.question, answer: q.answer, images };
+          };
+          const variant = { code, part1: exam.part1.map((q) => toVariantQ(q, 'p1')), part2: exam.part2.map((q) => toVariantQ(q, 'p2')), part3: exam.part3.map((q) => toVariantQ(q, 'p3')), part4: [] };
+          const files = [
+            { name: 'de-' + code + '.docx', data: await buildExamDocx(exam, variant, { [tempId]: built.bucket }) },
+            { name: 'bang-dap-an.docx', data: buildKeyDocx(exam, [variant]) },
+          ];
+          const zip = zipBuffers(files);
+          await bumpUsage(me.id, 'shuffles');
+          res.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename="de-tu-ngan-hang.zip"', 'Content-Length': zip.length });
+          return res.end(zip);
+        }
         if (req.method === 'POST' && p === '/api/admin/qbank') {
           const body = await readBody(req);
           const type = ['p1', 'p2', 'p3'].includes(body.type) ? body.type : null;
