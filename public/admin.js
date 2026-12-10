@@ -3052,7 +3052,7 @@ $('qbAssembleBtn').addEventListener('click', async () => {
     const r = await api('/api/admin/qbank/assemble', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
     msg.className = 'ok';
     msg.innerHTML = `Đã tạo đề <b>${esc(r.exam.title)}</b> (Phần I: ${r.exam.counts.p1} • Phần II: ${r.exam.counts.p2} • Phần III: ${r.exam.counts.p3}). Link cho học sinh: <b>${esc(location.origin + r.link)}</b>. Đề đang ${r.exam.active ? 'MỞ' : 'TẮT'} — chỉnh thêm (lịch mở, đảo đề, phân lớp…) ở tab Cài đặt đề.`;
-    if (typeof loadExams === 'function') loadExams().catch(() => {});
+    try { examsCache = await api('/api/admin/exams?fresh=1'); renderExams(); } catch { /* giữ danh sách cũ */ }
   } catch (e) { msg.className = 'err'; msg.textContent = 'Tạo đề thất bại: ' + e.message; }
   btn.disabled = false;
 });
