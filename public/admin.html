@@ -240,6 +240,14 @@
       <p id="qbImpMsg"></p>
       <h4>Các mục của ngân hàng</h4>
       <div id="qbCats" style="display:flex;gap:6px;flex-wrap:wrap"></div>
+      <p class="muted">Ấn vào một mục ở trên, danh sách câu của mục đó sẽ mở trong một cửa sổ riêng — xem, lọc, sửa, gắn nhãn và ráp đề ngay trong cửa sổ đó, xong ấn Đóng để quay lại.</p>
+    </div>
+    <div id="qbModal" style="display:none;position:fixed;inset:0;background:rgba(2,32,54,.55);z-index:1200;overflow:auto">
+    <div style="background:#fff;max-width:880px;margin:14px auto;border-radius:12px;padding:0 16px 16px;box-shadow:0 10px 40px rgba(0,0,0,.35)">
+      <div style="position:sticky;top:0;background:#fff;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 0 8px;border-bottom:1px solid #e2e8f0;z-index:2">
+        <h3 id="qbModalTitle" style="margin:0">🏦 Danh sách câu hỏi</h3>
+        <button class="btn small" id="qbModalCloseBtn" type="button">✖ Đóng</button>
+      </div>
       <h4>Tìm và lọc câu</h4>
       <div style="display:flex;gap:6px;flex-wrap:wrap">
         <select id="qbFilterLesson" style="flex:2;min-width:160px"><option value="">Tất cả bài</option></select>
@@ -283,6 +291,7 @@
       </div>
       <div id="qbEditBox" style="display:none;border:1px solid #bbf7d0;background:#f0fdf4;border-radius:8px;padding:10px 14px;margin:10px 0"></div>
       <div id="qbList"></div>
+    </div>
     </div>
     </div><!-- /tabBank -->
 
