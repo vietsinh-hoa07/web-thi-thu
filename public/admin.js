@@ -349,11 +349,15 @@ window.clearOpenSchedule = async (id) => {
   } catch (e) { await resyncExamsAndNote(id, 'Lỗi: ' + e.message + ' (Danh sách đã tự cập nhật lại trạng thái mới nhất.)'); }
 };
 
-// ----- Đặt lịch tự tắt đề (nút đặt ngay sau nút hẹn giờ mở đề) -----
+// ----- Đặt lịch tự tắt đề: chọn xong ngày giờ là TỰ LƯU (bạn chốt
+// 12/12/2026, không còn nút "Đặt lịch tắt"); xoá trắng ô = huỷ lịch. -----
 window.saveCloseSchedule = async (id) => {
   const v = $('closeAt_' + id).value;
-  const msg = $('closeMsg_' + id);
-  if (!v) { msg.textContent = 'Hãy chọn ngày giờ tắt đề.'; msg.className = 'muted'; msg.style.opacity = '1'; return; }
+  if (!v) {
+    const cur = (examsCache || []).find((x) => x.id === id);
+    if (cur && cur.closeAt) return clearCloseSchedule(id);
+    return;
+  }
   try {
     const res = await api('/api/admin/exams/' + id + '/close-schedule', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -894,8 +898,7 @@ function renderExams() {
       </div>`}${e.active ? `
       <div class="set-row">
         <span class="set-label">⏰ Lịch tắt đề:</span>
-        <input type="datetime-local" id="closeAt_${e.id}" value="${toLocalInput(e.closeAt)}" style="margin:0">
-        <button class="btn secondary small" onclick="saveCloseSchedule('${e.id}')">Đặt lịch tắt</button>
+        <input type="datetime-local" id="closeAt_${e.id}" value="${toLocalInput(e.closeAt)}" onchange="saveCloseSchedule('${e.id}')" style="margin:0">
         ${e.closeAt ? `<button class="btn secondary small" onclick="clearCloseSchedule('${e.id}')">Huỷ lịch</button>` : ''}
         <span class="muted" id="closeMsg_${e.id}"></span>
       </div>` : ''}${e.part4Count ? `
