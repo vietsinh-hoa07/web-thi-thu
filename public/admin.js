@@ -853,9 +853,7 @@ function renderExams() {
       <div onclick="toggleExamCard('${e.id}', this)" style="cursor:pointer;display:flex;align-items:flex-start;gap:6px">${bulkMode ? `<input type="checkbox" class="bulk-check" data-bulk="${e.id}" ${selectedExams.has(e.id) ? 'checked' : ''} onclick="event.stopPropagation()" onchange="bulkToggleExam('${e.id}', this.checked)" style="width:20px;height:20px;flex:none;margin:2px 0 0" title="Tích để xoá hàng loạt">` : ''}<span style="flex:1"><b>${esc(e.title)}</b> ${e.active ? '<span class="ok">● Đang mở</span>' : '<span class="err">● Đang tắt</span>'}${!e.active && e.openAt ? ` <span class="muted">⏰ Sẽ mở lúc ${new Date(e.openAt).toLocaleString('vi-VN')}</span>` : ''}${e.active && e.closeAt ? ` <span class="muted">⏰ Sẽ tắt lúc ${new Date(e.closeAt).toLocaleString('vi-VN')}</span>` : ''}</span><span class="muted exam-chev">${expandedExams.has(e.id) ? '▾' : '▸'}</span></div>
       <div id="examBody_${e.id}" style="${expandedExams.has(e.id) ? '' : 'display:none'}">
       <span class="muted">${esc(e.subject || '')} • ${esc(e.grade || '')} • Mã: ${esc(e.code || '')} • ${e.durationMinutes} phút • ${e.submissionCount} bài nộp</span><br>
-      <span class="muted">Link thi: <a href="/thi/${e.id}" target="_blank">${link(e)}</a></span><br>
-      <span class="muted">Xem đáp án của học sinh: <b>${esc(ansModeLabel(e))}</b></span><br>
-      <span class="muted">Đảo đề: <b>${e.shuffle ? 'Đang bật' : 'Đang tắt'}</b></span>${aiStatus.configured ? aiSummaryLine(e) : ''}
+      <span class="muted">👥 Học sinh đang thi: <b data-taking="${e.id}">${e.takingNow || 0}</b></span>${aiStatus.configured ? aiSummaryLine(e) : ''}
       <div class="flex" style="margin-top:6px">
         ${aiStatus.configured ? `<button class="btn ai-btn small" id="aiBtn_${e.id}" onclick="runAiReview('${e.id}')">🤖 Duyệt bằng AI</button>` : ''}
         ${aiStatus.configured && e.aiReview ? `<button class="btn secondary small" onclick="toggleAiReport('${e.id}')">Xem báo cáo</button>` : ''}
@@ -916,7 +914,7 @@ function renderExams() {
         <span class="muted">III</span><input type="text" inputmode="decimal" id="ps3_${e.id}" value="${fmtPs(psDefaults(e).p3)}" style="max-width:60px;margin:0">
         <span class="muted">IV</span><input type="text" inputmode="decimal" id="ps4_${e.id}" value="${fmtPs(psDefaults(e).p4)}" style="max-width:60px;margin:0">
         <button class="btn secondary small" onclick="savePartScores('${e.id}')">Lưu điểm</button>
-        <span class="muted" id="psMsg_${e.id}">${e.partScores ? 'Tổng 4 phần = 10 ✓ — web tự chia đều trong từng phần khi chấm' : (e.part4Count ? '⚠️ Chưa phân bổ: nhập điểm 4 phần, tổng đúng 10 thì mới mở đề được' : 'Chưa đặt: đang chấm theo mặc định (Phần I/III 0,25 điểm/câu, Phần II tối đa 1 điểm/câu). Muốn đổi thang điểm thì nhập điểm từng phần, tổng đúng 10 rồi bấm Lưu điểm.')}</span>
+        <span class="muted" id="psMsg_${e.id}">${!e.partScores && e.part4Count ? '⚠️ Chưa phân bổ: nhập điểm 4 phần, tổng đúng 10 thì mới mở đề được' : ''}</span>
       </div>
       <div class="set-row">
         <span class="set-label">🔑 Mã HS:</span>
@@ -937,6 +935,20 @@ function renderExams() {
     </div>`).join('') : '<p>Chưa có đề nào.</p>';
   updateBulkBar();
 }
+// Cập nhật số học sinh đang thi trên thẻ đề mỗi 20 giây (chỉ khi đang xem
+// tab Cài đặt đề) để giáo viên theo dõi trực tiếp, không phải tải lại trang.
+setInterval(async () => {
+  const tab = $('tabSettings');
+  if (!tab || tab.style.display === 'none' || document.hidden) return;
+  if (!document.querySelector('[data-taking]')) return;
+  try {
+    const counts = await api('/api/admin/taking');
+    document.querySelectorAll('[data-taking]').forEach((el) => {
+      const n = counts[el.getAttribute('data-taking')] || 0;
+      if (el.textContent !== String(n)) el.textContent = String(n);
+    });
+  } catch { /* giữ số cũ */ }
+}, 20000);
 window.copyLink = (id) => {
   const url = `${location.origin}/thi/${id}`;
   navigator.clipboard.writeText(url).then(() => alert('Đã copy link: ' + url)).catch(() => prompt('Copy link này:', url));
