@@ -288,6 +288,46 @@ async function loadExamsFresh() {
   try { return JSON.parse(raw); } catch { return []; }
 }
 const loadExamsActivatedFresh = async () => activateDueExams(await loadExamsFresh());
+
+// Học sinh ĐANG THI (bạn yêu cầu 12/12/2026): trang thi gửi nhịp tim mỗi
+// ~25 giây khi học sinh đang làm bài; mỗi lượt thi là một field trong hash
+// presence, giá trị là mốc thời gian nhịp gần nhất. "Đang thi" = field có
+// nhịp trong 70 giây gần nhất; field cũ tự bị dọn khi đếm. Chỉ lưu mã phiên
+// ngẫu nhiên do trình duyệt học sinh tự sinh — không họ tên, không lớp.
+const REDIS_PRESENCE_KEY = 'web-thi-thu:presence';
+const PRESENCE_TTL_MS = 70000;
+const presenceMem = new Map(); // backend file (chạy local)
+async function presenceBeat(examId, sid) {
+  const field = examId + '\n' + sid;
+  if (USE_REDIS) await redisCmd('HSET', REDIS_PRESENCE_KEY, field, String(Date.now()));
+  else presenceMem.set(field, Date.now());
+}
+async function presenceLeave(examId, sid) {
+  if (!sid) return;
+  const field = examId + '\n' + sid;
+  if (USE_REDIS) await redisHDel(REDIS_PRESENCE_KEY, [field]);
+  else presenceMem.delete(field);
+}
+async function presenceCounts() {
+  const now = Date.now();
+  const counts = {};
+  const stale = [];
+  const eat = (field, ts) => {
+    if (now - ts <= PRESENCE_TTL_MS) {
+      const id = field.split('\n')[0];
+      counts[id] = (counts[id] || 0) + 1;
+    } else stale.push(field);
+  };
+  if (USE_REDIS) {
+    const res = await redisCmd('HGETALL', REDIS_PRESENCE_KEY);
+    if (Array.isArray(res)) for (let i = 0; i + 1 < res.length; i += 2) eat(res[i], Number(res[i + 1]) || 0);
+    if (stale.length) redisHDel(REDIS_PRESENCE_KEY, stale).catch(() => {});
+  } else {
+    for (const [f, ts] of presenceMem) eat(f, ts);
+    for (const f of stale) presenceMem.delete(f);
+  }
+  return counts;
+}
 // ---------- Kho bài nộp ----------
 // Đọc tất cả bài nộp (mảng, thứ tự nộp tăng dần theo submittedAt như trước).
 // Redis: đọc từ hash "web-thi-thu:subs" (HGETALL). Thứ tự field của hash
@@ -5903,6 +5943,18 @@ const handler = async (req, res) => {
       if (preview) pub.preview = true;
       return send(res, 200, pub);
     }
+    if (req.method === 'POST' && p === '/api/presence') {
+      // Nhịp tim "đang thi" từ trang thi. Chỉ ghi nhận khi đề tồn tại và
+      // đang mở; còn lại trả ok lặng lẽ để trang thi không phải xử lí lỗi.
+      const body = await readBody(req, 4096);
+      const examId = String(body.examId || '');
+      const sid = String(body.sid || '');
+      if (/^[a-z0-9-]{1,80}$/.test(examId) && /^[a-z0-9]{8,40}$/.test(sid)) {
+        const exam = (await loadExamsActivated()).find((e) => e.id === examId);
+        if (exam && exam.active !== false) await presenceBeat(examId, sid).catch(() => {});
+      }
+      return send(res, 200, { ok: true });
+    }
     if (req.method === 'POST' && p === '/api/submit') {
       // Giới hạn body nâng lên 16 MB vì bài tự luận Phần IV có thể kèm ảnh
       // chụp bài làm dạng base64 (trang thi đã nén ảnh trước khi gửi)
@@ -5984,6 +6036,8 @@ const handler = async (req, res) => {
       // Lưu đúng MỘT bài nộp (HSET một field trên Redis) — không đọc–ghi cả
       // tập hợp nên nhiều học sinh nộp cùng một tích tắc cũng không mất bài.
       await addSub(sub);
+      // Nộp xong thì rời khỏi danh sách "đang thi" ngay (không chờ hết hạn nhịp).
+      presenceLeave(exam.id, String(body.sid || '')).catch(() => {});
       // Chỉ kèm đáp án + chi tiết đúng/sai khi giáo viên đã mở xem đáp án cho
       // đề này (chế độ "immediate", hoặc "scheduled" đã tới giờ mở) VÀ điểm
       // của chính bài nộp này đạt ngưỡng tối thiểu giáo viên cài (nếu có).
@@ -6581,10 +6635,21 @@ const handler = async (req, res) => {
         return send(res, 200, { ok: true });
       }
 
-      if (req.method === 'GET' && p === '/api/admin/exams')
+      if (req.method === 'GET' && p === '/api/admin/taking') {
+        // Số học sinh đang thi từng đề của chính giáo viên đang đăng nhập —
+        // trang quản lý hỏi lại mỗi 20 giây để cập nhật thẻ đề trực tiếp.
+        const counts = await presenceCounts().catch(() => ({}));
+        const mine = {};
+        for (const e of await loadExamsActivated()) if (canManage(e)) mine[e.id] = counts[e.id] || 0;
+        return send(res, 200, mine);
+      }
+
+      if (req.method === 'GET' && p === '/api/admin/exams') {
+        const taking = await presenceCounts().catch(() => ({}));
         return send(res, 200, (await (url.searchParams.get('fresh') === '1' ? loadExamsActivatedFresh() : loadExamsActivated()))
           .filter((e) => canManage(e))
-          .map((e) => ({ ...examSummary(e, subs), ownerId: ownerOf(e), aiReview: aiReviewSummary(e) })));
+          .map((e) => ({ ...examSummary(e, subs), ownerId: ownerOf(e), aiReview: aiReviewSummary(e), takingNow: taking[e.id] || 0 })));
+      }
 
       if (req.method === 'POST' && p === '/api/admin/exams') {
         // Giới hạn body nâng lên 32 MB cho riêng endpoint này vì file Word
