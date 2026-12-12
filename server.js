@@ -275,10 +275,10 @@ async function activateDueExams(exams) {
   if (changed) await saveExams(exams);
   return exams;
 }
-// Đề tự tắt theo lịch: học sinh đã vào làm trước giờ tắt vẫn được nộp
-// bài trong khoảng ân hạn bằng đúng thời lượng đề kể từ giờ tắt (bạn
-// chốt 13/12/2026) — vào trước hạn 1 phút vẫn đủ thời gian làm hết bài.
-// Giáo viên tắt tay thì closedAt bị xoá, không có ân hạn.
+// Đề tắt (theo lịch hay giáo viên tắt tay): học sinh đã vào làm trước
+// giờ tắt vẫn được nộp bài trong khoảng ân hạn bằng đúng thời lượng đề
+// kể từ giờ tắt (bạn chốt 13/12/2026) — vào trước hạn 1 phút vẫn đủ
+// thời gian làm hết bài. Học sinh mới vào sau giờ tắt không mở được đề.
 function inCloseGrace(exam, now = Date.now()) {
   if (!exam || exam.active !== false || !exam.closedAt) return false;
   const t = new Date(exam.closedAt).getTime();
@@ -5973,8 +5973,8 @@ const handler = async (req, res) => {
       let exam = (await loadExamsActivated()).find((e) => e.id === body.examId);
       if (!exam) exam = (await loadExamsActivatedFresh()).find((e) => e.id === body.examId);
       if (!exam) return send(res, 404, { error: 'Không tìm thấy đề' });
-      // Đề tự tắt theo lịch mà học sinh đã vào làm trước giờ tắt thì vẫn
-      // nộp được trong khoảng ân hạn; tắt tay hoặc quá ân hạn thì chặn.
+      // Đề đã tắt (theo lịch hay tắt tay) mà học sinh vào làm trước giờ
+      // tắt thì vẫn nộp được trong khoảng ân hạn; quá ân hạn thì chặn.
       if (exam.active === false && !inCloseGrace(exam)) return send(res, 403, { error: 'Đề đang tắt' });
       // Đề bật mã học sinh: họ tên + lớp lấy từ mã (chống nhập hộ), bỏ qua
       // họ tên học sinh tự gõ gửi kèm.
@@ -7158,7 +7158,10 @@ const handler = async (req, res) => {
           // cho học sinh — tránh tổng điểm cuối vượt thang 10.
           if (body.active === true && Array.isArray(exam.part4) && exam.part4.length && !partScoresOf(exam))
             return send(res, 400, { error: 'Đề có Phần IV tự luận: thầy/cô nhập điểm cho 4 phần (tổng đúng 10) ở mục "Điểm từng phần" trong thẻ của đề này trước khi mở đề' });
-          exam.active = body.active; exam.openAt = null; exam.closeAt = null; exam.closedAt = null;
+          exam.active = body.active; exam.openAt = null; exam.closeAt = null;
+          // Tắt tay cũng ghi mốc tắt để học sinh đã vào làm trước đó vẫn
+          // nộp được trong khoảng ân hạn (bạn chốt 13/12/2026).
+          exam.closedAt = body.active ? null : new Date().toISOString();
         }
         await saveExams(exams);
         // Đổi phân bổ điểm (đặt mới hay xoá) thì chấm lại ngay toàn bộ
