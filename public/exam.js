@@ -884,9 +884,20 @@ document.getElementById('examForm').addEventListener('submit', (ev) => {
     scrollToFirstMissing(a);
     return;
   }
+  // Nộp khi mới dùng không quá 2/3 thời gian thì cảnh báo kiểm tra lại
+  // bài trước khi nộp (bạn chốt 12/12/2026) — vẫn cho nộp nếu em xác nhận.
+  let text = 'Em có chắc muốn nộp bài không?';
+  if (!previewMode && attemptDeadline && exam) {
+    const totalSec = exam.durationMinutes * 60;
+    const remain = Math.max(0, Math.round((attemptDeadline - Date.now()) / 1000));
+    const used = totalSec - remain;
+    if (used <= (totalSec * 2) / 3) {
+      text = `⚠️ Em mới làm ${Math.floor(used / 60)} phút trong ${exam.durationMinutes} phút, còn ${Math.ceil(remain / 60)} phút nữa.\n\nNộp sớm dễ sai sót — em nên kiểm tra lại bài trước khi nộp.\n\nVẫn nộp bài chứ?`;
+    }
+  }
   // Hộp confirm của trình duyệt có thể làm cửa sổ mất focus — không tính là rời tab
   uiPromptOpen = true;
-  const ok = confirm('Em có chắc muốn nộp bài không?');
+  const ok = confirm(text);
   uiPromptOpen = false;
   if (ok) submitExam(false);
 });
