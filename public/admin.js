@@ -322,10 +322,24 @@ async function resyncExamsAndNote(id, note) {
   if (el && note) { el.textContent = note; el.className = 'err'; el.style.opacity = '1'; }
 }
 
+// Lịch mở đề: chọn xong ngày giờ là TỰ LƯU (bạn chốt 12/12/2026, không
+// còn nút "Đặt lịch mở"); xoá trắng ô = huỷ lịch. Giờ mở ở quá khứ bị
+// chặn như lịch tắt — gõ tay sinh giá trị trung gian quá khứ sẽ mở đề ngay.
 window.saveOpenSchedule = async (id) => {
   const v = $('openAt_' + id).value;
-  const msg = $('openMsg_' + id);
-  if (!v) { msg.textContent = 'Hãy chọn ngày giờ mở đề.'; msg.className = 'muted'; msg.style.opacity = '1'; return; }
+  if (!v) {
+    const cur = (examsCache || []).find((x) => x.id === id);
+    if (cur && cur.openAt) return clearOpenSchedule(id);
+    return;
+  }
+  if (new Date(v).getTime() <= Date.now()) {
+    const msg = $('openMsg_' + id);
+    msg.textContent = 'Giờ mở phải ở tương lai — chưa lưu.';
+    msg.className = 'err'; msg.style.opacity = '1';
+    const cur = (examsCache || []).find((x) => x.id === id);
+    $('openAt_' + id).value = toLocalInput(cur && cur.openAt);
+    return;
+  }
   try {
     const res = await api('/api/admin/exams/' + id + '/open-schedule', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -902,8 +916,7 @@ function renderExams() {
       </div>${e.active ? '' : `
       <div class="set-row">
         <span class="set-label">⏰ Lịch mở đề:</span>
-        <input type="datetime-local" id="openAt_${e.id}" value="${toLocalInput(e.openAt)}" style="margin:0">
-        <button class="btn secondary small" onclick="saveOpenSchedule('${e.id}')">Đặt lịch mở</button>
+        <input type="datetime-local" id="openAt_${e.id}" value="${toLocalInput(e.openAt)}" onchange="saveOpenSchedule('${e.id}')" style="margin:0">
         ${e.openAt ? `<button class="btn secondary small" onclick="clearOpenSchedule('${e.id}')">Huỷ lịch</button>` : ''}
         <span class="muted" id="openMsg_${e.id}"></span>
       </div>`}${e.active ? `
