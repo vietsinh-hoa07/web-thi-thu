@@ -358,6 +358,17 @@ window.saveCloseSchedule = async (id) => {
     if (cur && cur.closeAt) return clearCloseSchedule(id);
     return;
   }
+  if (new Date(v).getTime() <= Date.now()) {
+    // Gõ tay ngày giờ có thể sinh giá trị trung gian ở quá khứ (vd năm
+    // 0002 khi mới gõ chữ số đầu) — tự lưu giá trị đó sẽ tắt đề ngay.
+    // Chặn lại: báo lỗi và trả ô về lịch hiện tại, không lưu.
+    const msg = $('closeMsg_' + id);
+    msg.textContent = 'Giờ tắt phải ở tương lai — chưa lưu.';
+    msg.className = 'err'; msg.style.opacity = '1';
+    const cur = (examsCache || []).find((x) => x.id === id);
+    $('closeAt_' + id).value = toLocalInput(cur && cur.closeAt);
+    return;
+  }
   try {
     const res = await api('/api/admin/exams/' + id + '/close-schedule', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
