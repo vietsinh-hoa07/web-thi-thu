@@ -1300,11 +1300,16 @@ $('uploadBtn').addEventListener('click', async () => {
 // cần đảo ngược — giáo viên nhiều đề khỏi phải đi tìm đề mới nhất.
 const examsNewestFirst = () => [...examsCache].reverse();
 
+let filterExamTouched = false;
 function renderFilter() {
   const sel = $('filterExam');
   const cur = sel.value;
   sel.innerHTML = '<option value="">— Tất cả các đề —</option>' + examsNewestFirst().map((e) => `<option value="${e.id}">${esc(e.title)} (${e.id})</option>`).join('');
-  sel.value = cur;
+  // Mặc định hiện kết quả của ĐỀ MỚI NHẤT (bạn chốt 12/12/2026) thay vì
+  // tất cả các đề trộn lẫn; giáo viên đã tự chọn (kể cả "Tất cả các đề")
+  // thì giữ nguyên lựa chọn đó.
+  const newest = examsNewestFirst()[0];
+  sel.value = filterExamTouched ? cur : (newest ? newest.id : '');
   updateExportLink();
 }
 // CHỌN NHIỀU LỚP kiểu danh sách (anh Sinh chốt lại 06/12/2026 sau khi
@@ -1369,7 +1374,7 @@ function updateExportLink() {
   if (cls) qs.push('class=' + encodeURIComponent(cls));
   $('exportBtn').href = '/api/admin/export.csv' + (qs.length ? '?' + qs.join('&') : '');
 }
-$('filterExam').addEventListener('change', () => { classPickState.results.clear(); updateExportLink(); loadSubs(); });
+$('filterExam').addEventListener('change', () => { filterExamTouched = true; classPickState.results.clear(); updateExportLink(); loadSubs(); });
 
 $('deleteAllSubsBtn').addEventListener('click', async () => {
   const id = $('filterExam').value;
