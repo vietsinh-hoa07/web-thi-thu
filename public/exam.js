@@ -641,6 +641,34 @@ function tickTimer() {
   if (remain <= 0) { clearInterval(timerInt); submitExam(true); }
 }
 
+// Nhịp tim "đang thi": báo cho máy chủ biết lượt thi này còn đang làm bài
+// để thẻ đề phía giáo viên hiện số học sinh đang thi. Mã phiên ngẫu nhiên
+// lưu trên chính máy học sinh (tải lại trang không bị đếm trùng), không kèm
+// họ tên/lớp. Chế độ xem trước của giáo viên không gửi nhịp.
+let presenceTimer = null;
+function presenceSid() {
+  const k = 'presence:' + examId;
+  let sid = '';
+  try { sid = localStorage.getItem(k) || ''; } catch { /* bỏ qua */ }
+  if (!/^[a-z0-9]{8,40}$/.test(sid)) {
+    sid = Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 10);
+    try { localStorage.setItem(k, sid); } catch { /* bỏ qua */ }
+  }
+  return sid;
+}
+function presenceBeat() {
+  fetch('/api/presence', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ examId, sid: presenceSid() }), keepalive: true }).catch(() => {});
+}
+function startPresence() {
+  if (previewMode || presenceTimer) return;
+  presenceBeat();
+  presenceTimer = setInterval(presenceBeat, 25000);
+}
+function stopPresence() {
+  if (presenceTimer) clearInterval(presenceTimer);
+  presenceTimer = null;
+}
+
 // Bắt đầu một lượt thi. saved = null: làm mới. saved là bản ghi localStorage:
 // khôi phục đúng lượt đó (cùng thứ tự hiển thị đã đảo, đáp án đã chọn, số lần
 // rời tab và deadline cũ — đồng hồ chạy tiếp, không làm lại từ đầu).
@@ -686,6 +714,7 @@ function startAttempt(saved) {
     tickTimer();
   }
   saveAttempt();
+  startPresence();
 }
 
 // Đề bật mã học sinh: học sinh gõ đủ 6 số của mã thì tra cứu ngay và
@@ -777,6 +806,7 @@ async function submitExam(auto = false, reason = '') {
   if (submitted) return;
   submitted = true;
   attemptActive = false;
+  stopPresence();
   if (timerInt) clearInterval(timerInt);
   document.getElementById('warnModal').style.display = 'none';
   if (previewMode) {
@@ -805,6 +835,7 @@ async function submitExam(auto = false, reason = '') {
     answers: collectAnswers(),
     violations,
     durationSec,
+    sid: presenceSid(),
   };
   try {
     const r = await fetch('/api/submit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
@@ -815,6 +846,7 @@ async function submitExam(auto = false, reason = '') {
   } catch (e) {
     submitted = false;
     attemptActive = true;
+    startPresence(); // nộp chưa thành công: vẫn đang thi, gửi nhịp lại
     document.getElementById('submitErr').textContent = e.message + ' — hãy bấm Nộp bài lại.';
   }
 }
