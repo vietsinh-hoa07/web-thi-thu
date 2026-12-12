@@ -1410,13 +1410,19 @@ async function loadSubsInner() {
   const list = selClasses.length ? all.filter((s) => selClasses.includes(normClassKey(s.className))) : all;
   // Tổng số bài nộp đang hiển thị, đặt ở vị trí cũ của nút Xoá hết (nút
   // đã chuyển sang phải) — anh Sinh yêu cầu tối 05/12/2026.
+  // Cờ ⚠️ nộp sớm (bạn chốt 12/12/2026): bài làm không quá 2/3 thời gian
+  // quy định của đề thì gắn cờ cạnh tên và đếm riêng ở dòng tổng.
+  const durByExam = {};
+  (examsCache || []).forEach((x) => { durByExam[x.id] = x.durationMinutes; });
+  const isEarly = (s) => typeof s.durationSec === 'number' && durByExam[s.examId] && s.durationSec <= (durByExam[s.examId] * 60 * 2) / 3;
+  const earlyCount = list.filter(isEarly).length;
   const sc = $('subCount');
-  if (sc) sc.textContent = 'Tổng số bài nộp: ' + list.length;
+  if (sc) sc.textContent = 'Tổng số bài nộp: ' + list.length + (earlyCount ? ` • ⚠️ ${earlyCount} bài nộp sớm (làm không quá 2/3 thời gian)` : '');
   $('subList').innerHTML = list.length ? `
     <table><tr><th>Thời gian nộp</th><th>Đề</th><th>Họ tên</th><th>Lớp</th><th>Điểm</th><th>Rời tab thi</th><th></th></tr>
     ${list.map((s) => `<tr>
       <td>${new Date(s.submittedAt).toLocaleString('vi-VN')}${typeof s.durationSec === 'number' ? ` <span style="color:#64748b">(${Math.round(s.durationSec / 60)}')</span>` : ''}</td><td>${esc(s.examId)}</td>
-      <td>${esc(s.name)}</td><td>${esc(s.className)}</td><td>${hasEssay(s) ? (typeof s.essayScore === 'number' ? `<b>${finalOf(s)}</b> <span class="muted">(TN ${s.total} + TL ${s.essayScore})</span>` : `<b>${s.total}</b> <span style="color:#b45309">(chưa chấm TL)</span>`) : `<b>${s.total}</b>`}${typeof s.durationSec === 'number' ? ` <span style="color:#64748b">(${Math.round(s.durationSec / 60)}')</span>` : ''}</td>
+      <td>${esc(s.name)}${isEarly(s) ? ' <span style="color:#b45309;font-weight:bold" title="Nộp sớm: làm không quá 2/3 thời gian quy định">⚠️ nộp sớm</span>' : ''}</td><td>${esc(s.className)}</td><td>${hasEssay(s) ? (typeof s.essayScore === 'number' ? `<b>${finalOf(s)}</b> <span class="muted">(TN ${s.total} + TL ${s.essayScore})</span>` : `<b>${s.total}</b> <span style="color:#b45309">(chưa chấm TL)</span>`) : `<b>${s.total}</b>`}${typeof s.durationSec === 'number' ? ` <span style="color:#64748b">(${Math.round(s.durationSec / 60)}')</span>` : ''}</td>
       <td>${(s.violations ?? 0) > 0 ? `<b style="color:#b91c1c">${s.violations} lần</b>` : '0'}</td>
       <td class="flex"><button class="btn secondary small" onclick="viewSub('${s.id}')">Xem</button>
       <button class="btn danger small" onclick="delSub('${s.id}')">Xoá</button></td></tr>`).join('')}
@@ -1535,6 +1541,8 @@ window.viewSub = async (id) => {
   const durMin = d.exam && d.exam.durationMinutes;
   if (durMin && typeof s.durationSec === 'number' && s.durationSec < durMin * 60 * 0.4 && finalOf(s) >= 8) {
     warnFlags.push(`làm bài rất nhanh — chỉ ${Math.round(s.durationSec / 60)} phút trong ${durMin} phút quy định mà đạt ${finalOf(s)} điểm`);
+  } else if (durMin && typeof s.durationSec === 'number' && s.durationSec <= (durMin * 60 * 2) / 3) {
+    warnFlags.push(`nộp sớm — chỉ làm ${Math.round(s.durationSec / 60)} phút trong ${durMin} phút quy định (không quá 2/3 thời gian)`);
   }
   if ((s.violations ?? 0) >= 2) warnFlags.push(`rời khỏi tab thi ${s.violations} lần`);
   const warnHtml = warnFlags.length
