@@ -873,15 +873,54 @@ document.getElementById('examForm').addEventListener('submit', (ev) => {
   if (m3.length) missing.push(`Phần III: câu ${m3.join(', ')}`);
   const m4 = (a.part4 || []).map((e, d) => ((e.text && e.text.trim()) || (e.images && e.images.length) ? null : d + 1)).filter((v) => v !== null);
   if (m4.length) missing.push(`Phần IV: câu ${m4.join(', ')}`);
-  const text = missing.length
-    ? `Em còn chưa làm:\n• ${missing.join('\n• ')}\n\nVẫn nộp bài chứ?`
-    : 'Em có chắc muốn nộp bài không?';
+  if (missing.length && !previewMode) {
+    // Chưa làm hết thì CHƯA nộp được (bạn chốt 12/12/2026): báo rõ câu nào
+    // còn thiếu, đưa học sinh tới câu thiếu đầu tiên để làm tiếp. Hết giờ
+    // hoặc bị tự nộp do rời tab thì hệ thống vẫn tự nộp như cũ — đường đó
+    // gọi thẳng submitExam, không đi qua nút Nộp bài này.
+    uiPromptOpen = true;
+    alert(`Em chưa làm hết bài nên chưa nộp được.\n\nCòn thiếu:\n• ${missing.join('\n• ')}\n\nEm làm đủ các câu trên rồi bấm Nộp bài lại nhé.`);
+    uiPromptOpen = false;
+    scrollToFirstMissing(a);
+    return;
+  }
   // Hộp confirm của trình duyệt có thể làm cửa sổ mất focus — không tính là rời tab
   uiPromptOpen = true;
-  const ok = confirm(text);
+  const ok = confirm('Em có chắc muốn nộp bài không?');
   uiPromptOpen = false;
   if (ok) submitExam(false);
 });
+
+// Cuộn tới câu chưa làm đầu tiên và tô nền vàng nhạt vài giây để học sinh
+// nhìn thấy ngay chỗ cần làm tiếp.
+function scrollToFirstMissing(a) {
+  const f = document.getElementById('examForm');
+  let el = null;
+  const d1 = a.part1.findIndex((v) => !v);
+  if (d1 >= 0) el = f.querySelector(`input[name="p1_${d1}"]`);
+  if (!el) {
+    outer: for (let d = 0; d < a.part2.length; d++) {
+      for (let e = 0; e < a.part2[d].length; e++) {
+        if (!a.part2[d][e]) { el = f.querySelector(`input[name="p2_${d}_${e}"]`); break outer; }
+      }
+    }
+  }
+  if (!el) {
+    const d3 = a.part3.findIndex((v) => !v);
+    if (d3 >= 0) el = f.querySelector(`input[name="p3_${d3}"]`);
+  }
+  if (!el) {
+    const d4 = (a.part4 || []).findIndex((e) => !(e.text && e.text.trim()) && !(e.images && e.images.length));
+    if (d4 >= 0) el = f.querySelector(`textarea[name="p4_${d4}"]`);
+  }
+  if (!el) return;
+  const box = el.closest('.q') || el;
+  box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  const old = box.style.background;
+  box.style.background = '#fef9c3';
+  box.style.borderRadius = '8px';
+  setTimeout(() => { box.style.background = old; }, 3000);
+}
 
 function fmtDateTime(iso) {
   const d = new Date(iso);
