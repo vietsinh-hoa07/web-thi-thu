@@ -260,18 +260,29 @@ async function activateDueExams(exams) {
   for (const e of exams) {
     if (e && e.active === false && e.openAt) {
       const t = new Date(e.openAt).getTime();
-      if (Number.isFinite(t) && now >= t) { e.active = true; e.openAt = null; changed = true; }
+      if (Number.isFinite(t) && now >= t) { e.active = true; e.openAt = null; e.closedAt = null; changed = true; }
     }
     // Lịch tắt đề (anh Sinh yêu cầu 05/12/2026, đối xứng với lịch mở):
     // đề đang mở có closeAt thì đến giờ tự tắt và xoá lịch, cùng cơ chế
-    // kích hoạt lười ở lần đọc danh sách đề kế tiếp.
+    // kích hoạt lười ở lần đọc danh sách đề kế tiếp. Giữ lại mốc tắt ở
+    // closedAt để học sinh đã vào làm trước giờ tắt vẫn nộp được bài
+    // trong khoảng ân hạn (xem inCloseGrace).
     if (e && e.active === true && e.closeAt) {
       const t = new Date(e.closeAt).getTime();
-      if (Number.isFinite(t) && now >= t) { e.active = false; e.closeAt = null; changed = true; }
+      if (Number.isFinite(t) && now >= t) { e.active = false; e.closedAt = e.closeAt; e.closeAt = null; changed = true; }
     }
   }
   if (changed) await saveExams(exams);
   return exams;
+}
+// Đề tự tắt theo lịch: học sinh đã vào làm trước giờ tắt vẫn được nộp
+// bài trong khoảng ân hạn bằng đúng thời lượng đề kể từ giờ tắt (bạn
+// chốt 13/12/2026) — vào trước hạn 1 phút vẫn đủ thời gian làm hết bài.
+// Giáo viên tắt tay thì closedAt bị xoá, không có ân hạn.
+function inCloseGrace(exam, now = Date.now()) {
+  if (!exam || exam.active !== false || !exam.closedAt) return false;
+  const t = new Date(exam.closedAt).getTime();
+  return Number.isFinite(t) && now >= t && now <= t + (exam.durationMinutes || 0) * 60000;
 }
 const loadExamsActivated = async () => activateDueExams(await loadExams());
 // Đọc thẳng kho, bỏ qua bộ nhớ đệm 60 giây của tiến trình này. Chỉ dùng khi
@@ -5951,7 +5962,7 @@ const handler = async (req, res) => {
       const sid = String(body.sid || '');
       if (/^[a-z0-9-]{1,80}$/.test(examId) && /^[a-z0-9]{8,40}$/.test(sid)) {
         const exam = (await loadExamsActivated()).find((e) => e.id === examId);
-        if (exam && exam.active !== false) await presenceBeat(examId, sid).catch(() => {});
+        if (exam && (exam.active !== false || inCloseGrace(exam))) await presenceBeat(examId, sid).catch(() => {});
       }
       return send(res, 200, { ok: true });
     }
@@ -5962,7 +5973,9 @@ const handler = async (req, res) => {
       let exam = (await loadExamsActivated()).find((e) => e.id === body.examId);
       if (!exam) exam = (await loadExamsActivatedFresh()).find((e) => e.id === body.examId);
       if (!exam) return send(res, 404, { error: 'Không tìm thấy đề' });
-      if (exam.active === false) return send(res, 403, { error: 'Đề đang tắt' });
+      // Đề tự tắt theo lịch mà học sinh đã vào làm trước giờ tắt thì vẫn
+      // nộp được trong khoảng ân hạn; tắt tay hoặc quá ân hạn thì chặn.
+      if (exam.active === false && !inCloseGrace(exam)) return send(res, 403, { error: 'Đề đang tắt' });
       // Đề bật mã học sinh: họ tên + lớp lấy từ mã (chống nhập hộ), bỏ qua
       // họ tên học sinh tự gõ gửi kèm.
       if (exam.requireCode) {
@@ -7145,7 +7158,7 @@ const handler = async (req, res) => {
           // cho học sinh — tránh tổng điểm cuối vượt thang 10.
           if (body.active === true && Array.isArray(exam.part4) && exam.part4.length && !partScoresOf(exam))
             return send(res, 400, { error: 'Đề có Phần IV tự luận: thầy/cô nhập điểm cho 4 phần (tổng đúng 10) ở mục "Điểm từng phần" trong thẻ của đề này trước khi mở đề' });
-          exam.active = body.active; exam.openAt = null; exam.closeAt = null;
+          exam.active = body.active; exam.openAt = null; exam.closeAt = null; exam.closedAt = null;
         }
         await saveExams(exams);
         // Đổi phân bổ điểm (đặt mới hay xoá) thì chấm lại ngay toàn bộ
