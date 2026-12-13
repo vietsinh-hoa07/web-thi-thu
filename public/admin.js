@@ -1421,13 +1421,19 @@ async function loadSubsInner() {
   (examsCache || []).forEach((x) => { durByExam[x.id] = x.durationMinutes; });
   const isEarly = (s) => typeof s.durationSec === 'number' && durByExam[s.examId] && s.durationSec <= (durByExam[s.examId] * 60 * 2) / 3;
   const earlyCount = list.filter(isEarly).length;
+  // Cờ ⚠️ để yên bài (bạn chốt 13/12/2026): bài bị trang thi nhắc "để yên
+  // bài làm 5 phút" từ 1 lần trở lên thì gắn cờ cạnh tên kèm số lần và
+  // đếm riêng ở dòng tổng, giống cờ nộp sớm.
+  const idleCount = list.filter((s) => (s.idleWarns ?? 0) > 0).length;
   const sc = $('subCount');
-  if (sc) sc.textContent = 'Tổng số bài nộp: ' + list.length + (earlyCount ? ` • ⚠️ ${earlyCount} bài nộp sớm (làm không quá 2/3 thời gian)` : '');
+  if (sc) sc.textContent = 'Tổng số bài nộp: ' + list.length
+    + (earlyCount ? ` • ⚠️ ${earlyCount} bài nộp sớm (làm không quá 2/3 thời gian)` : '')
+    + (idleCount ? ` • ⚠️ ${idleCount} bài bị nhắc để yên bài` : '');
   $('subList').innerHTML = list.length ? `
     <table><tr><th>Thời gian nộp</th><th>Đề</th><th>Họ tên</th><th>Lớp</th><th>Điểm</th><th>Rời tab thi</th><th></th></tr>
     ${list.map((s) => `<tr>
       <td>${new Date(s.submittedAt).toLocaleString('vi-VN')}${typeof s.durationSec === 'number' ? ` <span style="color:#64748b">(${Math.round(s.durationSec / 60)}')</span>` : ''}</td><td>${esc(s.examId)}</td>
-      <td>${esc(s.name)}${isEarly(s) ? ' <span style="color:#b45309;font-weight:bold" title="Nộp sớm: làm không quá 2/3 thời gian quy định">⚠️ nộp sớm</span>' : ''}</td><td>${esc(s.className)}</td><td>${hasEssay(s) ? (typeof s.essayScore === 'number' ? `<b>${finalOf(s)}</b> <span class="muted">(TN ${s.total} + TL ${s.essayScore})</span>` : `<b>${s.total}</b> <span style="color:#b45309">(chưa chấm TL)</span>`) : `<b>${s.total}</b>`}${typeof s.durationSec === 'number' ? ` <span style="color:#64748b">(${Math.round(s.durationSec / 60)}')</span>` : ''}</td>
+      <td>${esc(s.name)}${isEarly(s) ? ' <span style="color:#b45309;font-weight:bold" title="Nộp sớm: làm không quá 2/3 thời gian quy định">⚠️ nộp sớm</span>' : ''}${(s.idleWarns ?? 0) > 0 ? ` <span style="color:#b45309;font-weight:bold" title="Bị nhắc để yên bài làm ${s.idleWarns} lần (mỗi lần 5 phút không thao tác)">⚠️ để yên bài ×${s.idleWarns}</span>` : ''}</td><td>${esc(s.className)}</td><td>${hasEssay(s) ? (typeof s.essayScore === 'number' ? `<b>${finalOf(s)}</b> <span class="muted">(TN ${s.total} + TL ${s.essayScore})</span>` : `<b>${s.total}</b> <span style="color:#b45309">(chưa chấm TL)</span>`) : `<b>${s.total}</b>`}${typeof s.durationSec === 'number' ? ` <span style="color:#64748b">(${Math.round(s.durationSec / 60)}')</span>` : ''}</td>
       <td>${(s.violations ?? 0) > 0 ? `<b style="color:#b91c1c">${s.violations} lần</b>` : '0'}</td>
       <td class="flex"><button class="btn secondary small" onclick="viewSub('${s.id}')">Xem</button>
       <button class="btn danger small" onclick="delSub('${s.id}')">Xoá</button></td></tr>`).join('')}
@@ -1477,6 +1483,7 @@ window.viewSub = async (id) => {
     `Điểm: Phần I ${s.scorePart1} • Phần II ${s.scorePart2} • Phần III ${s.scorePart3} • Tổng ${s.total}`,
     ...(hasEssay(s) ? [`Điểm tự luận: ${typeof s.essayScore === 'number' ? s.essayScore : 'chưa chấm'} • Tổng điểm cuối: ${finalOf(s)}`] : []),
     `Số lần rời khỏi tab thi: ${s.violations ?? 0}`,
+    ...(typeof s.idleWarns === 'number' ? [`Số lần bị nhắc để yên bài làm: ${s.idleWarns}`] : []),
     ...(attemptLine ? [attemptLine] : []),
   ].join('\n');
   // Đáp án học sinh đã làm: dãy chữ cái trần kiểu cũ bị anh Sinh chê
@@ -1550,6 +1557,7 @@ window.viewSub = async (id) => {
     warnFlags.push(`nộp sớm — chỉ làm ${Math.round(s.durationSec / 60)} phút trong ${durMin} phút quy định (không quá 2/3 thời gian)`);
   }
   if ((s.violations ?? 0) >= 2) warnFlags.push(`rời khỏi tab thi ${s.violations} lần`);
+  if ((s.idleWarns ?? 0) > 0) warnFlags.push(`bị nhắc để yên bài làm ${s.idleWarns} lần (mỗi lần 5 phút không thao tác gì)`);
   const warnHtml = warnFlags.length
     ? `<div style="border:1px solid #f59e0b;background:#fffbeb;border-radius:8px;padding:8px 12px;margin:0 0 10px"><b>⚠ Cần lưu ý:</b> ${esc(warnFlags.join(' • '))}.</div>`
     : '';

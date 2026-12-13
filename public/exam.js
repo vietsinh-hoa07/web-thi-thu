@@ -82,6 +82,10 @@ document.getElementById('warnOkBtn').addEventListener('click', () => {
 const IDLE_WARN_MS = 5 * 60 * 1000;
 let lastAnswerAt = 0; // mốc lần cuối học sinh thay đổi đáp án (epoch ms)
 let lastTouchAt = 0;  // mốc lần cuối học sinh thao tác bất kỳ trên trang
+let idleWarnCount = 0; // số lần đã bị nhắc để yên bài trong lượt thi này —
+                       // gửi kèm lúc nộp để gắn cờ ở kết quả (bạn chốt
+                       // 13/12/2026), lưu trong bản làm dở nên tải lại
+                       // trang không xoá được số lần đã bị nhắc
 function idleWarnDue(now, lastAnswer, lastTouch, remainSec) {
   if (!lastAnswer) return false;
   if (remainSec <= 120) return false;
@@ -91,6 +95,8 @@ function idleWarnDue(now, lastAnswer, lastTouch, remainSec) {
   document.addEventListener(evt, () => { lastTouchAt = Date.now(); }, { passive: true }));
 window.addEventListener('scroll', () => { lastTouchAt = Date.now(); }, { passive: true });
 function showIdleWarn() {
+  idleWarnCount++;
+  saveAttempt(); // ghi ngay số lần bị nhắc vào bản lưu dở
   const a = collectDisplayAnswers();
   const missing = a.part1.some((v) => !v)
     || a.part2.some((items) => items.some((v) => !v))
@@ -354,6 +360,7 @@ function saveAttempt() {
     deadline: attemptDeadline,
     answers: collectAnswers(),
     violations,
+    idleWarns: idleWarnCount,
     display: serializeDisplay(),
   };
   try {
@@ -740,6 +747,7 @@ function startAttempt(saved) {
   // lượt mới chưa đánh đáp án nào thì chưa nhắc (lastAnswerAt = 0).
   lastTouchAt = Date.now();
   lastAnswerAt = saved ? Date.now() : 0;
+  idleWarnCount = saved ? (saved.idleWarns || 0) : 0;
   document.getElementById('intro').style.display = 'none';
   const tips = document.getElementById('hsTips'); if (tips) tips.style.display = 'none';
   document.getElementById('examForm').style.display = 'block';
@@ -881,6 +889,7 @@ async function submitExam(auto = false, reason = '') {
     studentCode: (document.getElementById('studentCode') || {}).value || '',
     answers: collectAnswers(),
     violations,
+    idleWarns: idleWarnCount,
     durationSec,
     sid: presenceSid(),
   };
