@@ -6033,9 +6033,15 @@ const handler = async (req, res) => {
       // thì để null — trang quản lý hiện dấu — cho các bài như vậy.
       const durRaw = parseInt(body.durationSec, 10);
       const durationSec = Number.isFinite(durRaw) && durRaw >= 0 ? Math.min(durRaw, exam.durationMinutes * 60) : null;
+      // Số lần trang thi nhắc "để yên bài làm 5 phút" trong lượt thi này
+      // (bạn chốt 13/12/2026: lưu về kết quả để gắn cờ cảnh báo cạnh tên
+      // học sinh). Kẹp [0, 100]; bài nộp từ trang thi bản cũ không có
+      // trường này thì coi như 0.
+      const idleRaw = parseInt(body.idleWarns, 10);
+      const idleWarns = Number.isFinite(idleRaw) && idleRaw > 0 ? Math.min(idleRaw, 100) : 0;
       const sub = {
         id: crypto.randomUUID(), examId: exam.id, examTitle: exam.title, code: exam.code,
-        name, className, answers: storedAnswers, violations, durationSec,
+        name, className, answers: storedAnswers, violations, durationSec, idleWarns,
         scorePart1: graded.scorePart1, scorePart2: graded.scorePart2, scorePart3: graded.scorePart3,
         total: graded.total, submittedAt: new Date().toISOString(),
         // Đề có Phần IV: điểm tự luận khởi đầu là null (chưa chấm); giáo viên
@@ -7285,8 +7291,8 @@ const handler = async (req, res) => {
           const wanted = classParam.split(',').map(ck).filter(Boolean);
           list = list.filter((s) => wanted.includes(ck(s.className)));
         }
-        const rows = [['Thời gian nộp', 'Thời gian làm (phút)', 'Mã đề thi (examId)', 'Mã đề', 'Họ tên', 'Lớp', 'Phần I', 'Phần II', 'Phần III', 'Tổng điểm', 'Điểm tự luận', 'Tổng điểm cuối', 'Số lần rời tab thi']];
-        for (const s of list) rows.push([s.submittedAt, typeof s.durationSec === 'number' ? Math.round(s.durationSec / 60) : '', s.examId, s.code || '', s.name, s.className, s.scorePart1, s.scorePart2, s.scorePart3, s.total, typeof s.essayScore === 'number' ? s.essayScore : '', finalTotalOf(s), s.violations ?? 0]);
+        const rows = [['Thời gian nộp', 'Thời gian làm (phút)', 'Mã đề thi (examId)', 'Mã đề', 'Họ tên', 'Lớp', 'Phần I', 'Phần II', 'Phần III', 'Tổng điểm', 'Điểm tự luận', 'Tổng điểm cuối', 'Số lần rời tab thi', 'Số lần bị nhắc để yên bài']];
+        for (const s of list) rows.push([s.submittedAt, typeof s.durationSec === 'number' ? Math.round(s.durationSec / 60) : '', s.examId, s.code || '', s.name, s.className, s.scorePart1, s.scorePart2, s.scorePart3, s.total, typeof s.essayScore === 'number' ? s.essayScore : '', finalTotalOf(s), s.violations ?? 0, s.idleWarns ?? 0]);
         const csv = '﻿' + rows.map((r) => r.map(csvCell).join(',')).join('\r\n');
         res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="ket-qua${examId ? '-' + examId : ''}.csv"` });
         return res.end(Buffer.from(csv, 'utf8'));
