@@ -71,6 +71,41 @@ document.getElementById('warnOkBtn').addEventListener('click', () => {
   document.getElementById('warnModal').style.display = 'none';
 });
 
+// ----- Nhắc học sinh khi bỏ bài thi quá lâu -----
+// Bạn chốt 13/12/2026: từ câu cuối cùng học sinh đánh đáp án, nếu 5 phút
+// sau vẫn không đả động gì tới bài thi thì hiện cảnh báo nhắc làm tiếp —
+// tránh kiểu làm xong sớm rồi ngồi chờ qua mốc 2/3 giờ mới nộp để né cờ
+// nộp sớm. Cuộn trang đọc lại bài, chạm, gõ phím đều tính là đang thao
+// tác nên em rà soát bài thật không bị nhắc oan. Chưa đánh đáp án nào thì
+// không nhắc; còn 2 phút cuối cũng không nhắc để khỏi rối lúc sắp nộp.
+// Ấn "Em hiểu, làm tiếp" xong, nếu lại bỏ bài 5 phút nữa thì nhắc lại.
+const IDLE_WARN_MS = 5 * 60 * 1000;
+let lastAnswerAt = 0; // mốc lần cuối học sinh thay đổi đáp án (epoch ms)
+let lastTouchAt = 0;  // mốc lần cuối học sinh thao tác bất kỳ trên trang
+function idleWarnDue(now, lastAnswer, lastTouch, remainSec) {
+  if (!lastAnswer) return false;
+  if (remainSec <= 120) return false;
+  return now - Math.max(lastAnswer, lastTouch) >= IDLE_WARN_MS;
+}
+['pointerdown', 'touchstart', 'keydown', 'wheel'].forEach((evt) =>
+  document.addEventListener(evt, () => { lastTouchAt = Date.now(); }, { passive: true }));
+window.addEventListener('scroll', () => { lastTouchAt = Date.now(); }, { passive: true });
+function showIdleWarn() {
+  const a = collectDisplayAnswers();
+  const missing = a.part1.some((v) => !v)
+    || a.part2.some((items) => items.some((v) => !v))
+    || a.part3.some((v) => !String(v || '').trim())
+    || (a.part4 || []).some((e) => !String(e.text || '').trim() && !(e.images || []).length);
+  document.getElementById('idleMsg').innerHTML = missing
+    ? 'Em đã để yên bài làm <b>5 phút</b> rồi. Bài vẫn còn câu chưa làm, em nên tiếp tục làm — đừng để trống câu nào, còn thời gian là còn gỡ được điểm.'
+    : 'Em đã để yên bài làm <b>5 phút</b> rồi. Nếu đã làm xong, em nên rà soát lại thật kỹ từng câu trước khi nộp — ngồi chờ hết giờ rất dễ mất điểm oan ở những câu sai sót nhỏ.';
+  document.getElementById('idleModal').style.display = 'flex';
+}
+document.getElementById('idleOkBtn').addEventListener('click', () => {
+  document.getElementById('idleModal').style.display = 'none';
+  lastTouchAt = Date.now(); // tính lại 5 phút bỏ bài từ lúc ấn nút này
+});
+
 // Chặn nhẹ trong lúc làm bài: menu chuột phải, sao chép/cắt nội dung câu hỏi.
 // Dán (paste) và copy/cut CHỈ bị chặn ngoài ô nhập liệu — trong các ô gõ đáp án
 // (Phần III, họ tên, lớp) học sinh vẫn dán / sửa nội dung của mình bình thường.
@@ -638,6 +673,13 @@ function tickTimer() {
   if (remain <= 300) timer.classList.add('low');
   tickCount++;
   if (tickCount % 5 === 0) saveAttempt();
+  // Để yên bài làm 5 phút thì nhắc làm tiếp (xem khối idleWarnDue ở trên);
+  // không nhắc khi đang hiện cảnh báo rời tab, đang mở hộp thoại xác nhận
+  // nộp bài hoặc đang chụp ảnh bài làm tự luận.
+  if (!previewMode && attemptActive && !submitted && !uiPromptOpen && Date.now() >= photoPickUntil
+      && document.getElementById('warnModal').style.display !== 'flex'
+      && document.getElementById('idleModal').style.display !== 'flex'
+      && idleWarnDue(Date.now(), lastAnswerAt, lastTouchAt, remain)) showIdleWarn();
   if (remain <= 0) { clearInterval(timerInt); submitExam(true); }
 }
 
@@ -694,6 +736,10 @@ function startAttempt(saved) {
   renderQuestions();
   if (saved) applyDisplayAnswers(decanonicalize(disp, saved.answers));
   attemptActive = true;
+  // Mốc tính "để yên bài làm": lượt khôi phục coi như vừa thao tác xong,
+  // lượt mới chưa đánh đáp án nào thì chưa nhắc (lastAnswerAt = 0).
+  lastTouchAt = Date.now();
+  lastAnswerAt = saved ? Date.now() : 0;
   document.getElementById('intro').style.display = 'none';
   const tips = document.getElementById('hsTips'); if (tips) tips.style.display = 'none';
   document.getElementById('examForm').style.display = 'block';
@@ -809,6 +855,7 @@ async function submitExam(auto = false, reason = '') {
   stopPresence();
   if (timerInt) clearInterval(timerInt);
   document.getElementById('warnModal').style.display = 'none';
+  document.getElementById('idleModal').style.display = 'none';
   if (previewMode) {
     // Xem trước: KHÔNG gửi bài lên hệ thống — chỉ hiện thông báo tại chỗ.
     document.getElementById('examForm').style.display = 'none';
@@ -853,8 +900,9 @@ async function submitExam(auto = false, reason = '') {
 
 // Tự lưu bản ghi lượt thi mỗi khi học sinh thay đổi đáp án (chọn phương án/
 // ý đúng-sai phát sự kiện change; gõ đáp án Phần III phát sự kiện input).
-document.getElementById('examForm').addEventListener('change', saveAttempt);
-document.getElementById('examForm').addEventListener('input', saveAttempt);
+// Đồng thời ghi mốc lần cuối đánh đáp án cho cảnh báo để yên bài làm.
+document.getElementById('examForm').addEventListener('change', () => { lastAnswerAt = Date.now(); saveAttempt(); });
+document.getElementById('examForm').addEventListener('input', () => { lastAnswerAt = Date.now(); saveAttempt(); });
 
 document.getElementById('examForm').addEventListener('submit', (ev) => {
   ev.preventDefault();
