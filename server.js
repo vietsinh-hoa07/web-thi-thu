@@ -7340,12 +7340,20 @@ const handler = async (req, res) => {
           // Dung lượng từng giáo viên đang lưu (anh Sinh yêu cầu tối
           // 05/12/2026): cộng byte của đề + hình trong đề + bài nộp của
           // đề đó + ma trận, đúng như đang nằm trong kho dữ liệu, để
-          // quản trị biết ai lưu nhiều mà gửi cảnh báo xoá bớt.
+          // quản trị biết ai lưu nhiều mà gửi cảnh báo xoá bớt. Từ
+          // 13/12/2026 tính thêm ngân hàng câu hỏi (nội dung câu + hình
+          // của câu, hình nằm trong bucket mang id câu hỏi) theo yêu
+          // cầu của bạn — trước đó phần này không nằm trong con số.
           const imgStore = await loadExamImages().catch(() => ({}));
           const bytesOf = (x) => Buffer.byteLength(JSON.stringify(x === undefined ? null : x));
           for (const e of allExams) { const r = rows.get(ownerOf(e)); if (r) r.storageBytes = (r.storageBytes || 0) + bytesOf(e) + bytesOf(imgStore[e.id] || {}); }
           for (const s of subs) { const r = rows.get(ownerByExam.get(s.examId)); if (r) r.storageBytes = (r.storageBytes || 0) + bytesOf(s); }
           for (const m of allMatrices) { const r = rows.get(m.ownerId); if (r) r.storageBytes = (r.storageBytes || 0) + bytesOf(m); }
+          for (const r of rows.values()) {
+            const bank = await loadQBank(r.id).catch(() => []);
+            r.qbankQuestions = bank.length;
+            for (const q of bank) r.storageBytes = (r.storageBytes || 0) + bytesOf(q) + bytesOf(imgStore[q.id] || {});
+          }
           for (const r of rows.values()) if (r.storageBytes === undefined) r.storageBytes = 0;
           const totalStorageBytes = [...rows.values()].reduce((a, r) => a + (r.storageBytes || 0), 0);
           return send(res, 200, { rows: [...rows.values()], totalStorageBytes });
