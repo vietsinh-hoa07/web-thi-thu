@@ -6274,7 +6274,12 @@ const handler = async (req, res) => {
         user = found;
       }
       const token = issueSession(user);
-      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Set-Cookie': `admin_token=${token}; HttpOnly; Path=/; SameSite=Lax` });
+      // Phiên đăng nhập giữ 30 ngày trên cùng trình duyệt (bạn chốt
+      // 14/12/2026, giống web nề nếp): trước đây cookie không có hạn
+      // nên trình duyệt đóng hẳn là xoá, vào lại phải đăng nhập lại
+      // thất thường. Qua HTTPS thì thêm cờ Secure.
+      const secure = req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Set-Cookie': `admin_token=${token}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${30 * 24 * 3600}${secure}` });
       return res.end(JSON.stringify({ ok: true, user: { username: user.username, displayName: user.displayName, role: user.role } }));
     }
     if (req.method === 'POST' && p === '/api/admin/logout') {
