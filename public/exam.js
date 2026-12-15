@@ -706,7 +706,18 @@ function presenceSid() {
   return sid;
 }
 function presenceBeat() {
-  fetch('/api/presence', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ examId, sid: presenceSid() }), keepalive: true }).catch(() => {});
+  // Nhịp kèm họ tên + lớp (+ mã học sinh) để giáo viên điểm danh trực
+  // tiếp theo tên (bạn chốt 15/12/2026). Đề bật mã thì máy chủ tự lấy
+  // họ tên/lớp từ mã, tên gửi kèm này bị bỏ qua.
+  fetch('/api/presence', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
+    body: JSON.stringify({
+      examId, sid: presenceSid(),
+      name: document.getElementById('name').value.trim(),
+      className: currentClassName(),
+      studentCode: (document.getElementById('studentCode') || {}).value || '',
+    }),
+  }).catch(() => {});
 }
 function startPresence() {
   if (previewMode || presenceTimer) return;
