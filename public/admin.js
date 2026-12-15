@@ -1025,6 +1025,41 @@ function closeAttendance() {
 }
 $('attModalClose').addEventListener('click', closeAttendance);
 $('attModal').addEventListener('click', (e) => { if (e.target === $('attModal')) closeAttendance(); });
+// Viết nhận xét cho từng câu của một bài nộp (bạn chốt 15/12/2026):
+// ấn vào câu trong chi tiết bài nộp -> hộp soạn nhận xét -> lưu; học
+// sinh xem lại bài thấy ngay dưới câu đó. Lưu xong vẽ lại chi tiết để
+// dấu 💬 cập nhật ngay.
+let cmtSubId = null;
+let cmtKey = null;
+window.openComment = async (subId, key, label) => {
+  cmtSubId = subId;
+  cmtKey = key;
+  $('cmtTitle').textContent = 'Nhận xét — ' + label;
+  $('cmtErr').textContent = '';
+  $('cmtText').value = '';
+  $('cmtModal').style.display = 'block';
+  try {
+    const d = await api('/api/admin/submissions/' + subId);
+    const tcs = (d.submission && d.submission.teacherComments) || {};
+    if (cmtSubId === subId && cmtKey === key) $('cmtText').value = tcs[key] || '';
+  } catch { /* không tải được nhận xét cũ thì để trống */ }
+  $('cmtText').focus();
+};
+$('cmtCancel').addEventListener('click', () => { $('cmtModal').style.display = 'none'; });
+$('cmtModal').addEventListener('click', (e) => { if (e.target === $('cmtModal')) $('cmtModal').style.display = 'none'; });
+$('cmtSave').addEventListener('click', async () => {
+  if (!cmtSubId || !cmtKey) return;
+  try {
+    await api('/api/admin/submissions/' + cmtSubId + '/comment', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ key: cmtKey, text: $('cmtText').value }),
+    });
+    $('cmtModal').style.display = 'none';
+    await viewSub(cmtSubId);
+  } catch (e) {
+    $('cmtErr').textContent = 'Không lưu được: ' + e.message;
+  }
+});
 window.copyLink = (id) => {
   const url = `${location.origin}/thi/${id}`;
   navigator.clipboard.writeText(url).then(() => alert('Đã copy link: ' + url)).catch(() => prompt('Copy link này:', url));
@@ -1543,18 +1578,25 @@ window.viewSub = async (id) => {
   let ansHtml = '';
   const ck = d.correctAnswers, det = d.detail;
   if (ck && det) {
-    const chip = (label, given, ok, right) => (ok
-      ? `<span class="ans-chip ok">${label}: ${esc(given)} ✓</span>`
-      : `<span class="ans-chip bad">${label}: ${esc(given)} ✗ (đúng: ${esc(right)})</span>`);
-    const p1 = (s.answers.part1 || []).map((a, i) => chip(String(i + 1), a || '—', det.part1[i] === true, ck.part1[i]));
+    // Ấn vào từng câu/ý để viết nhận xét riêng cho học sinh (bạn chốt
+    // 15/12/2026); câu đã có nhận xét hiện dấu 💬. Học sinh xem lại bài
+    // thấy nhận xét ngay dưới câu đó.
+    const tcs = (s.teacherComments && typeof s.teacherComments === 'object') ? s.teacherComments : {};
+    const chip = (label, given, ok, right, key, partLabel) => {
+      const has = !!tcs[key];
+      const inner = ok ? `${label}: ${esc(given)} ✓` : `${label}: ${esc(given)} ✗ (đúng: ${esc(right)})`;
+      return `<span class="ans-chip ${ok ? 'ok' : 'bad'}" style="cursor:pointer" title="Ấn để viết nhận xét cho học sinh ở câu này" onclick="openComment('${s.id}','${key}','${partLabel} câu ${label}')">${inner}${has ? ' 💬' : ''}</span>`;
+    };
+    const p1 = (s.answers.part1 || []).map((a, i) => chip(String(i + 1), a || '—', det.part1[i] === true, ck.part1[i], 'p1-' + i, 'Phần I'));
     const p2 = (s.answers.part2 || []).map((q, i) => (q || []).map((v, j) => {
       const given = (v === null || v === undefined || v === '') ? '—' : (v === true ? 'Đ' : v === false ? 'S' : String(v));
       const right = ((ck.part2[i] || [])[j]) || '—';
       const ok = det.part2[i] && det.part2[i].items[j] === true;
-      return chip(`${i + 1}${'abcd'[j] || ''}`, given, ok, right);
+      return chip(`${i + 1}${'abcd'[j] || ''}`, given, ok, right, `p2-${i}-${j}`, 'Phần II');
     }).join('')).join('');
-    const p3 = (s.answers.part3 || []).map((a, i) => chip(String(i + 1), (a === '' || a === null || a === undefined) ? '—' : a, det.part3[i] === true, ck.part3[i]));
+    const p3 = (s.answers.part3 || []).map((a, i) => chip(String(i + 1), (a === '' || a === null || a === undefined) ? '—' : a, det.part3[i] === true, ck.part3[i], 'p3-' + i, 'Phần III'));
     ansHtml = '<h4>Đáp án học sinh đã làm</h4>'
+      + '<p class="muted" style="margin:2px 0 6px">Ấn vào từng câu để viết nhận xét cho học sinh; câu đã có nhận xét hiện dấu 💬.</p>'
       + (p1.length ? `<p style="margin:4px 0"><b>Phần I:</b> ${p1.join(' ')}</p>` : '')
       + (p2 ? `<p style="margin:4px 0"><b>Phần II:</b> ${p2}</p>` : '')
       + (p3.length ? `<p style="margin:4px 0"><b>Phần III:</b> ${p3.join(' ')}</p>` : '');
@@ -1568,9 +1610,11 @@ window.viewSub = async (id) => {
     const a4 = (s.answers && Array.isArray(s.answers.part4)) ? s.answers.part4 : [];
     essayHtml = '<h4>Phần IV — Tự luận</h4>' + p4.map((q, i) => {
       const e = a4[i] || {};
+      const hasCmt = !!(s.teacherComments && s.teacherComments['p4-' + i]);
       return `<div style="margin-bottom:14px"><div><b>Câu ${i + 1}.</b> ${esc(q.question)}</div>`
         + `<div style="white-space:pre-wrap;margin:6px 0">${e.text ? esc(e.text) : '<span class="muted">(học sinh không gõ bài làm)</span>'}</div>`
         + (Array.isArray(e.images) ? e.images.map((src) => `<img class="essay-full" src="${src}" alt="Ảnh bài làm">`).join('') : '')
+        + `<div style="margin-top:4px"><button class="btn secondary small" onclick="openComment('${s.id}','p4-${i}','Phần IV câu ${i + 1}')">${hasCmt ? '💬 Sửa nhận xét' : '💬 Viết nhận xét cho học sinh'}</button></div>`
         + '</div>';
     }).join('')
       + (s.aiGrade ? `<div style="border:1px solid #c4b5fd;background:#f5f3ff;border-radius:8px;padding:10px 12px;margin:10px 0">

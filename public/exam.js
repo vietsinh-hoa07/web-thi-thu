@@ -1163,23 +1163,25 @@ function renderReview(data) {
   const rv = data.review;
   const line = (ok, txt) => `<div>${ok ? '<span class="correct">Đúng</span>' : '<span class="wrong">Sai</span>'} — ${txt}</div>`;
   const expl = (e) => (e ? `<div class="muted" style="white-space:pre-wrap;margin:4px 0 10px">💡 Hướng dẫn giải: ${esc(e)}</div>` : '');
+  // Nhận xét giáo viên viết riêng cho câu này của chính bài nộp của em
+  const tcmt = (c) => (c ? `<div style="border:1px solid #f59e0b;background:#fffbeb;border-radius:8px;padding:8px 12px;margin:6px 0 10px;white-space:pre-wrap">💬 <b>Nhận xét của giáo viên:</b> ${esc(c)}</div>` : '');
   let h = head + '<h3>Xem lại bài làm</h3>';
   h += '<h4>Phần I</h4>' + rv.part1.map((q, i) => `
     <div class="q"><div class="qtext">Câu ${i + 1}. ${esc(q.question)}</div>${imgHtml(q)}
-    ${line(q.correct, `Em chọn: ${esc(q.studentAnswer || '(trống)')} — Đáp án đúng: ${esc(q.correctAnswer)}`)}${expl(q.explanation)}</div>`).join('');
+    ${line(q.correct, `Em chọn: ${esc(q.studentAnswer || '(trống)')} — Đáp án đúng: ${esc(q.correctAnswer)}`)}${tcmt(q.teacherComment)}${expl(q.explanation)}</div>`).join('');
   h += '<h4>Phần II</h4>' + rv.part2.map((q, i) => `
     <div class="q"><div class="qtext">Câu ${i + 1}. ${esc(q.question)}</div>${imgHtml(q)}
-    ${q.items.map((it) => line(it.correct, `Ý ${esc(it.label)}: ${esc(it.text)} — Em chọn: ${esc(it.studentAnswer || '(trống)')} — Đáp án đúng: ${esc(it.correctAnswer)}`)).join('')}
+    ${q.items.map((it) => line(it.correct, `Ý ${esc(it.label)}: ${esc(it.text)} — Em chọn: ${esc(it.studentAnswer || '(trống)')} — Đáp án đúng: ${esc(it.correctAnswer)}`) + tcmt(it.teacherComment)).join('')}
     ${expl(q.explanation)}</div>`).join('');
   h += '<h4>Phần III</h4>' + rv.part3.map((q, i) => `
     <div class="q"><div class="qtext">Câu ${i + 1}. ${esc(q.question)}</div>${imgHtml(q)}
-    ${line(q.correct, `Em ghi: ${esc(q.studentAnswer ?? '(trống)')} — Đáp án đúng: ${esc(q.correctAnswer)}`)}${expl(q.explanation)}</div>`).join('');
+    ${line(q.correct, `Em ghi: ${esc(q.studentAnswer ?? '(trống)')} — Đáp án đúng: ${esc(q.correctAnswer)}`)}${tcmt(q.teacherComment)}${expl(q.explanation)}</div>`).join('');
   if (Array.isArray(rv.part4) && rv.part4.length) {
     h += '<h4>Phần IV — Tự luận</h4>' + rv.part4.map((q, i) => `
     <div class="q"><div class="qtext">Câu ${i + 1}. ${esc(q.question)}</div>${imgHtml(q)}
     <div style="white-space:pre-wrap;margin:4px 0">${q.studentText ? esc(q.studentText) : '<span class="muted">(không gõ bài làm)</span>'}</div>
     ${(q.studentImages || []).map((src) => `<img class="essay-full" src="${src}" alt="Ảnh bài làm">`).join('')}
-    ${expl(q.explanation)}</div>`).join('')
+    ${tcmt(q.teacherComment)}${expl(q.explanation)}</div>`).join('')
       + (typeof rv.essayScore === 'number'
         ? `<p class="score">Điểm tự luận của em: <b>${rv.essayScore}</b></p>`
         : '<p class="muted">Giáo viên chưa chấm phần tự luận.</p>');
