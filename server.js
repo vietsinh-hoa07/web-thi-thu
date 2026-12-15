@@ -302,16 +302,41 @@ const loadExamsActivatedFresh = async () => activateDueExams(await loadExamsFres
 
 // Học sinh ĐANG THI (bạn yêu cầu 12/12/2026): trang thi gửi nhịp tim mỗi
 // ~25 giây khi học sinh đang làm bài; mỗi lượt thi là một field trong hash
-// presence, giá trị là mốc thời gian nhịp gần nhất. "Đang thi" = field có
-// nhịp trong 70 giây gần nhất; field cũ tự bị dọn khi đếm. Chỉ lưu mã phiên
-// ngẫu nhiên do trình duyệt học sinh tự sinh — không họ tên, không lớp.
+// presence. "Đang thi" = field có nhịp trong 70 giây gần nhất; field cũ tự
+// bị dọn khi đếm. Từ 15/12/2026 nhịp kèm họ tên + lớp (+ mã học sinh nếu
+// đề bật mã) để giáo viên điểm danh trực tiếp theo tên; giá trị field là
+// JSON {t: nhịp gần nhất, since: lúc vào thi, name, className, code}.
+// Giá trị cũ dạng số (chỉ mốc thời gian) vẫn đọc được trong lúc chuyển đổi.
 const REDIS_PRESENCE_KEY = 'web-thi-thu:presence';
 const PRESENCE_TTL_MS = 70000;
 const presenceMem = new Map(); // backend file (chạy local)
-async function presenceBeat(examId, sid) {
+function parsePresenceVal(v) {
+  if (typeof v === 'number') return { t: v, since: v, name: '', className: '', code: '' };
+  if (v && typeof v === 'object') return v;
+  const n = Number(v);
+  if (Number.isFinite(n) && n > 0) return { t: n, since: n, name: '', className: '', code: '' };
+  try { const o = JSON.parse(v); if (o && typeof o === 'object') return o; } catch { /* bỏ qua */ }
+  return { t: 0, since: 0, name: '', className: '', code: '' };
+}
+async function presenceBeat(examId, sid, info = {}) {
   const field = examId + '\n' + sid;
-  if (USE_REDIS) await redisCmd('HSET', REDIS_PRESENCE_KEY, field, String(Date.now()));
-  else presenceMem.set(field, Date.now());
+  const now = Date.now();
+  let prev = null;
+  if (USE_REDIS) {
+    const cur = await redisCmd('HGET', REDIS_PRESENCE_KEY, field).catch(() => null);
+    if (cur != null) prev = parsePresenceVal(cur);
+  } else if (presenceMem.has(field)) prev = parsePresenceVal(presenceMem.get(field));
+  // Giữ mốc vào thi đầu tiên của lượt này (nhịp còn tươi mới tính là cùng
+  // một lượt; mất nhịp quá hạn rồi quay lại thì tính lượt vào mới).
+  const since = prev && now - (prev.t || 0) <= PRESENCE_TTL_MS && prev.since ? prev.since : now;
+  const val = {
+    t: now, since,
+    name: String(info.name || (prev && prev.name) || '').slice(0, 80),
+    className: String(info.className || (prev && prev.className) || '').slice(0, 30),
+    code: String(info.code || (prev && prev.code) || '').slice(0, 6),
+  };
+  if (USE_REDIS) await redisCmd('HSET', REDIS_PRESENCE_KEY, field, JSON.stringify(val));
+  else presenceMem.set(field, val);
 }
 async function presenceLeave(examId, sid) {
   if (!sid) return;
@@ -323,21 +348,50 @@ async function presenceCounts() {
   const now = Date.now();
   const counts = {};
   const stale = [];
-  const eat = (field, ts) => {
-    if (now - ts <= PRESENCE_TTL_MS) {
+  const eat = (field, raw) => {
+    const v = parsePresenceVal(raw);
+    if (now - (v.t || 0) <= PRESENCE_TTL_MS) {
       const id = field.split('\n')[0];
       counts[id] = (counts[id] || 0) + 1;
     } else stale.push(field);
   };
   if (USE_REDIS) {
     const res = await redisCmd('HGETALL', REDIS_PRESENCE_KEY);
-    if (Array.isArray(res)) for (let i = 0; i + 1 < res.length; i += 2) eat(res[i], Number(res[i + 1]) || 0);
+    if (Array.isArray(res)) for (let i = 0; i + 1 < res.length; i += 2) eat(res[i], res[i + 1]);
     if (stale.length) redisHDel(REDIS_PRESENCE_KEY, stale).catch(() => {});
   } else {
-    for (const [f, ts] of presenceMem) eat(f, ts);
+    for (const [f, raw] of presenceMem) eat(f, raw);
     for (const f of stale) presenceMem.delete(f);
   }
   return counts;
+}
+// Danh sách học sinh đang làm một đề (điểm danh trực tiếp 15/12/2026):
+// chỉ nhịp còn tươi; cùng một học sinh mở hai tab thì gộp một dòng, lấy
+// mốc vào thi sớm nhất. Gộp theo mã học sinh nếu có, không thì họ tên+lớp.
+async function presenceList(examId) {
+  const now = Date.now();
+  const prefix = examId + '\n';
+  const stale = [];
+  const byKey = new Map();
+  const eat = (field, raw) => {
+    if (!field.startsWith(prefix)) return;
+    const v = parsePresenceVal(raw);
+    if (now - (v.t || 0) > PRESENCE_TTL_MS) { stale.push(field); return; }
+    const key = v.code ? 'code:' + v.code : 'name:' + String(v.name || '').toLowerCase() + '|' + String(v.className || '').toLowerCase();
+    const cur = byKey.get(key);
+    if (!cur || (v.since || now) < cur.since) {
+      byKey.set(key, { name: v.name || '', className: v.className || '', code: v.code || '', since: v.since || v.t || now });
+    }
+  };
+  if (USE_REDIS) {
+    const res = await redisCmd('HGETALL', REDIS_PRESENCE_KEY);
+    if (Array.isArray(res)) for (let i = 0; i + 1 < res.length; i += 2) eat(res[i], res[i + 1]);
+    if (stale.length) redisHDel(REDIS_PRESENCE_KEY, stale).catch(() => {});
+  } else {
+    for (const [f, raw] of presenceMem) eat(f, raw);
+    for (const f of stale) presenceMem.delete(f);
+  }
+  return [...byKey.values()];
 }
 // ---------- Kho bài nộp ----------
 // Đọc tất cả bài nộp (mảng, thứ tự nộp tăng dần theo submittedAt như trước).
@@ -5962,7 +6016,23 @@ const handler = async (req, res) => {
       const sid = String(body.sid || '');
       if (/^[a-z0-9-]{1,80}$/.test(examId) && /^[a-z0-9]{8,40}$/.test(sid)) {
         const exam = (await loadExamsActivated()).find((e) => e.id === examId);
-        if (exam && (exam.active !== false || inCloseGrace(exam))) await presenceBeat(examId, sid).catch(() => {});
+        if (exam && (exam.active !== false || inCloseGrace(exam))) {
+          // Điểm danh trực tiếp (15/12/2026): nhịp kèm họ tên + lớp.
+          // Đề bật mã học sinh thì họ tên/lớp lấy từ mã do chính giáo
+          // viên sở hữu đề cấp (chống giả danh), bỏ qua tên tự gõ.
+          let info = {
+            name: String(body.name || '').trim(),
+            className: String(body.className || '').trim(),
+            code: '',
+          };
+          if (exam.requireCode) {
+            const code = String(body.studentCode || '').trim();
+            const rec = /^\d{6}$/.test(code) ? (await loadStudentCodes())[code] : null;
+            if (rec && rec.ownerId === ownerOf(exam)) info = { name: rec.name, className: rec.className, code };
+            else info = { name: '', className: '', code: '' };
+          }
+          await presenceBeat(examId, sid, info).catch(() => {});
+        }
       }
       return send(res, 200, { ok: true });
     }
@@ -6666,6 +6736,46 @@ const handler = async (req, res) => {
         const mine = {};
         for (const e of await loadExamsActivated()) if (canManage(e)) mine[e.id] = counts[e.id] || 0;
         return send(res, 200, mine);
+      }
+
+      if (req.method === 'GET' && p === '/api/admin/attendance') {
+        // Điểm danh trực tiếp một đề (bạn chốt 15/12/2026): đang làm bài
+        // (nhịp còn tươi, kèm giờ vào thi), đã nộp (mỗi học sinh một
+        // dòng, bài mới nhất + số lần nộp), và — nếu đề bật mã học sinh
+        // — chưa vào thi (đã cấp mã mà chưa thấy đang làm hay đã nộp).
+        // Chỉ chủ đề xem được, như mọi dữ liệu đề/bài nộp khác.
+        const examId = String(url.searchParams.get('examId') || '');
+        const exam = (await loadExamsActivated()).find((e) => e.id === examId);
+        if (!exam || !canManage(exam)) return send(res, 404, { error: 'Không tìm thấy đề' });
+        const taking = await presenceList(exam.id).catch(() => []);
+        const byStudent = new Map();
+        for (const s of subs.filter((x) => x.examId === exam.id)) {
+          const key = String(s.name || '').toLowerCase() + '|' + String(s.className || '').toLowerCase();
+          const cur = byStudent.get(key);
+          if (!cur) byStudent.set(key, { name: s.name, className: s.className, total: s.total, submittedAt: s.submittedAt, attempts: 1 });
+          else {
+            cur.attempts += 1;
+            if (new Date(s.submittedAt) > new Date(cur.submittedAt)) { cur.total = s.total; cur.submittedAt = s.submittedAt; }
+          }
+        }
+        const submitted = [...byStudent.values()];
+        let notYet = null;
+        if (exam.requireCode) {
+          const seen = new Set();
+          for (const t of taking) if (t.code) seen.add(t.code);
+          const submittedKeys = new Set(submitted.map((s) => String(s.name || '').toLowerCase() + '|' + String(s.className || '').toLowerCase()));
+          const map = await loadStudentCodes();
+          notYet = Object.entries(map)
+            .filter(([code, r]) => r.ownerId === me.id && !seen.has(code)
+              && !submittedKeys.has(String(r.name || '').toLowerCase() + '|' + String(r.className || '').toLowerCase()))
+            .map(([code, r]) => ({ code, name: r.name, className: r.className }));
+        }
+        const byClassName = (a, b) => (a.className + ' ' + a.name).localeCompare(b.className + ' ' + b.name, 'vi');
+        taking.sort(byClassName); submitted.sort(byClassName); if (notYet) notYet.sort(byClassName);
+        return send(res, 200, {
+          exam: { id: exam.id, title: exam.title, requireCode: !!exam.requireCode },
+          taking, submitted, notYet,
+        });
       }
 
       if (req.method === 'GET' && p === '/api/admin/exams') {
