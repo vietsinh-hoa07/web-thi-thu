@@ -995,17 +995,31 @@ async function renderAttendance() {
     const d = await api('/api/admin/attendance?examId=' + encodeURIComponent(attExamId));
     const hhmm = (ts) => new Date(ts).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
     const row = (inner) => `<div style="padding:4px 0;border-bottom:1px solid #f1f5f9">${inner}</div>`;
-    const takingHtml = d.taking.length
-      ? d.taking.map((t) => row(`<b>${esc(t.name || '(chưa rõ tên)')}</b> <span class="muted">${esc(t.className || '')}${t.code ? ' • mã ' + esc(t.code) : ''} • vào lúc ${hhmm(t.since)}</span>`)).join('')
-      : '<p class="muted">Chưa có học sinh nào đang làm bài.</p>';
-    const submittedHtml = d.submitted.length
-      ? d.submitted.map((s) => row(`<b>${esc(s.name)}</b> <span class="muted">${esc(s.className || '')} • nộp lúc ${hhmm(s.submittedAt)}${s.attempts > 1 ? ' • ' + s.attempts + ' lần nộp' : ''}</span> — <b>${s.total} điểm</b>`)).join('')
-      : '<p class="muted">Chưa có bài nộp nào.</p>';
+    // Điểm danh theo nhóm lớp (bạn góp ý 15/12/2026): mỗi nhóm Đang làm /
+    // Đã nộp / Chưa vào thi chia tiếp theo lớp, tiêu đề lớp kèm sĩ số.
+    const groupHtml = (list, rowFn, emptyText) => {
+      if (!list.length) return `<p class="muted">${emptyText}</p>`;
+      const groups = new Map();
+      for (const x of list) {
+        const cls = x.className || '(chưa rõ lớp)';
+        if (!groups.has(cls)) groups.set(cls, []);
+        groups.get(cls).push(x);
+      }
+      return [...groups.entries()].map(([cls, items]) =>
+        `<div style="margin-top:8px;padding:4px 8px;background:#f0f9ff;border-radius:6px"><b>Lớp ${esc(cls)} (${items.length})</b></div>`
+        + items.map(rowFn).join('')).join('');
+    };
+    const takingHtml = groupHtml(d.taking,
+      (t) => row(`<b>${esc(t.name || '(chưa rõ tên)')}</b> <span class="muted">${t.code ? 'mã ' + esc(t.code) + ' • ' : ''}vào lúc ${hhmm(t.since)}</span>`),
+      'Chưa có học sinh nào đang làm bài.');
+    const submittedHtml = groupHtml(d.submitted,
+      (s) => row(`<b>${esc(s.name)}</b> <span class="muted">nộp lúc ${hhmm(s.submittedAt)}${s.attempts > 1 ? ' • ' + s.attempts + ' lần nộp' : ''}</span> — <b>${s.total} điểm</b>`),
+      'Chưa có bài nộp nào.');
     const notYetHtml = d.notYet === null ? '' : `
       <h4 style="margin:14px 0 4px">⏳ Chưa vào thi (${d.notYet.length})</h4>
-      ${d.notYet.length
-        ? d.notYet.map((t) => row(`<b>${esc(t.name)}</b> <span class="muted">${esc(t.className || '')} • mã ${esc(t.code)}</span>`)).join('')
-        : '<p class="muted">Tất cả học sinh đã cấp mã đều đã vào thi.</p>'}`;
+      ${groupHtml(d.notYet,
+        (t) => row(`<b>${esc(t.name)}</b> <span class="muted">mã ${esc(t.code)}</span>`),
+        'Tất cả học sinh đã cấp mã đều đã vào thi.')}`;
     $('attModalBody').innerHTML = `
       <h3 style="margin-top:0">📋 Điểm danh — ${esc(d.exam.title)}</h3>
       <p class="muted" style="margin:2px 0 8px">Tự cập nhật mỗi 10 giây.${d.exam.requireCode ? ' Đề bật mã học sinh: tên hiện theo mã đã cấp.' : ''}</p>
