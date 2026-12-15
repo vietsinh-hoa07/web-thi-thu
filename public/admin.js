@@ -498,7 +498,7 @@ function renderStudentCodes() {
       <button class="btn secondary small" onclick="toggleStuGroup('${escA(k)}')">${open ? '▾' : '▸'} Nhóm ${esc(k)} (${items.length} mã)</button>
       <button class="btn small" onclick="copyStuGroup('${escA(k)}')">📋 Copy mã nhóm này</button>
     </div>`;
-    const body = open ? items.map((s) => `<div>${esc(s.name)} — ${esc(s.className)} — mã <b>${s.code}</b> <button class="btn danger small" onclick="delStudentCode('${s.code}')">Xoá</button></div>`).join('') : '';
+    const body = open ? items.map((s) => `<div>${esc(s.name)} — ${esc(s.className)} — mã <b>${s.code}</b> <button class="btn danger small" onclick="delStudentCode('${s.code}', this)">Xoá</button></div>`).join('') : '';
     return head + body;
   }).join('');
 }
@@ -548,8 +548,15 @@ $('stuClearBtn').addEventListener('click', async () => {
   await api('/api/admin/student-codes', { method: 'DELETE' });
   loadStudentCodes();
 });
-window.delStudentCode = async (code) => {
-  if (!confirm('Xoá mã ' + code + '?')) return;
+window.delStudentCode = async (code, btn) => {
+  // Xác nhận hai bước ngay trên nút thay hộp confirm của trình duyệt
+  // (hộp confirm bị một số trình duyệt tự đóng, bấm xoá không ăn).
+  if (btn && btn.dataset.armed !== '1') {
+    btn.dataset.armed = '1';
+    btn.textContent = 'Chắc chắn xoá mã ' + code + '?';
+    setTimeout(() => { if (btn.isConnected) { btn.dataset.armed = ''; btn.textContent = 'Xoá'; } }, 5000);
+    return;
+  }
   await api('/api/admin/student-codes/' + code, { method: 'DELETE' });
   loadStudentCodes();
 };
