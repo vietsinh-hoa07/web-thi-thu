@@ -465,6 +465,13 @@ fetch('/api/exams/' + encodeURIComponent(examId) + (wantPreview ? '?preview=1' :
     if (exam.requireCode && !previewMode) {
       const cb = document.getElementById('codeBlock');
       if (cb) cb.style.display = 'block';
+      // Mã đã nhớ từ trang Đề của em: điền sẵn và tra họ tên/lớp luôn.
+      const savedCode = localStorage.getItem('studentCodePortal');
+      const scInput = document.getElementById('studentCode');
+      if (savedCode && /^\d{6}$/.test(savedCode) && scInput && !scInput.value) {
+        scInput.value = savedCode;
+        scInput.dispatchEvent(new Event('input'));
+      }
       document.getElementById('name').readOnly = true;
       document.getElementById('className').readOnly = true;
       // Xem lại bài cũng bằng mã: hai ô họ tên/lớp đang khóa gõ (chống
@@ -800,6 +807,7 @@ function startAttempt(saved) {
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.error || 'Mã học sinh không đúng');
       if (scEl.value.trim() !== code) return; // mã đã bị sửa trong lúc chờ tra
+      localStorage.setItem('studentCodePortal', code);
       nameEl.value = d.name;
       classEl.value = d.className;
       document.getElementById('introErr').textContent = '';

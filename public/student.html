@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Đề của em — Trang Tri Thức - CMG</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="theme-color" content="#16a34a">
+</head>
+<body>
+<header class="brand">
+  <h1>📚 Đề của em</h1>
+  <p>Trang Tri Thức - CMG</p>
+</header>
+<div class="wrap">
+  <div class="card" id="codeCard">
+    <label for="code">Mã học sinh (giáo viên cấp)</label>
+    <input type="text" id="code" inputmode="numeric" maxlength="6" placeholder="Nhập mã 6 số của em">
+    <button class="btn" id="goBtn" type="button">Xem đề của em</button>
+    <p class="err" id="err"></p>
+    <p class="muted">Nhập mã một lần, web sẽ nhớ trên máy này. Em xem được toàn bộ đề giáo viên đã giao cho lớp mình và chọn đề để làm, không cần link từng đề.</p>
+  </div>
+  <div id="listBox" style="display:none">
+    <div class="card">
+      <h2 id="hello" style="margin-top:0"></h2>
+      <p class="muted" style="margin:2px 0 0">Ấn vào đề đang mở để làm bài. Đề đã nộp ấn vào để xem lại bài.</p>
+      <p style="margin:8px 0 0"><button class="btn secondary small" id="forgetBtn" type="button">Đổi mã học sinh</button></p>
+    </div>
+    <div id="groups"></div>
+  </div>
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmtTime = (iso) => {
+  const d = new Date(iso);
+  return d.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
+    + ' ' + d.toLocaleDateString('vi-VN', { weekday: 'long', day: '2-digit', month: '2-digit' });
+};
+function examCard(e, state) {
+  const meta = [e.subject, e.durationMin ? e.durationMin + ' phút' : ''].filter(Boolean).join(' • ');
+  let note = '';
+  if (state === 'open') note = e.submitted
+    ? 'Đã nộp ' + e.submitted.attempts + ' lần — điểm gần nhất ' + e.submitted.total + ' điểm. Ấn để làm lại hoặc xem lại bài.'
+    : 'Đang mở — ấn để làm bài.';
+  else if (state === 'soon') note = 'Sẽ mở lúc ' + fmtTime(e.openAt) + '.';
+  else note = e.submitted
+    ? 'Đã nộp — điểm gần nhất ' + e.submitted.total + ' điểm. Ấn để xem lại bài.'
+    : 'Đã đóng.';
+  const inner = '<b>' + esc(e.title) + '</b>'
+    + (meta ? '<div class="muted">' + esc(meta) + '</div>' : '')
+    + '<div class="muted">' + esc(note) + '</div>';
+  if (state === 'soon' || (state === 'closed' && !e.submitted))
+    return '<div class="card" style="opacity:.65">' + inner + '</div>';
+  return '<a class="card" style="display:block;text-decoration:none;color:inherit" href="/thi/' + encodeURIComponent(e.id) + '">' + inner + '</a>';
+}
+async function load(code) {
+  $('err').textContent = '';
+  const r = await fetch('/api/student-code/exams', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code }),
+  });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || 'Mã học sinh không đúng');
+  localStorage.setItem('studentCodePortal', code);
+  $('hello').textContent = 'Xin chào ' + d.name + ' — lớp ' + d.className;
+  const now = Date.now();
+  const open = [], soon = [], closed = [];
+  for (const e of d.exams) {
+    if (e.active) open.push(e);
+    else if (e.openAt && new Date(e.openAt).getTime() > now) soon.push(e);
+    else closed.push(e);
+  }
+  soon.sort((a, b) => new Date(a.openAt) - new Date(b.openAt));
+  const group = (title, list, state) => list.length
+    ? '<h3 style="margin:16px 4px 8px">' + title + ' (' + list.length + ')</h3>' + list.map((e) => examCard(e, state)).join('')
+    : '';
+  $('groups').innerHTML =
+    group('✍️ Đang mở', open, 'open')
+    + group('⏰ Sắp mở', soon, 'soon')
+    + group('✅ Đã đóng', closed, 'closed')
+    || '<div class="card"><p class="muted">Chưa có đề nào được giao cho lớp của em.</p></div>';
+  $('codeCard').style.display = 'none';
+  $('listBox').style.display = 'block';
+}
+$('goBtn').addEventListener('click', async () => {
+  const code = $('code').value.trim();
+  if (!/^\d{6}$/.test(code)) { $('err').textContent = 'Em hãy nhập mã học sinh gồm 6 chữ số do giáo viên cấp.'; return; }
+  try { await load(code); } catch (e) { $('err').textContent = e.message; }
+});
+$('code').addEventListener('input', () => {
+  if (/^\d{6}$/.test($('code').value.trim())) $('goBtn').click();
+});
+$('forgetBtn').addEventListener('click', () => {
+  localStorage.removeItem('studentCodePortal');
+  $('listBox').style.display = 'none';
+  $('codeCard').style.display = 'block';
+  $('code').value = '';
+  $('code').focus();
+});
+const saved = localStorage.getItem('studentCodePortal');
+if (saved && /^\d{6}$/.test(saved)) {
+  $('code').value = saved;
+  load(saved).catch(() => { localStorage.removeItem('studentCodePortal'); });
+}
+</script>
+</body>
+</html>
