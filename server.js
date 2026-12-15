@@ -1242,6 +1242,10 @@ function displayTF(v) {
 function buildReview(exam, sub) {
   const a = sub.answers || {};
   const graded = gradeExam(exam, a);
+  // Nhận xét giáo viên viết riêng cho từng câu/ý của bài nộp này (bạn
+  // chốt 15/12/2026): khoá "p1-<i>", "p2-<i>-<j>", "p3-<i>", "p4-<i>"
+  // theo thứ tự gốc của đề; học sinh xem lại bài là thấy ngay dưới câu.
+  const tc = (sub.teacherComments && typeof sub.teacherComments === 'object') ? sub.teacherComments : {};
   const a1 = Array.isArray(a.part1) ? a.part1 : [];
   const a2 = Array.isArray(a.part2) ? a.part2 : [];
   const a3 = Array.isArray(a.part3) ? a.part3 : [];
@@ -1252,6 +1256,7 @@ function buildReview(exam, sub) {
       correctAnswer: q.answer,
       correct: graded.detail.part1[i],
       explanation: q.explanation ?? null,
+      teacherComment: tc['p1-' + i] || null,
     })),
     part2: exam.part2.map((q, i) => ({
       question: q.question, image: q.image ?? null, images: q.images ?? null,
@@ -1260,6 +1265,7 @@ function buildReview(exam, sub) {
         studentAnswer: displayTF(Array.isArray(a2[i]) ? a2[i][j] : null),
         correctAnswer: isTrueVal(it.answer) ? 'Đ' : 'S',
         correct: graded.detail.part2[i].items[j],
+        teacherComment: tc['p2-' + i + '-' + j] || null,
       })),
       explanation: q.explanation ?? null,
     })),
@@ -1269,6 +1275,7 @@ function buildReview(exam, sub) {
       correctAnswer: q.answer,
       correct: graded.detail.part3[i],
       explanation: q.explanation ?? null,
+      teacherComment: tc['p3-' + i] || null,
     })),
     // Phần IV tự luận: không có đáp án đúng/sai — trả bài làm của học sinh
     // (chữ + ảnh chụp) và điểm tự luận giáo viên đã chấm (null = chưa chấm)
@@ -1280,6 +1287,7 @@ function buildReview(exam, sub) {
           studentText: e && typeof e.text === 'string' ? e.text : '',
           studentImages: e && Array.isArray(e.images) ? e.images : [],
           explanation: q.explanation ?? null,
+          teacherComment: tc['p4-' + i] || null,
         };
       }),
       essayScore: typeof sub.essayScore === 'number' ? sub.essayScore : null,
@@ -7349,6 +7357,25 @@ const handler = async (req, res) => {
         }
         await addSub(sub); // HSET đúng một bài nộp — không đụng các bài khác
         return send(res, 200, { ok: true, essayScore: typeof sub.essayScore === 'number' ? sub.essayScore : null, finalTotal: finalTotalOf(sub) });
+      }
+      // Nhận xét của giáo viên cho từng câu/ý của một bài nộp (bạn chốt
+      // 15/12/2026): giáo viên ấn vào câu sai trong chi tiết bài nộp,
+      // viết nhận xét; học sinh xem lại bài thấy ngay dưới câu đó.
+      // Khoá câu: p1-<i> / p2-<i>-<j> / p3-<i> / p4-<i> theo thứ tự gốc.
+      // Gửi text rỗng là xoá nhận xét của câu đó.
+      const cmtMatch = p.match(/^\/api\/admin\/submissions\/([0-9a-f-]+)\/comment$/i);
+      if (cmtMatch && req.method === 'POST') {
+        const sub = subs.find((s) => s.id === cmtMatch[1]);
+        if (!sub || !subVisible(sub)) return send(res, 404, { error: 'Không tìm thấy bài nộp' });
+        const body = await readBody(req);
+        const key = String((body && body.key) || '');
+        if (!/^p[1234]-\d{1,3}(-\d{1,2})?$/.test(key)) return send(res, 400, { error: 'Câu không hợp lệ' });
+        const text = String((body && body.text) || '').trim().slice(0, 1000);
+        if (!sub.teacherComments || typeof sub.teacherComments !== 'object') sub.teacherComments = {};
+        if (text) sub.teacherComments[key] = text;
+        else delete sub.teacherComments[key];
+        await addSub(sub);
+        return send(res, 200, { ok: true, teacherComments: sub.teacherComments });
       }
       // AI chấm tự luận Phần IV: giáo viên bấm nút trong chi tiết bài nộp,
       // máy chủ gửi câu hỏi + hướng dẫn chấm + bài làm (chữ và ảnh) cho
