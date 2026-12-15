@@ -942,7 +942,7 @@ function renderExams() {
         <span class="muted">III</span><input type="text" inputmode="decimal" id="ps3_${e.id}" value="${fmtPs(psDefaults(e).p3)}" style="max-width:60px;margin:0">
         <span class="muted">IV</span><input type="text" inputmode="decimal" id="ps4_${e.id}" value="${fmtPs(psDefaults(e).p4)}" style="max-width:60px;margin:0">
         <button class="btn secondary small" onclick="savePartScores('${e.id}')">Lưu điểm</button>
-        <span class="muted" id="psMsg_${e.id}">${!e.partScores && e.part4Count ? '⚠️ Chưa phân bổ: nhập điểm 4 phần, tổng đúng 10 thì mới mở đề được' : ''}</span>
+        <span class="muted" id="psMsg_${e.id}">${!e.partScores && e.part4Count ? '⚠️ Chưa phân bổ: nhập điểm 4 phần, tổng đúng 10 thì mới mở đề được' : e.offScale ? `⚠️ Thang điểm đang lệch (tối đa ${fmtPs(e.defaultMax)} điểm): bấm Lưu điểm để quy về thang 10, chưa lưu thì không mở lại đề được` : ''}</span>
       </div>
       <div class="set-row">
         <span class="set-label">🔑 Mã HS:</span>
@@ -1037,12 +1037,57 @@ window.openComment = async (subId, key, label) => {
   $('cmtTitle').textContent = 'Nhận xét — ' + label;
   $('cmtErr').textContent = '';
   $('cmtText').value = '';
+  $('cmtContext').innerHTML = '<span class="muted">Đang tải câu hỏi…</span>';
   $('cmtModal').style.display = 'block';
   try {
     const d = await api('/api/admin/submissions/' + subId);
+    if (cmtSubId !== subId || cmtKey !== key) return;
     const tcs = (d.submission && d.submission.teacherComments) || {};
-    if (cmtSubId === subId && cmtKey === key) $('cmtText').value = tcs[key] || '';
-  } catch { /* không tải được nhận xét cũ thì để trống */ }
+    $('cmtText').value = tcs[key] || '';
+    // Hiện nguyên câu hỏi + đáp án học sinh đã chọn + đáp án đúng ngay
+    // trong hộp nhận xét (bạn góp ý 15/12/2026: không hiện câu hỏi thì
+    // không biết nhận xét gì).
+    const s = d.submission, ex = d.exam || {}, ck = d.correctAnswers || {};
+    const [part, iStr, jStr] = key.split('-');
+    const i = Number(iStr), j = Number(jStr);
+    const qImgs = (q) => {
+      const srcs = [...(q && q.image ? [q.image] : []), ...((q && Array.isArray(q.images)) ? q.images : [])];
+      return srcs.map((src) => `\n<img src="${esc(src)}" alt="Hình câu hỏi" style="max-width:100%;border-radius:6px;margin-top:6px">`).join('');
+    };
+    let ctx = '';
+    if (part === 'p1') {
+      const q = (ex.part1 || [])[i] || {};
+      const given = (s.answers.part1 || [])[i] || '(bỏ trống)';
+      const right = (ck.part1 || [])[i] || '—';
+      ctx = `<b>Câu ${i + 1}.</b> ${esc(q.question || '')}${qImgs(q)}\n`
+        + ['A', 'B', 'C', 'D'].filter((k) => q.options && q.options[k]).map((k) => `${k}. ${esc(q.options[k])}`).join('\n')
+        + `\n\nHọc sinh chọn: <b>${esc(given)}</b> — Đáp án đúng: <b>${esc(right)}</b>`;
+    } else if (part === 'p2') {
+      const q = (ex.part2 || [])[i] || {};
+      const it = (q.items || [])[j] || {};
+      const v = ((s.answers.part2 || [])[i] || [])[j];
+      const given = (v === null || v === undefined || v === '') ? '(bỏ trống)' : (v === true ? 'Đúng' : v === false ? 'Sai' : String(v));
+      const rightRaw = ((ck.part2 || [])[i] || [])[j];
+      const right = rightRaw === 'Đ' ? 'Đúng' : rightRaw === 'S' ? 'Sai' : (rightRaw || '—');
+      ctx = `<b>Câu ${i + 1}.</b> ${esc(q.question || '')}${qImgs(q)}\n`
+        + (q.items || []).map((x, k) => `${'abcd'[k]}) ${esc(x.text || '')}`).join('\n')
+        + `\n\nÝ ${'abcd'[j] || ''}: học sinh chọn <b>${esc(given)}</b> — Đáp án đúng: <b>${esc(right)}</b>`;
+    } else if (part === 'p3') {
+      const q = (ex.part3 || [])[i] || {};
+      const given = (s.answers.part3 || [])[i];
+      ctx = `<b>Câu ${i + 1}.</b> ${esc(q.question || '')}${qImgs(q)}`
+        + `\n\nHọc sinh ghi: <b>${esc(given === '' || given === null || given === undefined ? '(bỏ trống)' : given)}</b> — Đáp án đúng: <b>${esc((ck.part3 || [])[i] ?? '—')}</b>`;
+    } else if (part === 'p4') {
+      const q = (ex.part4 || [])[i] || {};
+      const e = ((s.answers && s.answers.part4) || [])[i] || {};
+      ctx = `<b>Câu ${i + 1}.</b> ${esc(q.question || '')}${qImgs(q)}`
+        + `\n\nBài làm của học sinh:\n${e.text ? esc(e.text) : '(không gõ bài làm)'}`
+        + (Array.isArray(e.images) && e.images.length ? `\n(kèm ${e.images.length} ảnh bài làm)` : '');
+    }
+    $('cmtContext').innerHTML = ctx || '<span class="muted">Không tải được nội dung câu hỏi.</span>';
+  } catch {
+    $('cmtContext').innerHTML = '<span class="muted">Không tải được nội dung câu hỏi.</span>';
+  }
   $('cmtText').focus();
 };
 $('cmtCancel').addEventListener('click', () => { $('cmtModal').style.display = 'none'; });
