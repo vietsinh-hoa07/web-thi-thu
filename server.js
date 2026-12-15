@@ -260,7 +260,13 @@ async function activateDueExams(exams) {
   for (const e of exams) {
     if (e && e.active === false && e.openAt) {
       const t = new Date(e.openAt).getTime();
-      if (Number.isFinite(t) && now >= t) { e.active = true; e.openAt = null; e.closedAt = null; changed = true; }
+      if (Number.isFinite(t) && now >= t) {
+        // Đề lệch thang điểm (chưa phân bổ, cấu trúc không chuẩn) không
+        // tự mở theo lịch cũ — huỷ lịch, giáo viên lưu phân bổ rồi mở
+        // lại (bạn chốt 15/12/2026). Thẻ đề hiện cảnh báo lệch thang.
+        if (typeof offScaleExam === 'function' && offScaleExam(e)) { e.openAt = null; changed = true; }
+        else { e.active = true; e.openAt = null; e.closedAt = null; changed = true; }
+      }
     }
     // Lịch tắt đề (anh Sinh yêu cầu 05/12/2026, đối xứng với lịch mở):
     // đề đang mở có closeAt thì đến giờ tự tắt và xoá lịch, cùng cơ chế
@@ -981,6 +987,32 @@ function partScoresOf(exam) {
   return { p1: v[0], p2: v[1], p3: v[2], p4: v[3] };
 }
 
+// Chặn điểm vượt/hụt thang 10 (bạn chốt 15/12/2026, từ bài 11,85 điểm):
+// đề chưa lưu phân bổ thì chấm mặc định chỉ đúng thang 10 với cấu trúc
+// chuẩn 18–4–6. Đề mới lệch cấu trúc tự lưu điểm gợi ý quy về 10; đề cũ
+// lệch thang bị cảnh báo trên thẻ và chặn mở lại/hẹn giờ tới khi giáo
+// viên lưu phân bổ (đề đang mở không tắt ngang). Đề có Phần IV đã có
+// chặn riêng từ trước nên không tính vào nhóm này.
+function defaultMaxScore(exam) {
+  return round2(0.25 * (exam.part1 || []).length + (exam.part2 || []).length + 0.25 * (exam.part3 || []).length);
+}
+function offScaleExam(exam) {
+  if (!exam || partScoresOf(exam)) return false;
+  if (Array.isArray(exam.part4) && exam.part4.length) return false;
+  return Math.abs(defaultMaxScore(exam) - 10) > 0.001;
+}
+function suggestedPartScores(exam) {
+  const l1 = (exam.part1 || []).length * 0.25, l2 = (exam.part2 || []).length, l3 = (exam.part3 || []).length * 0.25;
+  const L = l1 + l2 + l3;
+  if (!L) return null;
+  const r = (x) => Math.round(x * 100) / 100;
+  const p1 = r(10 * l1 / L), p2 = r(10 * l2 / L);
+  return { p1, p2, p3: r(10 - p1 - p2), p4: 0 };
+}
+function offScaleError(exam) {
+  return `Đề này chưa phân bổ điểm từng phần nên thang điểm đang lệch (điểm tối đa hiện là ${String(defaultMaxScore(exam)).replace('.', ',')} thay vì 10). Thầy/cô bấm lưu ở mục "Điểm từng phần" trong thẻ của đề này (điểm gợi ý đã điền sẵn, tổng đúng 10) rồi mở đề lại nhé — bài học sinh đã nộp sẽ tự chấm lại theo thang mới.`;
+}
+
 function gradeExam(exam, answers) {
   const a1 = Array.isArray(answers.part1) ? answers.part1 : [];
   const a2 = Array.isArray(answers.part2) ? answers.part2 : [];
@@ -1305,6 +1337,8 @@ function examSummary(exam, subs) {
     part1Count: exam.part1.length, part2Count: exam.part2.length, part3Count: exam.part3.length,
     part4Count: Array.isArray(exam.part4) ? exam.part4.length : 0,
     partScores: exam.partScores || null,
+    offScale: offScaleExam(exam),
+    defaultMax: defaultMaxScore(exam),
     essayAuto: exam.essayAuto !== false,
     requireCode: exam.requireCode === true,
     classes: classListOf(exam),
@@ -6625,6 +6659,9 @@ const handler = async (req, res) => {
           const settings = normalizeAnswerSettings(exam);
           exam.showAnswers = settings.showAnswers;
           if (settings.answersAt) exam.answersAt = settings.answersAt; else delete exam.answersAt;
+          // Đề ráp lệch cấu trúc chuẩn: tự lưu điểm gợi ý quy về thang
+          // 10 (bạn chốt 15/12/2026), giáo viên sửa lại sau nếu muốn.
+          if (offScaleExam(exam)) exam.partScores = suggestedPartScores(exam);
           exams.push(exam);
           await saveExams(exams);
           if (Object.keys(built.bucket).length) await saveExamImagesFor(examId, built.bucket).catch(() => {});
@@ -6839,6 +6876,9 @@ const handler = async (req, res) => {
         // (trang quản lý nhận biết qua cờ aiHint trong phản hồi). Chưa cấu
         // hình AI thì giữ hành vi cũ: đề mở ngay sau khi tải lên.
         const exam = { ...examData, active: !AI_CONFIGURED, ownerId: me.id, showAnswers: settings.showAnswers, answersReleaseAt: settings.answersReleaseAt, answersMinScore: settings.answersMinScore, shuffle: examData.shuffle === true };
+        // Đề mới lệch cấu trúc chuẩn mà chưa có phân bổ điểm: tự lưu
+        // điểm gợi ý quy về thang 10 (bạn chốt 15/12/2026).
+        if (offScaleExam(exam)) exam.partScores = suggestedPartScores(exam);
         exams.push(exam); await saveExams(exams);
         // Lưu hình trích từ file Word (nếu có) sau khi đề đã được tạo — tạo
         // đề thất bại ở các bước trên thì không có hình nào bị lưu mồ côi.
@@ -6981,6 +7021,7 @@ const handler = async (req, res) => {
         if (exam.active !== false) return send(res, 400, { error: 'Đề đang mở — chỉ đặt lịch cho đề đang tắt' });
         if (Array.isArray(exam.part4) && exam.part4.length && !partScoresOf(exam))
           return send(res, 400, { error: 'Đề có Phần IV tự luận: thầy/cô nhập điểm cho 4 phần (tổng đúng 10) ở mục "Điểm từng phần" trong thẻ của đề này trước khi hẹn giờ mở đề' });
+        if (offScaleExam(exam)) return send(res, 400, { error: offScaleError(exam) });
         if (t <= Date.now()) {
           exam.active = true;
           exam.openAt = null;
@@ -7287,6 +7328,8 @@ const handler = async (req, res) => {
           // cho học sinh — tránh tổng điểm cuối vượt thang 10.
           if (body.active === true && Array.isArray(exam.part4) && exam.part4.length && !partScoresOf(exam))
             return send(res, 400, { error: 'Đề có Phần IV tự luận: thầy/cô nhập điểm cho 4 phần (tổng đúng 10) ở mục "Điểm từng phần" trong thẻ của đề này trước khi mở đề' });
+          if (body.active === true && offScaleExam(exam))
+            return send(res, 400, { error: offScaleError(exam) });
           exam.active = body.active; exam.openAt = null; exam.closeAt = null;
           // Tắt tay cũng ghi mốc tắt để học sinh đã vào làm trước đó vẫn
           // nộp được trong khoảng ân hạn (bạn chốt 13/12/2026).
