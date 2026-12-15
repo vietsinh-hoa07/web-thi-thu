@@ -5946,6 +5946,7 @@ const handler = async (req, res) => {
     if (req.method === 'GET' && p === '/') return serveFile(res, path.join(PUBLIC_DIR, 'index.html'));
     if (req.method === 'GET' && p === '/admin') return serveFile(res, path.join(PUBLIC_DIR, 'admin.html'));
     if (req.method === 'GET' && p === '/register') return serveFile(res, path.join(PUBLIC_DIR, 'register.html'));
+    if (req.method === 'GET' && p === '/de-cua-em') return serveFile(res, path.join(PUBLIC_DIR, 'student.html'));
     const thiMatch = p.match(/^\/thi\/([a-z0-9-]+)$/i);
     if (req.method === 'GET' && thiMatch) return serveFile(res, path.join(PUBLIC_DIR, 'exam.html'));
     // Trang XEM TRƯỚC riêng cho giáo viên (tách khỏi trang làm bài của học
@@ -6251,6 +6252,31 @@ const handler = async (req, res) => {
       const rec = /^\d{6}$/.test(code) ? (await loadStudentCodes())[code] : null;
       if (!rec) return send(res, 404, { error: 'Mã học sinh không đúng — em kiểm tra lại mã giáo viên đã cấp' });
       return send(res, 200, { name: rec.name, className: rec.className });
+    }
+    // Trang "Đề của em" (bạn chốt 15/12/2026): học sinh nhập mã, xem toàn
+    // bộ đề giáo viên đã giao cho lớp của mình (đề bật mã hoặc đề phân
+    // đúng lớp), chọn đề nào làm cũng được, không cần link từng đề.
+    if (req.method === 'POST' && p === '/api/student-code/exams') {
+      const body = await readBody(req);
+      const code = String((body && body.code) || '').trim();
+      const rec = /^\d{6}$/.test(code) ? (await loadStudentCodes())[code] : null;
+      if (!rec) return send(res, 404, { error: 'Mã học sinh không đúng — em kiểm tra lại mã giáo viên đã cấp' });
+      const [exams, subs] = await Promise.all([loadExams(), loadSubs()]);
+      const norm = (s) => String(s || '').trim().toLowerCase();
+      const mine = exams.filter((e) => ownerOf(e) === rec.ownerId
+        && (e.requireCode || classListOf(e).some((c) => norm(c) === norm(rec.className))));
+      const list = mine.map((e) => {
+        const mySubs = subs.filter((s) => s.examId === e.id
+          && norm(s.name) === norm(rec.name) && norm(s.className) === norm(rec.className));
+        const last = mySubs[mySubs.length - 1] || null;
+        return {
+          id: e.id, title: e.title, subject: e.subject || '', durationMin: e.durationMin || null,
+          active: !!e.active, openAt: e.openAt || null, closeAt: e.closeAt || null,
+          requireCode: !!e.requireCode,
+          submitted: last ? { total: last.total, attempts: mySubs.length, at: last.submittedAt } : null,
+        };
+      });
+      return send(res, 200, { name: rec.name, className: rec.className, exams: list });
     }
     // AI chấm tự luận TỰ ĐỘNG ngay khi học sinh nộp: trang thi gọi endpoint
     // này ngay sau khi nộp thành công, kèm gradeToken đã cấp trong kết quả
