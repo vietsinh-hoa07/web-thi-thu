@@ -989,10 +989,40 @@ setInterval(async () => {
 // sinh), tự làm mới mỗi 10 giây khi hộp đang mở.
 let attExamId = null;
 let attTimer = null;
+let attData = null;
+let attClassFilter = '';
+window.attPickClass = (cls) => { attClassFilter = cls; if (attData) drawAttendance(attData); };
 async function renderAttendance() {
   if (!attExamId) return;
   try {
     const d = await api('/api/admin/attendance?examId=' + encodeURIComponent(attExamId));
+    attData = d;
+    drawAttendance(d);
+  } catch (e) {
+    $('attModalBody').innerHTML = '<p class="err">Không tải được điểm danh: ' + esc(e.message) + '</p>';
+  }
+}
+function drawAttendance(d) {
+  {
+    // Nút chọn nhóm lớp (bạn chốt 15/12/2026): đề phân lớp nào thì điểm
+    // danh chỉ hiện các lớp đó; ấn nút một lớp (vd 12CB) để xem riêng số
+    // học sinh đang thi / đã nộp / chưa vào thi của lớp ấy.
+    const assigned = (d.exam.classes || []).filter(Boolean);
+    const inAssigned = (x) => !assigned.length
+      || assigned.some((c) => c.toLowerCase() === String(x.className || '').toLowerCase());
+    const takingAll = d.taking.filter(inAssigned);
+    const submittedAll = d.submitted.filter(inAssigned);
+    const notYetAll = d.notYet === null ? null : d.notYet.filter(inAssigned);
+    const classNames = assigned.length ? assigned
+      : [...new Set([...takingAll, ...submittedAll, ...(notYetAll || [])].map((x) => x.className || '(chưa rõ lớp)'))];
+    if (attClassFilter && !classNames.includes(attClassFilter)) attClassFilter = '';
+    const pick = (list) => (attClassFilter ? list.filter((x) => (x.className || '(chưa rõ lớp)') === attClassFilter) : list);
+    const taking = pick(takingAll);
+    const submitted = pick(submittedAll);
+    const notYet = notYetAll === null ? null : pick(notYetAll);
+    const countOf = (list, cls) => list.filter((x) => (x.className || '(chưa rõ lớp)') === cls).length;
+    const chip = (cls, label) => `<button class="btn small${attClassFilter === cls ? '' : ' ghost'}" style="margin:0 4px 6px 0" onclick="attPickClass('${esc(cls).replace(/'/g, "\\'")}')">${esc(label)}</button>`;
+    const chipsHtml = classNames.length > 1 ? `<div style="margin:4px 0 2px">${chip('', 'Tất cả (' + (submittedAll.length + takingAll.length + (notYetAll ? notYetAll.length : 0)) + ')')}${classNames.map((cls) => chip(cls, cls + ' (' + (countOf(submittedAll, cls) + countOf(takingAll, cls) + (notYetAll ? countOf(notYetAll, cls) : 0)) + ')')).join('')}</div>` : '';
     const hhmm = (ts) => new Date(ts).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
     const row = (inner) => `<div style="padding:4px 0;border-bottom:1px solid #f1f5f9">${inner}</div>`;
     // Điểm danh theo nhóm lớp (bạn góp ý 15/12/2026): mỗi nhóm Đang làm /
@@ -1009,29 +1039,30 @@ async function renderAttendance() {
         `<div style="margin-top:8px;padding:4px 8px;background:#f0f9ff;border-radius:6px"><b>Lớp ${esc(cls)} (${items.length})</b></div>`
         + items.map(rowFn).join('')).join('');
     };
-    const takingHtml = groupHtml(d.taking,
+    const takingHtml = groupHtml(taking,
       (t) => row(`<b>${esc(t.name || '(chưa rõ tên)')}</b> <span class="muted">${t.code ? 'mã ' + esc(t.code) + ' • ' : ''}vào lúc ${hhmm(t.since)}</span>`),
       'Chưa có học sinh nào đang làm bài.');
-    const submittedHtml = groupHtml(d.submitted,
+    const submittedHtml = groupHtml(submitted,
       (s) => row(`<b>${esc(s.name)}</b> <span class="muted">nộp lúc ${hhmm(s.submittedAt)}${s.attempts > 1 ? ' • ' + s.attempts + ' lần nộp' : ''}</span> — <b>${s.total} điểm</b>`),
       'Chưa có bài nộp nào.');
-    const notYetHtml = d.notYet === null ? '' : `
-      <h4 style="margin:14px 0 4px">⏳ Chưa vào thi (${d.notYet.length})</h4>
-      ${groupHtml(d.notYet,
+    const notYetHtml = notYet === null ? '' : `
+      <h4 style="margin:14px 0 4px">⏳ Chưa vào thi (${notYet.length})</h4>
+      ${groupHtml(notYet,
         (t) => row(`<b>${esc(t.name)}</b> <span class="muted">mã ${esc(t.code)}</span>`),
         'Tất cả học sinh đã cấp mã đều đã vào thi.')}`;
     $('attModalBody').innerHTML = `
       <h3 style="margin-top:0">📋 Điểm danh — ${esc(d.exam.title)}</h3>
       <p class="muted" style="margin:2px 0 8px">Tự cập nhật mỗi 10 giây.${d.exam.requireCode ? ' Đề bật mã học sinh: tên hiện theo mã đã cấp.' : ''}</p>
-      <h4 style="margin:10px 0 4px">✍️ Đang làm bài (${d.taking.length})</h4>${takingHtml}
-      <h4 style="margin:14px 0 4px">✅ Đã nộp (${d.submitted.length})</h4>${submittedHtml}
+      ${chipsHtml}
+      <h4 style="margin:10px 0 4px">✍️ Đang làm bài (${taking.length})</h4>${takingHtml}
+      <h4 style="margin:14px 0 4px">✅ Đã nộp (${submitted.length})</h4>${submittedHtml}
       ${notYetHtml}`;
-  } catch (e) {
-    $('attModalBody').innerHTML = '<p class="err">Không tải được điểm danh: ' + esc(e.message) + '</p>';
   }
 }
 window.openAttendance = (id) => {
   attExamId = id;
+  attClassFilter = '';
+  attData = null;
   $('attModal').style.display = 'block';
   $('attModalBody').innerHTML = '<p class="muted">Đang tải điểm danh…</p>';
   renderAttendance();
