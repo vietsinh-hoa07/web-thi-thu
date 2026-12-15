@@ -6823,7 +6823,7 @@ const handler = async (req, res) => {
         const byClassName = (a, b) => (a.className + ' ' + a.name).localeCompare(b.className + ' ' + b.name, 'vi');
         taking.sort(byClassName); submitted.sort(byClassName); if (notYet) notYet.sort(byClassName);
         return send(res, 200, {
-          exam: { id: exam.id, title: exam.title, requireCode: !!exam.requireCode },
+          exam: { id: exam.id, title: exam.title, requireCode: !!exam.requireCode, classes: classListOf(exam) },
           taking, submitted, notYet,
         });
       }
