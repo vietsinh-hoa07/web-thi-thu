@@ -501,7 +501,10 @@ function renderStudentCodes() {
   const el = $('stuCodeList');
   if (!stuCodesCache.length) { el.textContent = 'Chưa cấp mã nào.'; return; }
   const groups = stuGroups();
-  if (!groups.some(([k]) => k === stuOpenClass)) stuOpenClass = groups[groups.length - 1][0];
+  // stuOpenClass = '' nghĩa là đóng hết mọi nhóm (bạn góp ý 15/12/2026:
+  // nhóm cuối ấn đóng không được vì bị tự mở lại). Chỉ khi nhóm đang mở
+  // không còn tồn tại mới chuyển sang nhóm cuối.
+  if (stuOpenClass && !groups.some(([k]) => k === stuOpenClass)) stuOpenClass = groups[groups.length - 1][0];
   el.innerHTML = `<p style="margin:4px 0">Đã cấp <b>${stuCodesCache.length}</b> mã cho <b>${groups.length}</b> nhóm (ấn vào tên nhóm để mở/đóng):</p>
     <p style="margin:4px 0"><button class="btn secondary small" onclick="toggleStuShowCodes()">${stuShowCodes ? '🙈 Ẩn mã' : '👁 Hiện mã'}</button> <span class="muted">${stuShowCodes ? 'Đang hiện mã — ấn Ẩn mã để che lại.' : 'Mã đang ẩn — ấn vào từng mã để hiện riêng, hoặc ấn Hiện mã để xem hết.'}</span></p>` + groups.map(([k, items]) => {
     const open = k === stuOpenClass;
