@@ -6810,8 +6810,13 @@ const handler = async (req, res) => {
           for (const t of taking) if (t.code) seen.add(t.code);
           const submittedKeys = new Set(submitted.map((s) => String(s.name || '').toLowerCase() + '|' + String(s.className || '').toLowerCase()));
           const map = await loadStudentCodes();
+          // Đề có phân lớp thì danh sách chưa vào thi chỉ gồm học sinh
+          // thuộc các lớp của đề (bạn góp ý 15/12/2026: điểm danh theo
+          // nhóm lớp, không lẫn mã của lớp khác giáo viên đã cấp).
+          const assigned = classListOf(exam).map((c) => c.toLowerCase());
           notYet = Object.entries(map)
             .filter(([code, r]) => r.ownerId === me.id && !seen.has(code)
+              && (!assigned.length || assigned.includes(String(r.className || '').toLowerCase()))
               && !submittedKeys.has(String(r.name || '').toLowerCase() + '|' + String(r.className || '').toLowerCase()))
             .map(([code, r]) => ({ code, name: r.name, className: r.className }));
         }
