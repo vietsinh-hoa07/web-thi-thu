@@ -6270,7 +6270,7 @@ const handler = async (req, res) => {
           && norm(s.name) === norm(rec.name) && norm(s.className) === norm(rec.className));
         const last = mySubs[mySubs.length - 1] || null;
         return {
-          id: e.id, title: e.title, subject: e.subject || '', durationMin: e.durationMin || null,
+          id: e.id, title: e.title, subject: e.subject || '', durationMin: e.durationMinutes || e.durationMin || null,
           active: !!e.active, openAt: e.openAt || null, closeAt: e.closeAt || null,
           requireCode: !!e.requireCode,
           submitted: last ? { total: last.total, attempts: mySubs.length, at: last.submittedAt } : null,
