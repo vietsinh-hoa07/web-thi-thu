@@ -95,7 +95,12 @@ async function load(code) {
   // Mới nhất tính theo giờ mở đề (đề hẹn giờ mở sau đứng trước), đề mở
   // tay không có giờ mở thì tính theo ngày tải lên.
   const newestKey = (e) => new Date(e.openAt || e.createdAt || 0).getTime();
-  const byNewest = (a, b) => newestKey(b) - newestKey(a);
+  const deNum = (e) => { const m = String(e.id || '').match(/^de-(\d+)-/); return m ? Number(m[1]) : null; };
+  const byNewest = (a, b) => {
+    const na = deNum(a), nb = deNum(b);
+    if (na != null && nb != null && na !== nb) return nb - na;
+    return newestKey(b) - newestKey(a);
+  };
   open.sort(byNewest);
   closed.sort(byNewest);
   const group = (title, list, state) => list.length
