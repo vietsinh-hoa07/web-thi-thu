@@ -6263,8 +6263,16 @@ const handler = async (req, res) => {
       if (!rec) return send(res, 404, { error: 'Mã học sinh không đúng — em kiểm tra lại mã giáo viên đã cấp' });
       const [exams, subs] = await Promise.all([loadExams(), loadSubs()]);
       const norm = (s) => String(s || '').trim().toLowerCase();
-      const mine = exams.filter((e) => ownerOf(e) === rec.ownerId
-        && (e.requireCode || classListOf(e).some((c) => norm(c) === norm(rec.className))));
+      // Đề đã phân lớp thì chỉ hiện cho đúng lớp đó (bạn chốt 16/12/2026:
+      // tải thêm đề lớp 10 không được hiện trong trang của lớp 12 dù đề
+      // có bật mã). Đề chưa phân lớp mà bật mã thì hiện cho mọi học sinh
+      // có mã của giáo viên đó.
+      const mine = exams.filter((e) => {
+        if (ownerOf(e) !== rec.ownerId) return false;
+        const cls = classListOf(e);
+        if (cls.length) return cls.some((c) => norm(c) === norm(rec.className));
+        return !!e.requireCode;
+      });
       const list = mine.map((e) => {
         const mySubs = subs.filter((s) => s.examId === e.id
           && norm(s.name) === norm(rec.name) && norm(s.className) === norm(rec.className));
