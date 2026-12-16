@@ -6070,7 +6070,7 @@ const handler = async (req, res) => {
           };
           if (exam.requireCode) {
             const code = String(body.studentCode || '').trim();
-            const rec = /^\d{6}$/.test(code) ? (await loadStudentCodes())[code] : null;
+            const rec = /^[A-Za-z0-9]{6,12}$/.test(code) ? (await loadStudentCodes())[code] : null;
             if (rec && rec.ownerId === ownerOf(exam)) info = { name: rec.name, className: rec.className, code };
             else info = { name: '', className: '', code: '' };
           }
@@ -6093,7 +6093,7 @@ const handler = async (req, res) => {
       // họ tên học sinh tự gõ gửi kèm.
       if (exam.requireCode) {
         const code = String(body.studentCode || '').trim();
-        const rec = /^\d{6}$/.test(code) ? (await loadStudentCodes())[code] : null;
+        const rec = /^[A-Za-z0-9]{6,12}$/.test(code) ? (await loadStudentCodes())[code] : null;
         // Mã phải do CHÍNH giáo viên sở hữu đề cấp mới dùng được cho đề
         // đó — mã của giáo viên khác không dùng chéo được.
         if (!rec || rec.ownerId !== ownerOf(exam)) return send(res, 400, { error: 'Mã học sinh không đúng — em kiểm tra lại mã giáo viên đã cấp' });
@@ -6249,7 +6249,7 @@ const handler = async (req, res) => {
     if (req.method === 'POST' && p === '/api/student-code/lookup') {
       const body = await readBody(req);
       const code = String((body && body.code) || '').trim();
-      const rec = /^\d{6}$/.test(code) ? (await loadStudentCodes())[code] : null;
+      const rec = /^[A-Za-z0-9]{6,12}$/.test(code) ? (await loadStudentCodes())[code] : null;
       if (!rec) return send(res, 404, { error: 'Mã học sinh không đúng — em kiểm tra lại mã giáo viên đã cấp' });
       return send(res, 200, { name: rec.name, className: rec.className });
     }
@@ -6259,7 +6259,7 @@ const handler = async (req, res) => {
     if (req.method === 'POST' && p === '/api/student-code/exams') {
       const body = await readBody(req);
       const code = String((body && body.code) || '').trim();
-      const rec = /^\d{6}$/.test(code) ? (await loadStudentCodes())[code] : null;
+      const rec = /^[A-Za-z0-9]{6,12}$/.test(code) ? (await loadStudentCodes())[code] : null;
       if (!rec) return send(res, 404, { error: 'Mã học sinh không đúng — em kiểm tra lại mã giáo viên đã cấp' });
       const [exams, subs] = await Promise.all([loadExams(), loadSubs()]);
       const norm = (s) => String(s || '').trim().toLowerCase();
@@ -6278,6 +6278,26 @@ const handler = async (req, res) => {
         };
       });
       return send(res, 200, { name: rec.name, className: rec.className, exams: list });
+    }
+    // Học sinh tự đổi mã (bạn chốt 16/12/2026, tự nguyện, không bắt buộc):
+    // mã coi như mật khẩu, gửi danh sách vào nhóm sẽ lộ mã nên em nào
+    // thích thì đổi thành mã riêng; mã mới lưu về đúng chỗ cấp mã của
+    // giáo viên, quên thì giáo viên đọc lại trong danh sách mã.
+    if (req.method === 'POST' && p === '/api/student-code/change') {
+      const body = await readBody(req);
+      const code = String((body && body.code) || '').trim();
+      const newCode = String((body && body.newCode) || '').trim();
+      const map = await loadStudentCodes();
+      const rec = /^[A-Za-z0-9]{6,12}$/.test(code) ? map[code] : null;
+      if (!rec) return send(res, 404, { error: 'Mã học sinh hiện tại không đúng' });
+      if (!/^[A-Za-z0-9]{6,12}$/.test(newCode))
+        return send(res, 400, { error: 'Mã mới gồm 6 đến 12 ký tự chữ hoặc số, không dấu, không khoảng trắng' });
+      if (newCode === code) return send(res, 400, { error: 'Mã mới trùng mã hiện tại của em' });
+      if (map[newCode]) return send(res, 409, { error: 'Mã này đã có bạn khác dùng, em chọn mã khác nhé' });
+      delete map[code];
+      map[newCode] = { ...rec, changedAt: new Date().toISOString() };
+      await saveStudentCodes(map);
+      return send(res, 200, { ok: true, code: newCode, name: rec.name, className: rec.className });
     }
     // AI chấm tự luận TỰ ĐỘNG ngay khi học sinh nộp: trang thi gọi endpoint
     // này ngay sau khi nộp thành công, kèm gradeToken đã cấp trong kết quả
@@ -7231,7 +7251,7 @@ const handler = async (req, res) => {
         await saveStudentCodes(map);
         return send(res, 201, { ok: true, created, skipped });
       }
-      const stuCodeMatch = p.match(/^\/api\/admin\/student-codes\/(\d{6})$/);
+      const stuCodeMatch = p.match(/^\/api\/admin\/student-codes\/([A-Za-z0-9]{6,12})$/);
       if (stuCodeMatch && req.method === 'DELETE') {
         const map = await loadStudentCodes();
         const rec = map[stuCodeMatch[1]];
