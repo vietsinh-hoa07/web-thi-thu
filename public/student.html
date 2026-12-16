@@ -19,7 +19,7 @@
 <div class="wrap">
   <div class="card" id="codeCard">
     <label for="code">Mã học sinh (giáo viên cấp)</label>
-    <input type="text" id="code" inputmode="numeric" maxlength="6" placeholder="Nhập mã 6 số của em">
+    <input type="text" id="code" maxlength="12" placeholder="Nhập mã học sinh của em">
     <button class="btn" id="goBtn" type="button">Xem đề của em</button>
     <p class="err" id="err"></p>
     <p class="muted">Nhập mã một lần, web sẽ nhớ trên máy này. Em xem được toàn bộ đề giáo viên đã giao cho lớp mình và chọn đề để làm, không cần link từng đề.</p>
@@ -28,7 +28,18 @@
     <div class="card">
       <h2 id="hello" style="margin-top:0"></h2>
       <p class="muted" style="margin:2px 0 0">Ấn vào đề đang mở để làm bài. Đề đã nộp ấn vào để xem lại bài.</p>
-      <p style="margin:8px 0 0"><button class="btn secondary small" id="forgetBtn" type="button">Đổi mã học sinh</button></p>
+      <p style="margin:8px 0 0">
+        <button class="btn secondary small" id="changeBtn" type="button">🔑 Đổi mã của em</button>
+        <button class="btn secondary small" id="forgetBtn" type="button">Nhập mã khác</button>
+      </p>
+      <div id="changeBox" style="display:none;margin-top:10px">
+        <p class="muted" style="margin:0 0 6px">Mã học sinh coi như mật khẩu của em. Em có thể tự đổi thành mã riêng cho khó đoán, không bắt buộc. Đổi xong mã cũ không dùng được nữa, quên mã mới thì hỏi giáo viên.</p>
+        <input type="text" id="newCode" maxlength="12" placeholder="Mã mới: 6–12 ký tự chữ hoặc số">
+        <input type="text" id="newCode2" maxlength="12" placeholder="Nhập lại mã mới">
+        <button class="btn" id="doChangeBtn" type="button">Đổi mã</button>
+        <p class="err" id="changeErr"></p>
+        <p class="muted" id="changeOk"></p>
+      </div>
     </div>
     <div id="groups"></div>
   </div>
@@ -81,7 +92,10 @@ async function load(code) {
   soon.sort((a, b) => new Date(a.openAt) - new Date(b.openAt));
   // Đề mới nhất luôn hiện trước (bạn chốt 16/12/2026): học sinh vào là
   // thấy ngay ô đề mới nhất ở trên cùng, ấn vào ô nào là chọn đề đó.
-  const byNewest = (a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0);
+  // Mới nhất tính theo giờ mở đề (đề hẹn giờ mở sau đứng trước), đề mở
+  // tay không có giờ mở thì tính theo ngày tải lên.
+  const newestKey = (e) => new Date(e.openAt || e.createdAt || 0).getTime();
+  const byNewest = (a, b) => newestKey(b) - newestKey(a);
   open.sort(byNewest);
   closed.sort(byNewest);
   const group = (title, list, state) => list.length
@@ -98,11 +112,30 @@ async function load(code) {
 }
 $('goBtn').addEventListener('click', async () => {
   const code = $('code').value.trim();
-  if (!/^\d{6}$/.test(code)) { $('err').textContent = 'Em hãy nhập mã học sinh gồm 6 chữ số do giáo viên cấp.'; return; }
+  if (!/^[A-Za-z0-9]{6,12}$/.test(code)) { $('err').textContent = 'Em hãy nhập mã học sinh của em.'; return; }
   try { await load(code); } catch (e) { $('err').textContent = e.message; }
 });
-$('code').addEventListener('input', () => {
-  if (/^\d{6}$/.test($('code').value.trim())) $('goBtn').click();
+$('changeBtn').addEventListener('click', () => {
+  const b = $('changeBox');
+  b.style.display = b.style.display === 'none' ? 'block' : 'none';
+});
+$('doChangeBtn').addEventListener('click', async () => {
+  $('changeErr').textContent = ''; $('changeOk').textContent = '';
+  const cur = localStorage.getItem('studentCodePortal') || '';
+  const n1 = $('newCode').value.trim(), n2 = $('newCode2').value.trim();
+  if (!/^[A-Za-z0-9]{6,12}$/.test(n1)) { $('changeErr').textContent = 'Mã mới gồm 6 đến 12 ký tự chữ hoặc số, không dấu, không khoảng trắng.'; return; }
+  if (n1 !== n2) { $('changeErr').textContent = 'Hai lần nhập mã mới chưa khớp nhau.'; return; }
+  try {
+    const r = await fetch('/api/student-code/change', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: cur, newCode: n1 }),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || 'Chưa đổi được mã');
+    localStorage.setItem('studentCodePortal', n1);
+    $('newCode').value = ''; $('newCode2').value = '';
+    $('changeOk').textContent = 'Đã đổi mã xong. Từ nay em dùng mã mới để vào thi, mã cũ không dùng được nữa.';
+  } catch (e) { $('changeErr').textContent = e.message; }
 });
 $('forgetBtn').addEventListener('click', () => {
   localStorage.removeItem('studentCodePortal');
@@ -112,7 +145,7 @@ $('forgetBtn').addEventListener('click', () => {
   $('code').focus();
 });
 const saved = localStorage.getItem('studentCodePortal');
-if (saved && /^\d{6}$/.test(saved)) {
+if (saved && /^[A-Za-z0-9]{6,12}$/.test(saved)) {
   $('code').value = saved;
   load(saved).catch(() => { localStorage.removeItem('studentCodePortal'); });
 }

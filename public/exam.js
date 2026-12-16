@@ -468,7 +468,7 @@ fetch('/api/exams/' + encodeURIComponent(examId) + (wantPreview ? '?preview=1' :
       // Mã đã nhớ từ trang Đề của em: điền sẵn và tra họ tên/lớp luôn.
       const savedCode = localStorage.getItem('studentCodePortal');
       const scInput = document.getElementById('studentCode');
-      if (savedCode && /^\d{6}$/.test(savedCode) && scInput && !scInput.value) {
+      if (savedCode && /^[A-Za-z0-9]{6,12}$/.test(savedCode) && scInput && !scInput.value) {
         scInput.value = savedCode;
         scInput.dispatchEvent(new Event('input'));
       }
@@ -801,7 +801,7 @@ function startAttempt(saved) {
     const code = scEl.value.trim();
     const nameEl = document.getElementById('name');
     const classEl = document.getElementById('className');
-    if (!/^\d{6}$/.test(code)) { nameEl.value = ''; classEl.value = ''; return; }
+    if (!/^[A-Za-z0-9]{6,12}$/.test(code)) { nameEl.value = ''; classEl.value = ''; return; }
     try {
       const r = await fetch('/api/student-code/lookup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) });
       const d = await r.json().catch(() => ({}));
@@ -839,7 +839,7 @@ document.getElementById('startBtn').addEventListener('click', async () => {
   // Đề yêu cầu mã học sinh: tra mã trước, họ tên + lớp lấy từ mã.
   if (exam.requireCode && !previewMode) {
     const code = document.getElementById('studentCode').value.trim();
-    if (!/^\d{6}$/.test(code)) { document.getElementById('introErr').textContent = 'Em hãy nhập mã học sinh gồm 6 chữ số do giáo viên cấp.'; return; }
+    if (!/^[A-Za-z0-9]{6,12}$/.test(code)) { document.getElementById('introErr').textContent = 'Em hãy nhập mã học sinh của em.'; return; }
     try {
       const r = await fetch('/api/student-code/lookup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) });
       const d = await r.json().catch(() => ({}));
@@ -1127,7 +1127,7 @@ document.getElementById('reviewBtn').addEventListener('click', async () => {
   // không tự nhập được) — tra mã lấy họ tên/lớp rồi mới gọi xem lại.
   if (exam && exam.requireCode) {
     const code = (document.getElementById('studentCode') || {}).value.trim();
-    if (!/^\d{6}$/.test(code)) { errEl.textContent = 'Em hãy nhập mã học sinh gồm 6 chữ số ở ô phía trên trước khi xem lại.'; return; }
+    if (!/^[A-Za-z0-9]{6,12}$/.test(code)) { errEl.textContent = 'Em hãy nhập mã học sinh của em ở ô phía trên trước khi xem lại.'; return; }
     try {
       const lr = await fetch('/api/student-code/lookup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) });
       const ld = await lr.json().catch(() => ({}));
