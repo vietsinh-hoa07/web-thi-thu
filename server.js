@@ -6272,6 +6272,7 @@ const handler = async (req, res) => {
         return {
           id: e.id, title: e.title, subject: e.subject || '', durationMin: e.durationMinutes || e.durationMin || null,
           active: !!e.active, openAt: e.openAt || null, closeAt: e.closeAt || null,
+          createdAt: e.createdAt || null,
           requireCode: !!e.requireCode,
           submitted: last ? { total: last.total, attempts: mySubs.length, at: last.submittedAt } : null,
         };
