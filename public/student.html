@@ -41,7 +41,7 @@ const fmtTime = (iso) => {
   return d.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
     + ' ' + d.toLocaleDateString('vi-VN', { weekday: 'long', day: '2-digit', month: '2-digit' });
 };
-function examCard(e, state) {
+function examCard(e, state, isNewest) {
   const meta = [e.subject, e.durationMin ? e.durationMin + ' phút' : ''].filter(Boolean).join(' • ');
   let note = '';
   if (state === 'open') note = e.submitted
@@ -51,12 +51,15 @@ function examCard(e, state) {
   else note = e.submitted
     ? 'Đã nộp — điểm gần nhất ' + e.submitted.total + ' điểm. Ấn để xem lại bài.'
     : 'Đã đóng.';
-  const inner = '<b>' + esc(e.title) + '</b>'
+  const inner = (isNewest ? '<div style="color:#15803d;font-weight:700">⭐ Đề mới nhất</div>' : '')
+    + '<b>' + esc(e.title) + '</b>'
     + (meta ? '<div class="muted">' + esc(meta) + '</div>' : '')
     + '<div class="muted">' + esc(note) + '</div>';
   if (state === 'soon' || (state === 'closed' && !e.submitted))
     return '<div class="card" style="opacity:.65">' + inner + '</div>';
-  return '<a class="card" style="display:block;text-decoration:none;color:inherit" href="/thi/' + encodeURIComponent(e.id) + '">' + inner + '</a>';
+  return '<a class="card" style="display:block;text-decoration:none;color:inherit'
+    + (isNewest ? ';border:2px solid #16a34a;background:#f0fdf4' : '')
+    + '" href="/thi/' + encodeURIComponent(e.id) + '">' + inner + '</a>';
 }
 async function load(code) {
   $('err').textContent = '';
@@ -76,8 +79,14 @@ async function load(code) {
     else closed.push(e);
   }
   soon.sort((a, b) => new Date(a.openAt) - new Date(b.openAt));
+  // Đề mới nhất luôn hiện trước (bạn chốt 16/12/2026): học sinh vào là
+  // thấy ngay ô đề mới nhất ở trên cùng, ấn vào ô nào là chọn đề đó.
+  const byNewest = (a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0);
+  open.sort(byNewest);
+  closed.sort(byNewest);
   const group = (title, list, state) => list.length
-    ? '<h3 style="margin:16px 4px 8px">' + title + ' (' + list.length + ')</h3>' + list.map((e) => examCard(e, state)).join('')
+    ? '<h3 style="margin:16px 4px 8px">' + title + ' (' + list.length + ')</h3>'
+      + list.map((e, i) => examCard(e, state, state === 'open' && i === 0)).join('')
     : '';
   $('groups').innerHTML =
     group('✍️ Đang mở', open, 'open')
