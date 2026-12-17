@@ -7632,6 +7632,10 @@ const handler = async (req, res) => {
             exam.partScores = { p1: round2(v[0]), p2: round2(v[1]), p3: round2(v[2]), p4: round2(v[3]) };
           }
         }
+        // Sửa môn của đề (17/12/2026, sau vụ Đề 03 nạp nhầm nhãn Vật lí
+        // mà không có đường sửa): giáo viên sửa ngay trên thẻ đề.
+        if (typeof body.subject === 'string' && body.subject.trim())
+          exam.subject = body.subject.trim().slice(0, 60);
         // Phân lớp cho đề (07/12/2026): danh sách lớp giáo viên phân
         // cho đề này; học sinh sẽ chọn lớp trong danh sách. Mảng rỗng
         // = xoá phân lớp, học sinh tự gõ lớp như trước.
