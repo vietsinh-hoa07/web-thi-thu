@@ -127,9 +127,22 @@ const REDIS_SUBS_MIGRATED_KEY = 'web-thi-thu:subs-migrated';
 // ví dụ ["GET","key"] hoặc ["SET","key","value"]). Chỉ dùng fetch có sẵn của
 // Node >= 18 — vẫn không cần thêm thư viện nào.
 async function redisCmd(...args) {
+  return redisCmdRaw(args, false);
+}
+// Biến thể đọc nhị phân an toàn: header "Upstash-Encoding: base64" khiến
+// Upstash trả mọi chuỗi trong result dưới dạng base64 của đúng các byte gốc
+// (không có header này, byte không hợp lệ UTF-8 — ví dụ khúc GETRANGE cắt
+// giữa một ký tự tiếng Việt đa byte — sẽ bị thay bằng ký tự � và mất dữ
+// liệu). Chỉ dùng cho sao lưu đọc theo khúc; nơi gọi tự giải base64 về Buffer.
+async function redisCmdB64(...args) {
+  return redisCmdRaw(args, true);
+}
+async function redisCmdRaw(args, base64) {
+  const headers = { Authorization: `Bearer ${UPSTASH_TOKEN}`, 'Content-Type': 'application/json' };
+  if (base64) headers['Upstash-Encoding'] = 'base64';
   const res = await fetch(UPSTASH_URL, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${UPSTASH_TOKEN}`, 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify(args),
   });
   if (!res.ok) throw new Error(`Upstash Redis trả HTTP ${res.status}`);
@@ -4917,20 +4930,133 @@ async function scanAllBackupKeys() {
   } while (cursor !== '0');
   return keys.sort();
 }
+// Upstash REST giới hạn mỗi request/response ở 10 MB (10485760 byte): một
+// GET/HGETALL nguyên key lớn (thực tế đã gặp giá trị ~34,6 MB) bị trả lỗi
+// "ERR max request size exceeded". Vì vậy sao lưu/khôi phục đọc-ghi theo
+// khúc nhỏ, không lệnh nào chạm giới hạn:
+// - Đọc string: STRLEN rồi GETRANGE từng khúc 2 MB byte, nhận dạng base64
+//   (redisCmdB64) ghép thành Buffer rồi mới giải UTF-8 một lần — khúc cắt
+//   giữa ký tự tiếng Việt đa byte không hỏng.
+// - Đọc hash: HSCAN COUNT 20 lấy tên field (NOVALUES), từng field đo
+//   HSTRLEN; field nhỏ HGET, field lớn đọc theo khúc bằng script Lua
+//   string.sub trên HGET (Redis không có lệnh HGETRANGE), cũng base64.
+// - Ghi string: SET rỗng rồi SETRANGE từng khúc <= 1 MB byte, cắt tại ranh
+//   giới ký tự (không cắt giữa cặp surrogate) và offset tính theo byte.
+// - Ghi hash: HSET theo lô gom <= ~2 MB; field đơn lẻ lớn hơn thì ghi khúc
+//   vào key string tạm rồi Lua chuyển nguyên giá trị sang field, xoá key tạm.
+const BACKUP_READ_CHUNK = 2 * 1024 * 1024;
+const BACKUP_WRITE_CHUNK = 1 * 1024 * 1024;
+const BACKUP_HASH_BATCH_BYTES = 2 * 1024 * 1024;
+const BACKUP_HGET_MAX_BYTES = 2 * 1024 * 1024;
+
+async function readRedisStringChunked(key) {
+  const len = Number(await redisCmd('STRLEN', key)) || 0;
+  if (len <= 0) return '';
+  const parts = [];
+  for (let start = 0; start < len; start += BACKUP_READ_CHUNK) {
+    const end = Math.min(len - 1, start + BACKUP_READ_CHUNK - 1);
+    const b64 = await redisCmdB64('GETRANGE', key, String(start), String(end));
+    if (typeof b64 !== 'string') throw new Error(`GETRANGE key ${key} trả dữ liệu không đúng định dạng`);
+    parts.push(Buffer.from(b64, 'base64'));
+  }
+  return Buffer.concat(parts).toString('utf8');
+}
+async function readRedisHashFieldChunked(key, field, len) {
+  if (len <= BACKUP_HGET_MAX_BYTES) {
+    const v = await redisCmd('HGET', key, field);
+    return v === null || v === undefined ? '' : String(v);
+  }
+  const parts = [];
+  for (let start = 0; start < len; start += BACKUP_READ_CHUNK) {
+    const end = Math.min(len, start + BACKUP_READ_CHUNK); // Lua string.sub 1-based, gồm cả hai đầu
+    const b64 = await redisCmdB64('EVAL',
+      "return string.sub(redis.call('HGET', KEYS[1], ARGV[1]) or '', tonumber(ARGV[2]), tonumber(ARGV[3]))",
+      '1', key, field, String(start + 1), String(end));
+    if (typeof b64 !== 'string') throw new Error(`Đọc field ${field} của key ${key} trả dữ liệu không đúng định dạng`);
+    parts.push(Buffer.from(b64, 'base64'));
+  }
+  return Buffer.concat(parts).toString('utf8');
+}
+async function readRedisHashChunked(key) {
+  const fields = {};
+  let cursor = '0';
+  let noValues = true;
+  do {
+    let res;
+    if (noValues) {
+      try {
+        res = await redisCmd('HSCAN', key, cursor, 'COUNT', '20', 'NOVALUES');
+      } catch (e) {
+        // Redis cũ chưa hỗ trợ NOVALUES: lùi về HSCAN thường (COUNT nhỏ) và
+        // dùng luôn value trả kèm. Chỉ lùi khi chưa đọc được field nào để
+        // không trộn hai cách quét.
+        if (cursor !== '0' || Object.keys(fields).length) throw e;
+        noValues = false;
+      }
+    }
+    if (!noValues) res = await redisCmd('HSCAN', key, cursor, 'COUNT', '20');
+    if (!Array.isArray(res) || res.length < 2 || !Array.isArray(res[1]))
+      throw new Error(`HSCAN key ${key} trả dữ liệu không đúng định dạng`);
+    cursor = String(res[0]);
+    if (noValues) {
+      for (const f of res[1]) {
+        const field = String(f);
+        if (field in fields) continue;
+        const len = Number(await redisCmd('HSTRLEN', key, field)) || 0;
+        fields[field] = await readRedisHashFieldChunked(key, field, len);
+      }
+    } else {
+      for (let i = 0; i + 1 < res[1].length; i += 2) fields[String(res[1][i])] = String(res[1][i + 1]);
+    }
+  } while (cursor !== '0');
+  return fields;
+}
+// Cắt chuỗi thành khúc mỗi khúc <= maxBytes byte UTF-8, không cắt giữa cặp
+// surrogate; ghép các khúc theo thứ tự cho lại đúng chuỗi gốc, và độ dài
+// byte cộng dồn dùng làm offset SETRANGE.
+function splitUtf8Chunks(value, maxBytes) {
+  const chunks = [];
+  let rest = value;
+  while (rest.length) {
+    let take = Math.min(rest.length, maxBytes);
+    let chunk = rest.slice(0, take);
+    let bytes = Buffer.byteLength(chunk, 'utf8');
+    while (bytes > maxBytes && take > 1) {
+      take = Math.max(1, Math.floor(take * maxBytes / bytes));
+      chunk = rest.slice(0, take);
+      bytes = Buffer.byteLength(chunk, 'utf8');
+    }
+    // Không để khúc kết thúc bằng nửa đầu của cặp surrogate (ký tự ngoài BMP).
+    const lastCode = chunk.charCodeAt(chunk.length - 1);
+    if (lastCode >= 0xd800 && lastCode <= 0xdbff && take < rest.length) {
+      chunk = chunk.slice(0, -1);
+      take -= 1;
+      bytes = Buffer.byteLength(chunk, 'utf8');
+    }
+    chunks.push({ chunk, bytes });
+    rest = rest.slice(take);
+  }
+  return chunks;
+}
+async function writeRedisStringChunked(key, value) {
+  await redisCmd('DEL', key);
+  if (!value) { await redisCmd('SET', key, ''); return; }
+  await redisCmd('SET', key, '');
+  let offset = 0;
+  for (const { chunk, bytes } of splitUtf8Chunks(value, BACKUP_WRITE_CHUNK)) {
+    await redisCmd('SETRANGE', key, String(offset), chunk);
+    offset += bytes;
+  }
+}
 async function buildFullBackup() {
   if (!USE_REDIS) throw new Error('Bản chạy này không dùng Redis nên không sao lưu theo key được');
   const keys = {};
   for (const key of await scanAllBackupKeys()) {
     const type = await redisCmd('TYPE', key);
     if (type === 'string') {
-      const value = await redisCmd('GET', key);
-      if (value !== null && value !== undefined) keys[key] = { type: 'string', value: String(value) };
+      keys[key] = { type: 'string', value: await readRedisStringChunked(key) };
     } else if (type === 'hash') {
-      const res = await redisCmd('HGETALL', key);
-      const fields = {};
-      if (Array.isArray(res)) { for (let i = 0; i + 1 < res.length; i += 2) fields[String(res[i])] = String(res[i + 1]); }
-      else if (res && typeof res === 'object') { for (const [f, v] of Object.entries(res)) fields[f] = String(v); }
-      keys[key] = { type: 'hash', fields };
+      keys[key] = { type: 'hash', fields: await readRedisHashChunked(key) };
     } else if (type !== 'none') {
       throw new Error(`Key ${key} có kiểu ${type} chưa hỗ trợ sao lưu`);
     }
@@ -4962,19 +5088,45 @@ function validateFullBackup(payload) {
 async function restoreFullBackup(payload) {
   if (!USE_REDIS) throw new Error('Bản chạy này không dùng Redis nên không khôi phục theo key được');
   const entries = validateFullBackup(payload); // kiểm tra TOÀN BỘ trước khi ghi bất cứ key nào
+  const entryKeys = new Set(entries.map(([k]) => k));
   let fields = 0;
   for (const [key, rec] of entries) {
+    if (rec.type === 'string') { await writeRedisStringChunked(key, rec.value); fields += 1; continue; }
     await redisCmd('DEL', key);
-    if (rec.type === 'string') { await redisCmd('SET', key, rec.value); fields += 1; }
-    else {
-      const pairs = Object.entries(rec.fields);
-      for (let i = 0; i < pairs.length; i += 100) {
-        const args = [];
-        for (const [f, v] of pairs.slice(i, i + 100)) args.push(f, v);
-        if (args.length) await redisCmd('HSET', key, ...args);
+    const pairs = Object.entries(rec.fields);
+    // Gom HSET theo lô sao cho tổng byte field+value của một lệnh dưới xa
+    // giới hạn 10 MB của Upstash (kể cả khi JSON thoát ký tự làm phình body).
+    let batch = [];
+    let batchBytes = 0;
+    const flushBatch = async () => {
+      if (batch.length) await redisCmd('HSET', key, ...batch);
+      batch = []; batchBytes = 0;
+    };
+    for (const [f, v] of pairs) {
+      const pairBytes = Buffer.byteLength(f, 'utf8') + Buffer.byteLength(v, 'utf8') + 16;
+      if (pairBytes > BACKUP_HASH_BATCH_BYTES) {
+        // Field đơn lẻ quá lớn cho một lệnh HSET: ghi theo khúc vào key
+        // string tạm rồi Lua chuyển nguyên giá trị sang field (phía Redis,
+        // không qua REST) và xoá key tạm.
+        await flushBatch();
+        let tmpKey = key + ':__backup_restore_tmp__';
+        while (entryKeys.has(tmpKey)) tmpKey += '_';
+        try {
+          await writeRedisStringChunked(tmpKey, v);
+          await redisCmd('EVAL',
+            "redis.call('HSET', KEYS[1], ARGV[1], redis.call('GET', KEYS[2]) or ''); redis.call('DEL', KEYS[2]); return 1",
+            '2', key, tmpKey, f);
+        } finally {
+          await redisCmd('DEL', tmpKey).catch(() => {});
+        }
+        continue;
       }
-      fields += pairs.length;
+      if (batchBytes + pairBytes > BACKUP_HASH_BATCH_BYTES || batch.length >= 200) await flushBatch();
+      batch.push(f, v);
+      batchBytes += pairBytes;
     }
+    await flushBatch();
+    fields += pairs.length;
   }
   return { restoredKeys: entries.length, restoredValues: fields };
 }
@@ -7825,6 +7977,8 @@ module.exports.shrinkImage = shrinkImage;
 module.exports.pngDecode = pngDecode;
 module.exports.jpegDecode = jpegDecode;
 module.exports.jpegEncode = jpegEncode;
+module.exports.buildFullBackup = buildFullBackup;
+module.exports.restoreFullBackup = restoreFullBackup;
 
 // Chỉ tự lắng nghe khi chạy trực tiếp bằng `node server.js` / `npm start`
 // (Render, VPS, máy nhà). Khi được require() bởi serverless thì không listen.
