@@ -4899,6 +4899,86 @@ function parseDocxExam(buf, formMeta, opts) {
   return examObj;
 }
 
+
+// ---------- Sao lưu / khôi phục toàn bộ dữ liệu (chỉ quản trị chính) ----------
+// File sao lưu giữ NGUYÊN giá trị thô của mọi key "web-thi-thu:*" trên Redis
+// (string giữ nguyên chuỗi, hash giữ nguyên từng field) để khôi phục đúng
+// từng byte, không qua lớp load/save nào có thể làm rơi dữ liệu lạ. File chứa
+// dữ liệu học sinh và hash mật khẩu giáo viên: chỉ lưu nơi riêng tư.
+const BACKUP_KEY_PREFIX = 'web-thi-thu:';
+async function scanAllBackupKeys() {
+  const keys = [];
+  let cursor = '0';
+  do {
+    const res = await redisCmd('SCAN', cursor, 'MATCH', BACKUP_KEY_PREFIX + '*', 'COUNT', '200');
+    if (!Array.isArray(res) || res.length < 2 || !Array.isArray(res[1])) throw new Error('SCAN Redis trả dữ liệu không đúng định dạng');
+    cursor = String(res[0]);
+    for (const k of res[1]) if (typeof k === 'string' && k.startsWith(BACKUP_KEY_PREFIX) && !keys.includes(k)) keys.push(k);
+  } while (cursor !== '0');
+  return keys.sort();
+}
+async function buildFullBackup() {
+  if (!USE_REDIS) throw new Error('Bản chạy này không dùng Redis nên không sao lưu theo key được');
+  const keys = {};
+  for (const key of await scanAllBackupKeys()) {
+    const type = await redisCmd('TYPE', key);
+    if (type === 'string') {
+      const value = await redisCmd('GET', key);
+      if (value !== null && value !== undefined) keys[key] = { type: 'string', value: String(value) };
+    } else if (type === 'hash') {
+      const res = await redisCmd('HGETALL', key);
+      const fields = {};
+      if (Array.isArray(res)) { for (let i = 0; i + 1 < res.length; i += 2) fields[String(res[i])] = String(res[i + 1]); }
+      else if (res && typeof res === 'object') { for (const [f, v] of Object.entries(res)) fields[f] = String(v); }
+      keys[key] = { type: 'hash', fields };
+    } else if (type !== 'none') {
+      throw new Error(`Key ${key} có kiểu ${type} chưa hỗ trợ sao lưu`);
+    }
+  }
+  return {
+    app: 'web-thi-thu-cu-mgar', kind: 'full-redis-backup', version: 1,
+    createdAt: new Date().toISOString(), keyCount: Object.keys(keys).length, keys,
+  };
+}
+function validateFullBackup(payload) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('File sao lưu không phải đối tượng JSON');
+  if (payload.app !== 'web-thi-thu-cu-mgar' || payload.kind !== 'full-redis-backup' || payload.version !== 1)
+    throw new Error('File không đúng định dạng sao lưu web thi thử (app/kind/version)');
+  if (!payload.keys || typeof payload.keys !== 'object' || Array.isArray(payload.keys)) throw new Error('File sao lưu thiếu mục keys');
+  const entries = Object.entries(payload.keys);
+  if (!entries.length) throw new Error('File sao lưu không có key nào');
+  for (const [key, rec] of entries) {
+    if (!key.startsWith(BACKUP_KEY_PREFIX) || key.length <= BACKUP_KEY_PREFIX.length) throw new Error(`Key không hợp lệ: ${key}`);
+    if (!rec || typeof rec !== 'object' || Array.isArray(rec)) throw new Error(`Bản ghi key ${key} không hợp lệ`);
+    if (rec.type === 'string') {
+      if (typeof rec.value !== 'string') throw new Error(`Key ${key} kiểu string nhưng value không phải chuỗi`);
+    } else if (rec.type === 'hash') {
+      if (!rec.fields || typeof rec.fields !== 'object' || Array.isArray(rec.fields)) throw new Error(`Key ${key} kiểu hash nhưng thiếu fields`);
+      for (const [f, v] of Object.entries(rec.fields)) if (typeof v !== 'string') throw new Error(`Field ${f} của key ${key} không phải chuỗi`);
+    } else throw new Error(`Key ${key} có kiểu không hỗ trợ: ${rec.type}`);
+  }
+  return entries;
+}
+async function restoreFullBackup(payload) {
+  if (!USE_REDIS) throw new Error('Bản chạy này không dùng Redis nên không khôi phục theo key được');
+  const entries = validateFullBackup(payload); // kiểm tra TOÀN BỘ trước khi ghi bất cứ key nào
+  let fields = 0;
+  for (const [key, rec] of entries) {
+    await redisCmd('DEL', key);
+    if (rec.type === 'string') { await redisCmd('SET', key, rec.value); fields += 1; }
+    else {
+      const pairs = Object.entries(rec.fields);
+      for (let i = 0; i < pairs.length; i += 100) {
+        const args = [];
+        for (const [f, v] of pairs.slice(i, i + 100)) args.push(f, v);
+        if (args.length) await redisCmd('HSET', key, ...args);
+      }
+      fields += pairs.length;
+    }
+  }
+  return { restoredKeys: entries.length, restoredValues: fields };
+}
+
 // ---------- HTTP helpers ----------
 function send(res, code, body, type = 'application/json; charset=utf-8') {
   const buf = Buffer.isBuffer(body) ? body : Buffer.from(typeof body === 'string' ? body : JSON.stringify(body));
@@ -6478,6 +6558,38 @@ const handler = async (req, res) => {
 
       if (req.method === 'GET' && p === '/api/admin/me')
         return send(res, 200, { id: me.id, username: me.username, displayName: me.displayName, role: me.role, school: me.id === SUPER_ADMIN.id ? "Trường THPT Cư M'gar, Đắk Lắk" : (me.school || '') });
+
+
+      // Sao lưu / khôi phục toàn bộ dữ liệu: CHỈ quản trị chính (giáo viên
+      // không được tải dữ liệu của người khác). GET trả file JSON tải xuống;
+      // POST nhận {backup: <nội dung file>} hoặc {fileBase64: "..."}.
+      if (p === '/api/admin/backup' || p === '/api/admin/restore') {
+        if (!isAdminRole) return send(res, 403, { error: 'Chỉ tài khoản quản trị mới sao lưu/khôi phục được toàn bộ dữ liệu' });
+        try {
+          if (req.method === 'GET' && p === '/api/admin/backup') {
+            const payload = await buildFullBackup();
+            const txt = JSON.stringify(payload);
+            const d = new Date(); const pad = (n) => String(n).padStart(2, '0');
+            res.writeHead(200, {
+              'Content-Type': 'application/json; charset=utf-8',
+              'Content-Disposition': `attachment; filename="SAO_LUU_WEB_THI_THU_${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}.json"`,
+              'Content-Length': Buffer.byteLength(txt), 'Cache-Control': 'private, no-store',
+            });
+            return res.end(txt);
+          }
+          if (req.method === 'POST' && p === '/api/admin/restore') {
+            const body = await readBody(req, 100 * 1024 * 1024);
+            let payload = body && body.backup ? body.backup : body;
+            if (body && typeof body.fileBase64 === 'string') {
+              try { payload = JSON.parse(Buffer.from(body.fileBase64, 'base64').toString('utf8')); }
+              catch { return send(res, 400, { error: 'File sao lưu không đọc được (không phải JSON hợp lệ)' }); }
+            }
+            const r = await restoreFullBackup(payload);
+            return send(res, 200, { ok: true, ...r });
+          }
+          return send(res, 405, { error: 'Phương thức không hỗ trợ' });
+        } catch (e) { return send(res, 400, { error: e.message }); }
+      }
 
       // Thông báo quản trị gửi cho chính giáo viên đang đăng nhập.
       if (req.method === 'GET' && p === '/api/admin/notices') {
