@@ -436,6 +436,22 @@ window.saveCodeSettings = async (id) => {
   } catch (e) { if (msg) { msg.textContent = 'Lỗi: ' + e.message; msg.className = 'err'; msg.style.opacity = '1'; } }
 };
 
+// ----- Sửa môn của đề ngay trên thẻ (17/12/2026) -----
+window.saveSubject = async (id) => {
+  const msg = $('subjectMsg_' + id);
+  const subject = (($('subject_' + id) || {}).value || '').trim();
+  if (!subject) { if (msg) { msg.textContent = '⚠️ Chưa nhập môn'; msg.className = 'err'; msg.style.opacity = '1'; } return; }
+  try {
+    const res = await api('/api/admin/exams/' + id, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ subject }),
+    });
+    examsCache = examsCache.map((x) => (x.id === id ? { ...x, ...res.exam } : x));
+    renderExams();
+    flashSavedMsg('subjectMsg_' + id);
+  } catch (e) { if (msg) { msg.textContent = 'Lỗi: ' + e.message; msg.className = 'err'; msg.style.opacity = '1'; } }
+};
+
 // ----- Phân lớp cho đề: giáo viên khai sẵn danh sách lớp -----
 window.saveClasses = async (id) => {
   const msg = $('classesMsg_' + id);
@@ -975,6 +991,12 @@ function renderExams() {
           <option value="on" ${e.requireCode ? 'selected' : ''}>Bắt buộc mã học sinh (chống nhập hộ)</option>
         </select>
         <span class="muted" id="codeMsg_${e.id}"></span>
+      </div>
+      <div class="set-row">
+        <span class="set-label">📘 Môn:</span>
+        <input type="text" id="subject_${e.id}" value="${esc(e.subject || '')}" placeholder="VD: Hóa học" style="max-width:180px;margin:0">
+        <button class="btn secondary small" onclick="saveSubject('${e.id}')">Lưu môn</button>
+        <span class="muted" id="subjectMsg_${e.id}"></span>
       </div>
       <div class="set-row">
         <span class="set-label">🏫 Phân lớp:</span>
