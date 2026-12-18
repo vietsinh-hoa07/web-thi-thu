@@ -6278,7 +6278,21 @@ const handler = async (req, res) => {
         const s = sessionUser(req);
         if (s && ownerOf(exam) === s.uid) preview = true;
       }
-      if (exam.active === false && !preview) return send(res, 403, { error: 'Đề đang tắt, chưa mở cho học sinh', ...(exam.openAt ? { openAt: exam.openAt } : {}) });
+      // Đề chưa mở (có lịch mở): trả thêm tên đề + cờ bắt buộc mã học
+      // sinh (18/12/2026, giáo viên chốt) để trang thi hiện đúng tên đề,
+      // giờ mở và ô mã cho học sinh nhập thử mã trước giờ mở. Chỉ metadata
+      // tối thiểu này được lộ — không câu hỏi, không đáp án; nút bắt đầu
+      // vẫn khóa phía trang và /api/submit vẫn chặn đề chưa mở như cũ.
+      if (exam.active === false && !preview) return send(res, 403, {
+        error: 'Đề đang tắt, chưa mở cho học sinh',
+        ...(exam.openAt ? {
+          openAt: exam.openAt,
+          title: exam.title || '',
+          subject: exam.subject || '',
+          durationMinutes: exam.durationMinutes || null,
+          requireCode: !!exam.requireCode,
+        } : {}),
+      });
       const pub = publicExam(exam, await teacherInfoFor(exam));
       if (preview) pub.preview = true;
       return send(res, 200, pub);
