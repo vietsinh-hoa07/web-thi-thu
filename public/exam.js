@@ -8,6 +8,7 @@ const examId = location.pathname.split('/').pop();
 const wantPreview = new URLSearchParams(location.search).get('preview') === '1';
 let previewMode = false;
 let exam = null;
+let examNotOpen = false; // đề có lịch mở nhưng chưa tới giờ: chỉ hiện tên đề/giờ mở/ô mã thử, nút bắt đầu khóa
 let timerInt = null;
 let submitted = false;
 
@@ -436,6 +437,12 @@ fetch('/api/exams/' + encodeURIComponent(examId) + (wantPreview ? '?preview=1' :
       const d = await r.json().catch(() => ({}));
       const err = new Error(d.error || 'Lỗi tải đề');
       err.openAt = d.openAt || null; // đề có đặt lịch mở: hiện giờ mở cho học sinh biết mà quay lại
+      // Đề chưa mở: máy chủ gửi kèm tên đề + cờ bắt buộc mã học sinh để
+      // trang hiện đúng tên đề và ô mã cho học sinh thử mã trước giờ mở.
+      err.examTitle = d.title || '';
+      err.examSubject = d.subject || '';
+      err.examDuration = d.durationMinutes || null;
+      err.requireCode = !!d.requireCode;
       throw err;
     }
     return r.json();
@@ -536,11 +543,48 @@ fetch('/api/exams/' + encodeURIComponent(examId) + (wantPreview ? '?preview=1' :
     }
   })
   .catch((e) => {
-    document.getElementById('exam-title').textContent = e.openAt ? 'Đề chưa mở' : 'Không mở được đề';
-    document.getElementById('introErr').textContent = e.openAt
-      ? `Đề này sẽ mở lúc ${new Date(e.openAt).toLocaleString('vi-VN')}. Em quay lại sau giờ đó nhé.`
-      : e.message;
-    document.getElementById('startBtn').disabled = true;
+    const startBtn = document.getElementById('startBtn');
+    startBtn.disabled = true;
+    if (!e.openAt) {
+      document.getElementById('exam-title').textContent = 'Không mở được đề';
+      document.getElementById('introErr').textContent = e.message;
+      return;
+    }
+    // Đề chưa mở (có lịch mở): hiện tên đề + giờ mở theo giờ Việt Nam.
+    // Đề bắt buộc mã học sinh thì hiện luôn ô mã để học sinh nhập thử
+    // trước giờ mở (mã đúng họ tên/lớp tự hiện, mã sai báo ngay), nút
+    // Bắt đầu vẫn khóa tới đúng giờ mở — chưa tạo bài làm nào.
+    examNotOpen = true;
+    exam = { requireCode: !!e.requireCode };
+    document.getElementById('exam-title').textContent = e.examTitle || 'Đề chưa mở';
+    const openText = new Date(e.openAt).toLocaleString('vi-VN', {
+      timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit',
+      day: '2-digit', month: '2-digit', year: 'numeric',
+    });
+    document.getElementById('exam-meta').textContent =
+      [e.examSubject || '', e.examDuration ? `Thời gian: ${e.examDuration} phút` : ''].filter(Boolean).join(' • ');
+    document.getElementById('introErr').textContent =
+      `Đề này sẽ mở lúc ${openText} (giờ Việt Nam). Em quay lại sau giờ đó để bắt đầu làm bài nhé.`;
+    startBtn.textContent = 'Chưa đến giờ mở đề';
+    const rs = document.getElementById('reviewSection');
+    if (rs) rs.style.display = 'none';
+    if (e.requireCode) {
+      const cb = document.getElementById('codeBlock');
+      if (cb) cb.style.display = 'block';
+      document.getElementById('name').readOnly = true;
+      document.getElementById('className').readOnly = true;
+      const t1 = document.getElementById('tipStart');
+      if (t1) t1.textContent = 'Đề này bắt buộc mã học sinh: em nhập thử mã ở trên để kiểm tra họ tên và lớp trước giờ mở';
+      const t2 = document.getElementById('tipReview');
+      if (t2) t2.textContent = 'Xem lại bài đã nộp bằng mã học sinh để đối chiếu đáp án khi giáo viên cho phép';
+      // Mã đã nhớ từ trang Đề của em: điền sẵn và tra luôn như đề đã mở.
+      const savedCode = localStorage.getItem('studentCodePortal');
+      const scInput = document.getElementById('studentCode');
+      if (savedCode && /^[A-Za-z0-9]{6,12}$/.test(savedCode) && scInput && !scInput.value) {
+        scInput.value = savedCode;
+        scInput.dispatchEvent(new Event('input'));
+      }
+    }
   });
 
 function fmt(sec) { return String(Math.floor(sec / 60)).padStart(2, '0') + ':' + String(sec % 60).padStart(2, '0'); }
@@ -801,7 +845,14 @@ function startAttempt(saved) {
     const code = scEl.value.trim();
     const nameEl = document.getElementById('name');
     const classEl = document.getElementById('className');
-    if (!/^[A-Za-z0-9]{6,12}$/.test(code)) { nameEl.value = ''; classEl.value = ''; return; }
+    const codeMsg = document.getElementById('codeMsg');
+    const setCodeMsg = (text, ok) => {
+      if (!codeMsg) return;
+      codeMsg.textContent = text;
+      codeMsg.style.display = text ? 'block' : 'none';
+      codeMsg.style.color = ok ? '#15803d' : '#b91c1c';
+    };
+    if (!/^[A-Za-z0-9]{6,12}$/.test(code)) { nameEl.value = ''; classEl.value = ''; setCodeMsg('', true); return; }
     try {
       const r = await fetch('/api/student-code/lookup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) });
       const d = await r.json().catch(() => ({}));
@@ -810,16 +861,19 @@ function startAttempt(saved) {
       localStorage.setItem('studentCodePortal', code);
       nameEl.value = d.name;
       classEl.value = d.className;
-      document.getElementById('introErr').textContent = '';
+      setCodeMsg(`✓ Mã đúng: ${d.name} — ${d.className}`, true);
+      if (!examNotOpen) document.getElementById('introErr').textContent = '';
     } catch (e) {
       nameEl.value = ''; classEl.value = '';
-      document.getElementById('introErr').textContent = e.message;
+      // Đề chưa mở: báo mã sai ngay dưới ô mã, giữ nguyên dòng giờ mở.
+      if (examNotOpen) setCodeMsg(e.message, false);
+      else { setCodeMsg('', true); document.getElementById('introErr').textContent = e.message; }
     }
   });
 }
 
 document.getElementById('startBtn').addEventListener('click', async () => {
-  if (!exam) return;
+  if (!exam || examNotOpen) return; // chưa tới giờ mở: không tạo bài làm
   // Ưu tiên khôi phục lượt làm dở đã lưu trên chính máy này (nếu còn): họ
   // tên/lớp lấy theo bản đã lưu, học sinh không phải nhập lại. Chế độ xem
   // trước luôn bắt đầu mới, không đọc bản lưu dở của học sinh trên máy này.
