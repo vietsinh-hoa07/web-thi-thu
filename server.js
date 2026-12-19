@@ -6494,6 +6494,9 @@ const handler = async (req, res) => {
         // Bài chấm tự động bằng AI: học sinh xem lại thấy luôn nhận xét chi
         // tiết từng câu của AI (điểm số + nhận xét, không có dữ liệu nhạy cảm)
         aiGrade: found.aiGrade ? { questions: found.aiGrade.questions, totalScore: found.aiGrade.totalScore, comment: found.aiGrade.comment } : null,
+        // Nhận xét cả bài của giáo viên (bạn chốt 19/12/2026): hiện cho học
+        // sinh kể cả khi đáp án chưa mở, vì đây là lời nhắn của giáo viên.
+        overallComment: (found.teacherComments && found.teacherComments.overall) || null,
       };
       if (!released) return send(res, 200, { ...common, released: false });
       return send(res, 200, { ...common, released: true, review: buildReview(exam, found) });
@@ -6537,7 +6540,7 @@ const handler = async (req, res) => {
           active: !!e.active, openAt: e.openAt || null, closeAt: e.closeAt || null,
           createdAt: e.createdAt || null,
           requireCode: !!e.requireCode,
-          submitted: last ? { total: last.total, attempts: mySubs.length, at: last.submittedAt } : null,
+          submitted: last ? { total: last.total, attempts: mySubs.length, at: last.submittedAt, hasComment: !!(last.teacherComments && Object.keys(last.teacherComments).length), commentAt: last.teacherCommentAt || null } : null,
         };
       });
       return send(res, 200, { name: rec.name, className: rec.className, exams: list });
@@ -7763,11 +7766,12 @@ const handler = async (req, res) => {
         if (!sub || !subVisible(sub)) return send(res, 404, { error: 'Không tìm thấy bài nộp' });
         const body = await readBody(req);
         const key = String((body && body.key) || '');
-        if (!/^p[1234]-\d{1,3}(-\d{1,2})?$/.test(key)) return send(res, 400, { error: 'Câu không hợp lệ' });
+        if (!/^(p[1234]-\d{1,3}(-\d{1,2})?|overall)$/.test(key)) return send(res, 400, { error: 'Câu không hợp lệ' });
         const text = String((body && body.text) || '').trim().slice(0, 1000);
         if (!sub.teacherComments || typeof sub.teacherComments !== 'object') sub.teacherComments = {};
         if (text) sub.teacherComments[key] = text;
         else delete sub.teacherComments[key];
+        sub.teacherCommentAt = new Date().toISOString();
         await addSub(sub);
         return send(res, 200, { ok: true, teacherComments: sub.teacherComments });
       }
