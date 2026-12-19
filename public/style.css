@@ -1,3 +1,7 @@
+/* Khóa nền sáng (bạn chốt 19/12/2026): máy học sinh bật chế độ tối
+   trình duyệt cũng không ép trang thành nền đen đảo màu. */
+:root { color-scheme: only light; }
+html { background: #f2f5f9; }
 * { box-sizing: border-box; }
 body { font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif; margin: 0; background: #f2f5f9; color: #1a2332; }
 .wrap { max-width: 860px; margin: 0 auto; padding: 16px; }
