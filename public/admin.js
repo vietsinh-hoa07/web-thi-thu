@@ -1038,6 +1038,8 @@ let attExamId = null;
 let attTimer = null;
 let attData = null;
 let attClassFilter = '';
+let attTarget = 'attModalBody';
+let earlyStatHtml = '';
 window.attPickClass = (cls) => { attClassFilter = cls; if (attData) drawAttendance(attData); };
 async function renderAttendance() {
   if (!attExamId) return;
@@ -1046,7 +1048,7 @@ async function renderAttendance() {
     attData = d;
     drawAttendance(d);
   } catch (e) {
-    $('attModalBody').innerHTML = '<p class="err">Không tải được điểm danh: ' + esc(e.message) + '</p>';
+    $(attTarget).innerHTML = '<p class="err">Không tải được điểm danh: ' + esc(e.message) + '</p>';
   }
 }
 function drawAttendance(d) {
@@ -1097,16 +1099,18 @@ function drawAttendance(d) {
       ${groupHtml(notYet,
         (t) => row(`<b>${esc(t.name)}</b>`),
         'Tất cả học sinh đã cấp mã đều đã vào thi.')}`;
-    $('attModalBody').innerHTML = `
+    $(attTarget).innerHTML = `
       <h3 style="margin-top:0">📋 Điểm danh — ${esc(d.exam.title)}</h3>
       <p class="muted" style="margin:2px 0 8px">Tự cập nhật mỗi 10 giây.${d.exam.requireCode ? ' Đề bật mã học sinh: tên hiện theo mã đã cấp.' : ''}</p>
       ${chipsHtml}
       <h4 style="margin:10px 0 4px">✍️ Đang làm bài (${taking.length})</h4>${takingHtml}
       <h4 style="margin:14px 0 4px">✅ Đã nộp (${submitted.length})</h4>${submittedHtml}
-      ${notYetHtml}`;
+      ${notYetHtml}
+      ${attTarget === 'attInlineBody' ? earlyStatHtml : ''}`;
   }
 }
 window.openAttendance = (id) => {
+  attTarget = 'attModalBody';
   attExamId = id;
   attClassFilter = '';
   attData = null;
@@ -1124,6 +1128,30 @@ function closeAttendance() {
 }
 $('attModalClose').addEventListener('click', closeAttendance);
 $('attModal').addEventListener('click', (e) => { if (e.target === $('attModal')) closeAttendance(); });
+// Điểm danh ngay trong tab Kết quả thi HS (bạn chốt 19/12/2026): ấn nút
+// Điểm danh là mở khung điểm danh của đề đang lọc ngay trong tab, thống
+// kê nộp sớm nằm sau mục Chưa vào thi trong khung này.
+window.toggleAttInline = () => {
+  const panel = $('attInline');
+  if (panel.style.display !== 'none' && attTarget === 'attInlineBody') {
+    panel.style.display = 'none';
+    attExamId = null;
+    if (attTimer) clearInterval(attTimer);
+    attTimer = null;
+    return;
+  }
+  const id = $('filterExam').value;
+  if (!id) { alert('Bạn chọn một đề trước rồi ấn Điểm danh nhé.'); return; }
+  attTarget = 'attInlineBody';
+  attExamId = id;
+  attClassFilter = '';
+  attData = null;
+  panel.style.display = 'block';
+  $('attInlineBody').innerHTML = '<p class="muted">Đang tải điểm danh…</p>';
+  renderAttendance();
+  if (attTimer) clearInterval(attTimer);
+  attTimer = setInterval(() => { if (!document.hidden) renderAttendance(); }, 10000);
+};
 // Viết nhận xét cho từng câu của một bài nộp (bạn chốt 15/12/2026):
 // ấn vào câu trong chi tiết bài nộp -> hộp soạn nhận xét -> lưu; học
 // sinh xem lại bài thấy ngay dưới câu đó. Lưu xong vẽ lại chi tiết để
@@ -1661,8 +1689,8 @@ async function loadSubsInner() {
   // mà MỌI lần làm đề này đều nộp sớm (không quá 2/3 thời gian). Em nào
   // có dù chỉ một lần làm không nộp sớm, trước hay sau, đều không tính.
   // Bài nộp cũ không có thời gian làm thì không xác minh được, cũng loại.
-  const esBox = $('earlyStat');
-  if (esBox) {
+  {
+    const esBox = { set innerHTML(v) { earlyStatHtml = v; } };
     const byStu = new Map();
     for (const s of list) {
       const k = s.examId + '|' + normNameKey(s.name) + '|' + normClassKey(s.className);
@@ -1690,6 +1718,7 @@ async function loadSubsInner() {
       </div>`;
     }
   }
+  if (attTarget === 'attInlineBody' && attExamId && attExamId === id && $('attInline').style.display !== 'none') renderAttendance();
   $('subList').innerHTML = list.length ? `
     <table><tr><th>Thời gian nộp</th><th>Đề</th><th>Họ tên</th><th>Lớp</th><th>Điểm</th><th>Rời tab thi</th><th></th></tr>
     ${list.map((s) => `<tr>
