@@ -1087,7 +1087,7 @@ function drawAttendance(d) {
         + items.map(rowFn).join('')).join('');
     };
     const takingHtml = groupHtml(taking,
-      (t) => row(`<b>${esc(t.name || '(chưa rõ tên)')}</b> <span class="muted">${t.code ? 'mã ' + esc(t.code) + ' • ' : ''}vào lúc ${hhmm(t.since)}</span>`),
+      (t) => row(`<b>${esc(t.name || '(chưa rõ tên)')}</b> <span class="muted">vào lúc ${hhmm(t.since)}</span>`),
       'Chưa có học sinh nào đang làm bài.');
     const submittedHtml = groupHtml(submitted,
       (s) => row(`<b>${esc(s.name)}</b> <span class="muted">nộp lúc ${hhmm(s.submittedAt)}${s.attempts > 1 ? ' • ' + s.attempts + ' lần nộp' : ''}</span> — <b>${s.total} điểm</b>`),
@@ -1095,7 +1095,7 @@ function drawAttendance(d) {
     const notYetHtml = notYet === null ? '' : `
       <h4 style="margin:14px 0 4px">⏳ Chưa vào thi (${notYet.length})</h4>
       ${groupHtml(notYet,
-        (t) => row(`<b>${esc(t.name)}</b> <span class="muted">mã ${esc(t.code)}</span>`),
+        (t) => row(`<b>${esc(t.name)}</b>`),
         'Tất cả học sinh đã cấp mã đều đã vào thi.')}`;
     $('attModalBody').innerHTML = `
       <h3 style="margin-top:0">📋 Điểm danh — ${esc(d.exam.title)}</h3>
