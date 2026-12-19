@@ -1657,6 +1657,39 @@ async function loadSubsInner() {
   if (sc) sc.textContent = 'Tổng số bài nộp: ' + list.length
     + (earlyCount ? ` • ⚠️ ${earlyCount} bài nộp sớm (làm không quá 2/3 thời gian)` : '')
     + (idleCount ? ` • ⚠️ ${idleCount} bài bị nhắc để yên bài` : '');
+  // Thống kê nộp sớm theo lớp (bạn chốt 19/12/2026): chỉ tính học sinh
+  // mà MỌI lần làm đề này đều nộp sớm (không quá 2/3 thời gian). Em nào
+  // có dù chỉ một lần làm không nộp sớm, trước hay sau, đều không tính.
+  // Bài nộp cũ không có thời gian làm thì không xác minh được, cũng loại.
+  const esBox = $('earlyStat');
+  if (esBox) {
+    const byStu = new Map();
+    for (const s of list) {
+      const k = s.examId + '|' + normNameKey(s.name) + '|' + normClassKey(s.className);
+      if (!byStu.has(k)) byStu.set(k, { name: s.name, className: s.className, examId: s.examId, attempts: [] });
+      byStu.get(k).attempts.push(s);
+    }
+    const earlyOnly = [...byStu.values()].filter((st) =>
+      st.attempts.length && st.attempts.every((s) => isEarly(s)));
+    if (!earlyOnly.length) {
+      esBox.innerHTML = '<p class="muted" style="margin:8px 0">⚠️ Thống kê nộp sớm: chưa có học sinh nào mọi lần làm đều nộp sớm.</p>';
+    } else {
+      const byClass = new Map();
+      for (const st of earlyOnly) {
+        const cls = st.className || '(chưa rõ lớp)';
+        if (!byClass.has(cls)) byClass.set(cls, []);
+        byClass.get(cls).push(st);
+      }
+      const showExam = !id;
+      esBox.innerHTML = `<div style="margin:8px 0;padding:10px 12px;background:#fffbeb;border:1px solid #f59e0b;border-radius:8px">
+        <b>⚠️ Thống kê nộp sớm: ${earlyOnly.length} học sinh</b> <span class="muted">(mọi lần làm đều không quá 2/3 thời gian; em nào có một lần làm không nộp sớm thì không tính)</span>
+        ${[...byClass.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([cls, sts]) =>
+          `<div style="margin-top:6px"><b>Lớp ${esc(cls)} (${sts.length}):</b> ${sts.sort((a, b) => a.name.localeCompare(b.name)).map((st) =>
+            esc(st.name) + (showExam ? ' <span class="muted">(' + esc(st.examId) + ')</span>' : '') + (st.attempts.length > 1 ? ' <span class="muted">×' + st.attempts.length + ' lần</span>' : '')
+          ).join(', ')}</div>`).join('')}
+      </div>`;
+    }
+  }
   $('subList').innerHTML = list.length ? `
     <table><tr><th>Thời gian nộp</th><th>Đề</th><th>Họ tên</th><th>Lớp</th><th>Điểm</th><th>Rời tab thi</th><th></th></tr>
     ${list.map((s) => `<tr>
