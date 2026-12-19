@@ -1702,6 +1702,14 @@ window.viewSub = async (id) => {
     if (mine.length) {
       const idx = mine.findIndex((x) => x.id === s.id);
       attemptLine = `Số lần làm đề này: ${mine.length} lần${mine.length > 1 && idx >= 0 ? ` (bài đang xem là lần thứ ${idx + 1})` : ''}`;
+      // Tóm tắt từng lần làm ngay trong chi tiết (bạn chốt 19/12/2026):
+      // khỏi quay ra danh sách tìm bài lần trước của cùng học sinh.
+      if (mine.length > 1) {
+        const hm2 = (iso) => { const t = new Date(iso); const p = (n) => String(n).padStart(2, '0'); return p(t.getHours()) + ':' + p(t.getMinutes()) + ' ' + p(t.getDate()) + '/' + p(t.getMonth() + 1); };
+        attemptLine += '\n' + mine.map((x, i) =>
+          `Lần ${i + 1}: nộp ${hm2(x.submittedAt)} • làm ${typeof x.durationSec === 'number' ? Math.round(x.durationSec / 60) + ' phút' : '—'} • ${x.total} điểm${x.id === s.id ? ' (đang xem)' : ''}`
+        ).join('\n');
+      }
     }
   } catch { /* không tải được danh sách thì bỏ qua dòng này */ }
   const txt = [
