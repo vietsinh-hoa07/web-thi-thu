@@ -1854,10 +1854,30 @@ window.viewSub = async (id) => {
   // Hiện chi tiết dạng cửa sổ bật ngay giữa màn hình (nhất là trên điện
   // thoại): bấm Xem là thấy ngay, bấm Đóng là quay lại đúng vị trí cũ
   // trong danh sách, khỏi cuộn lên xuống.
-  $('subModalBody').innerHTML = `<h4 style="margin-top:0">Chi tiết bài nộp</h4>` + warnHtml + `<pre class="detail">${esc(txt)}</pre>` + standHtml + ansHtml + essayHtml;
+  // Nhận xét cả bài (bạn chốt 19/12/2026): ô viết ngay trong chi tiết,
+  // học sinh vào trang Đề của em thấy báo giáo viên đã nhận xét, ấn xem
+  // lại bài là đọc được ngay đầu trang, kể cả khi đáp án chưa mở.
+  const overallHtml = `<div style="border:1px solid #f59e0b;background:#fffbeb;border-radius:10px;padding:10px 12px;margin:10px 0">
+    <b>💬 Nhận xét cả bài cho học sinh</b>
+    <div class="muted" style="font-size:.9em;margin:2px 0 6px">Học sinh vào trang Đề của em sẽ thấy báo giáo viên đã nhận xét, ấn xem lại bài là đọc được. Để trống rồi lưu là xoá nhận xét.</div>
+    <textarea id="overallCmt" rows="2" style="width:100%" placeholder="Ví dụ: Điểm hơi thấp. Làm lại đi em.">${esc((s.teacherComments && s.teacherComments.overall) || '')}</textarea>
+    <button class="btn small" style="margin-top:6px" onclick="saveOverallComment('${s.id}')">Gửi nhận xét</button>
+    <span id="overallCmtMsg" class="muted"></span>
+  </div>`;
+  $('subModalBody').innerHTML = `<h4 style="margin-top:0">Chi tiết bài nộp</h4>` + warnHtml + `<pre class="detail">${esc(txt)}</pre>` + standHtml + overallHtml + ansHtml + essayHtml;
   $('subModal').style.display = 'block';
 };
 window.closeSubModal = () => { $('subModal').style.display = 'none'; };
+window.saveOverallComment = async (id) => {
+  const text = $('overallCmt').value.trim();
+  try {
+    await api('/api/admin/submissions/' + id + '/comment', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ key: 'overall', text }),
+    });
+    $('overallCmtMsg').textContent = text ? 'Đã gửi nhận xét cho học sinh.' : 'Đã xoá nhận xét.';
+  } catch (e) { alert('Gửi nhận xét thất bại: ' + e.message); }
+};
 $('subModalClose').addEventListener('click', window.closeSubModal);
 $('subModal').addEventListener('click', (e) => { if (e.target === $('subModal')) window.closeSubModal(); });
 window.gradeEssay = async (id) => {

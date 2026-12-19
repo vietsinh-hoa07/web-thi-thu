@@ -1219,6 +1219,7 @@ function renderReview(data) {
       ? `<p class="score">Phần IV (tự luận): <b>${data.essayScore}</b> &nbsp;•&nbsp; Tổng điểm cuối: <b>${data.finalTotal}</b></p>`
       : '<p class="score">Phần IV (tự luận): <b>chờ giáo viên chấm</b> — điểm tự luận sẽ hiện ở đây khi giáo viên chấm xong.</p>') : ''}
     ${data.aiGrade ? '<div style="margin:8px 0"><b>Nhận xét của AI cho phần tự luận:</b>' + data.aiGrade.questions.map((q) => `<div style="margin:6px 0">Câu ${q.num}: <b>${q.score}/${q.maxScore}</b> — ${esc(q.comment)}</div>`).join('') + (data.aiGrade.comment ? `<p class="muted"><i>${esc(data.aiGrade.comment)}</i></p>` : '') + '</div>' : ''}
+    ${data.overallComment ? `<div style="border:2px solid #f59e0b;background:#fffbeb;border-radius:10px;padding:10px 14px;margin:10px 0;white-space:pre-wrap">💬 <b>Nhận xét của giáo viên cho bài này:</b>\n${esc(data.overallComment)}</div>` : ''}
     ${printExamBtn()}${retakeHtml()}`;
   if (!data.released) {
     box.innerHTML = head + (data.scoreBlocked

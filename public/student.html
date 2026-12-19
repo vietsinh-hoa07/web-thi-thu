@@ -57,11 +57,11 @@ function examCard(e, state, isNewest) {
   const meta = [e.subject, e.durationMin ? e.durationMin + ' phút' : ''].filter(Boolean).join(' • ');
   let note = '';
   if (state === 'open') note = e.submitted
-    ? 'Đã nộp ' + e.submitted.attempts + ' lần — điểm gần nhất ' + e.submitted.total + ' điểm. Ấn để làm lại hoặc xem lại bài.'
+    ? 'Đã nộp ' + e.submitted.attempts + ' lần — điểm gần nhất ' + e.submitted.total + ' điểm.' + (e.submitted.hasComment ? ' 💬 Giáo viên đã nhận xét bài của em, ấn vào xem lại bài để đọc.' : ' Ấn để làm lại hoặc xem lại bài.')
     : 'Đang mở — ấn để làm bài.';
   else if (state === 'soon') note = 'Sẽ mở lúc ' + fmtTime(e.openAt) + '.';
   else note = e.submitted
-    ? 'Đã nộp — điểm gần nhất ' + e.submitted.total + ' điểm. Ấn để xem lại bài.'
+    ? 'Đã nộp — điểm gần nhất ' + e.submitted.total + ' điểm.' + (e.submitted.hasComment ? ' 💬 Giáo viên đã nhận xét bài của em, ấn vào xem lại bài để đọc.' : ' Ấn để xem lại bài.')
     : 'Đã đóng.';
   const inner = (isNewest ? '<div style="color:#15803d;font-weight:700">⭐ Đề mới nhất</div>' : '')
     + '<b>' + esc(e.title) + '</b>'
