@@ -1038,7 +1038,7 @@ let attTimer = null;
 let attData = null;
 let attClassFilter = '';
 let attTarget = 'attModalBody';
-let earlyStatHtml = '';
+let earlyByClass = {};
 window.attPickClass = (cls) => { attClassFilter = cls; if (attData) drawAttendance(attData); };
 async function renderAttendance() {
   if (!attExamId) return;
@@ -1075,7 +1075,7 @@ function drawAttendance(d) {
     const row = (inner) => `<div style="padding:4px 0;border-bottom:1px solid #f1f5f9">${inner}</div>`;
     // Điểm danh theo nhóm lớp (bạn góp ý 15/12/2026): mỗi nhóm Đang làm /
     // Đã nộp / Chưa vào thi chia tiếp theo lớp, tiêu đề lớp kèm sĩ số.
-    const groupHtml = (list, rowFn, emptyText) => {
+    const groupHtml = (list, rowFn, emptyText, afterFn) => {
       if (!list.length) return `<p class="muted">${emptyText}</p>`;
       const groups = new Map();
       for (const x of list) {
@@ -1085,7 +1085,7 @@ function drawAttendance(d) {
       }
       return [...groups.entries()].map(([cls, items]) =>
         `<div style="margin-top:8px;padding:4px 8px;background:#f0f9ff;border-radius:6px"><b>Lớp ${esc(cls)} (${items.length})</b></div>`
-        + items.map(rowFn).join('')).join('');
+        + items.map(rowFn).join('') + (afterFn ? afterFn(cls) : '')).join('');
     };
     const takingHtml = groupHtml(taking,
       (t) => row(`<b>${esc(t.name || '(chưa rõ tên)')}</b> <span class="muted">vào lúc ${hhmm(t.since)}</span>`),
@@ -1097,15 +1097,18 @@ function drawAttendance(d) {
       <h4 style="margin:14px 0 4px">⏳ Chưa vào thi (${notYet.length})</h4>
       ${groupHtml(notYet,
         (t) => row(`<b>${esc(t.name)}</b>`),
-        'Tất cả học sinh đã cấp mã đều đã vào thi.')}`;
+        'Tất cả học sinh đã cấp mã đều đã vào thi.',
+        (cls) => {
+          const sts = earlyByClass[cls] || [];
+          return sts.length ? `<div style="margin:6px 0 10px;padding:8px 10px;background:#fffbeb;border:1px solid #f59e0b;border-radius:8px"><b>⚠️ Nộp sớm lớp ${esc(cls)} (${sts.length}):</b> ${sts.map((st) => esc(st.name) + (st.attempts > 1 ? ' <span class="muted">×' + st.attempts + ' lần</span>' : '')).join(', ')}<div class="muted" style="font-size:.85em">Mọi lần làm đều không quá 2/3 thời gian; có một lần làm không nộp sớm là không tính.</div></div>` : '';
+        })}`;
     $(attTarget).innerHTML = `
       <h3 style="margin-top:0">📋 Điểm danh — ${esc(d.exam.title)}</h3>
       <p class="muted" style="margin:2px 0 8px">Tự cập nhật mỗi 10 giây.${d.exam.requireCode ? ' Đề bật mã học sinh: tên hiện theo mã đã cấp.' : ''}</p>
       ${chipsHtml}
       <h4 style="margin:10px 0 4px">✍️ Đang làm bài (${taking.length})</h4>${takingHtml}
       <h4 style="margin:14px 0 4px">✅ Đã nộp (${submitted.length})</h4>${submittedHtml}
-      ${notYetHtml}
-      ${attTarget === 'attInlineBody' ? earlyStatHtml : ''}`;
+      ${notYetHtml}`;
   }
 }
 window.openAttendance = (id) => {
@@ -1127,29 +1130,13 @@ function closeAttendance() {
 }
 $('attModalClose').addEventListener('click', closeAttendance);
 $('attModal').addEventListener('click', (e) => { if (e.target === $('attModal')) closeAttendance(); });
-// Điểm danh ngay trong tab Kết quả thi HS (bạn chốt 19/12/2026): ấn nút
-// Điểm danh là mở khung điểm danh của đề đang lọc ngay trong tab, thống
-// kê nộp sớm nằm sau mục Chưa vào thi trong khung này.
-window.toggleAttInline = () => {
-  const panel = $('attInline');
-  if (panel.style.display !== 'none' && attTarget === 'attInlineBody') {
-    panel.style.display = 'none';
-    attExamId = null;
-    if (attTimer) clearInterval(attTimer);
-    attTimer = null;
-    return;
-  }
+// Điểm danh từ tab Kết quả thi HS (bạn chốt 19/12/2026): ấn nút là nổi
+// cửa sổ điểm danh của đề đang lọc, thống kê nộp sớm từng lớp nằm ngay
+// dưới danh sách chưa vào thi của lớp đó để chụp một lần gửi nhóm.
+window.openAttFromResults = () => {
   const id = $('filterExam').value;
   if (!id) { alert('Bạn chọn một đề trước rồi ấn Điểm danh nhé.'); return; }
-  attTarget = 'attInlineBody';
-  attExamId = id;
-  attClassFilter = '';
-  attData = null;
-  panel.style.display = 'block';
-  $('attInlineBody').innerHTML = '<p class="muted">Đang tải điểm danh…</p>';
-  renderAttendance();
-  if (attTimer) clearInterval(attTimer);
-  attTimer = setInterval(() => { if (!document.hidden) renderAttendance(); }, 10000);
+  openAttendance(id);
 };
 // Viết nhận xét cho từng câu của một bài nộp (bạn chốt 15/12/2026):
 // ấn vào câu trong chi tiết bài nộp -> hộp soạn nhận xét -> lưu; học
@@ -1688,36 +1675,24 @@ async function loadSubsInner() {
   // mà MỌI lần làm đề này đều nộp sớm (không quá 2/3 thời gian). Em nào
   // có dù chỉ một lần làm không nộp sớm, trước hay sau, đều không tính.
   // Bài nộp cũ không có thời gian làm thì không xác minh được, cũng loại.
+  // Kết quả lưu theo lớp để cửa sổ điểm danh hiện ngay dưới danh sách
+  // chưa vào thi của từng lớp.
   {
-    const esBox = { set innerHTML(v) { earlyStatHtml = v; } };
     const byStu = new Map();
     for (const s of list) {
       const k = s.examId + '|' + normNameKey(s.name) + '|' + normClassKey(s.className);
-      if (!byStu.has(k)) byStu.set(k, { name: s.name, className: s.className, examId: s.examId, attempts: [] });
+      if (!byStu.has(k)) byStu.set(k, { name: s.name, className: s.className, attempts: [] });
       byStu.get(k).attempts.push(s);
     }
-    const earlyOnly = [...byStu.values()].filter((st) =>
-      st.attempts.length && st.attempts.every((s) => isEarly(s)));
-    if (!earlyOnly.length) {
-      esBox.innerHTML = '<p class="muted" style="margin:8px 0">⚠️ Thống kê nộp sớm: chưa có học sinh nào mọi lần làm đều nộp sớm.</p>';
-    } else {
-      const byClass = new Map();
-      for (const st of earlyOnly) {
+    earlyByClass = {};
+    for (const st of byStu.values()) {
+      if (st.attempts.length && st.attempts.every((s) => isEarly(s))) {
         const cls = st.className || '(chưa rõ lớp)';
-        if (!byClass.has(cls)) byClass.set(cls, []);
-        byClass.get(cls).push(st);
+        (earlyByClass[cls] = earlyByClass[cls] || []).push({ name: st.name, attempts: st.attempts.length });
       }
-      const showExam = !id;
-      esBox.innerHTML = `<div style="margin:8px 0;padding:10px 12px;background:#fffbeb;border:1px solid #f59e0b;border-radius:8px">
-        <b>⚠️ Thống kê nộp sớm: ${earlyOnly.length} học sinh</b> <span class="muted">(mọi lần làm đều không quá 2/3 thời gian; em nào có một lần làm không nộp sớm thì không tính)</span>
-        ${[...byClass.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([cls, sts]) =>
-          `<div style="margin-top:6px"><b>Lớp ${esc(cls)} (${sts.length}):</b> ${sts.sort((a, b) => a.name.localeCompare(b.name)).map((st) =>
-            esc(st.name) + (showExam ? ' <span class="muted">(' + esc(st.examId) + ')</span>' : '') + (st.attempts.length > 1 ? ' <span class="muted">×' + st.attempts.length + ' lần</span>' : '')
-          ).join(', ')}</div>`).join('')}
-      </div>`;
     }
+    for (const cls of Object.keys(earlyByClass)) earlyByClass[cls].sort((a, b) => a.name.localeCompare(b.name));
   }
-  if (attTarget === 'attInlineBody' && attExamId && attExamId === id && $('attInline').style.display !== 'none') renderAttendance();
   $('subList').innerHTML = list.length ? `
     <table><tr><th>Thời gian nộp</th><th>Đề</th><th>Họ tên</th><th>Lớp</th><th>Điểm</th><th>Rời tab thi</th><th></th></tr>
     ${list.map((s) => `<tr>
