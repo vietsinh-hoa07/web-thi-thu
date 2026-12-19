@@ -6463,9 +6463,15 @@ const handler = async (req, res) => {
       // khoảng trắng thừa ở hai đầu)
       const norm = (s) => String(s || '').trim().toLowerCase();
       let found = null;
+      let latestOverall = null;
       for (const s of await loadSubs()) {
         if (s.examId === exam.id && norm(s.name) === norm(name) && norm(s.className) === norm(className)) {
           if (!found || s.submittedAt > found.submittedAt) found = s;
+          // Nhận xét cả bài lấy ở lần làm gần nhất CÓ nhận xét, không chỉ
+          // lần làm cuối: giáo viên nhận xét lần 1 mà em đã làm lần 2 thì
+          // em vẫn đọc được (rà soát khuya 19/12/2026).
+          if (s.teacherComments && s.teacherComments.overall
+            && (!latestOverall || (s.teacherCommentAt || s.submittedAt) > (latestOverall.teacherCommentAt || latestOverall.submittedAt))) latestOverall = s;
         }
       }
       if (!found) return send(res, 404, { error: 'Chưa tìm thấy bài nộp nào khớp họ tên và lớp này. Em kiểm tra lại đúng họ tên và lớp đã dùng khi nộp bài.' });
@@ -6496,7 +6502,7 @@ const handler = async (req, res) => {
         aiGrade: found.aiGrade ? { questions: found.aiGrade.questions, totalScore: found.aiGrade.totalScore, comment: found.aiGrade.comment } : null,
         // Nhận xét cả bài của giáo viên (bạn chốt 19/12/2026): hiện cho học
         // sinh kể cả khi đáp án chưa mở, vì đây là lời nhắn của giáo viên.
-        overallComment: (found.teacherComments && found.teacherComments.overall) || null,
+        overallComment: latestOverall ? latestOverall.teacherComments.overall : null,
       };
       if (!released) return send(res, 200, { ...common, released: false });
       return send(res, 200, { ...common, released: true, review: buildReview(exam, found) });
@@ -6540,7 +6546,7 @@ const handler = async (req, res) => {
           active: !!e.active, openAt: e.openAt || null, closeAt: e.closeAt || null,
           createdAt: e.createdAt || null,
           requireCode: !!e.requireCode,
-          submitted: last ? { total: last.total, attempts: mySubs.length, at: last.submittedAt, hasComment: !!(last.teacherComments && Object.keys(last.teacherComments).length), commentAt: last.teacherCommentAt || null } : null,
+          submitted: last ? { total: last.total, attempts: mySubs.length, at: last.submittedAt, hasComment: mySubs.some((s) => s.teacherComments && Object.keys(s.teacherComments).length), commentAt: last.teacherCommentAt || null } : null,
         };
       });
       return send(res, 200, { name: rec.name, className: rec.className, exams: list });
