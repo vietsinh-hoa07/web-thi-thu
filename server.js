@@ -6398,9 +6398,18 @@ const handler = async (req, res) => {
       // trường này thì coi như 0.
       const idleRaw = parseInt(body.idleWarns, 10);
       const idleWarns = Number.isFinite(idleRaw) && idleRaw > 0 ? Math.min(idleRaw, 100) : 0;
+      // Giờ để yên bài từng lần (bạn chốt 19/12/2026): trang thi gửi kèm
+      // mốc bắt đầu để yên và mốc bị nhắc, chỉ giữ mốc giờ hợp lệ.
+      const idleWarnTimes = (Array.isArray(body.idleWarnTimes) ? body.idleWarnTimes : [])
+        .slice(0, 100)
+        .map((t) => ({
+          from: t && !Number.isNaN(Date.parse(t.from)) ? new Date(t.from).toISOString() : null,
+          at: t && !Number.isNaN(Date.parse(t.at)) ? new Date(t.at).toISOString() : null,
+        }))
+        .filter((t) => t.from && t.at);
       const sub = {
         id: crypto.randomUUID(), examId: exam.id, examTitle: exam.title, code: exam.code,
-        name, className, answers: storedAnswers, violations, durationSec, idleWarns,
+        name, className, answers: storedAnswers, violations, durationSec, idleWarns, idleWarnTimes,
         scorePart1: graded.scorePart1, scorePart2: graded.scorePart2, scorePart3: graded.scorePart3,
         total: graded.total, submittedAt: new Date().toISOString(),
         // Đề có Phần IV: điểm tự luận khởi đầu là null (chưa chấm); giáo viên
