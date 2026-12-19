@@ -84,6 +84,7 @@ const IDLE_WARN_MS = 5 * 60 * 1000;
 let lastAnswerAt = 0; // mốc lần cuối học sinh thay đổi đáp án (epoch ms)
 let lastTouchAt = 0;  // mốc lần cuối học sinh thao tác bất kỳ trên trang
 let idleWarnCount = 0; // số lần đã bị nhắc để yên bài trong lượt thi này —
+let idleWarnTimes = []; // giờ bắt đầu để yên + giờ bị nhắc từng lần (bạn chốt 19/12/2026)
                        // gửi kèm lúc nộp để gắn cờ ở kết quả (bạn chốt
                        // 13/12/2026), lưu trong bản làm dở nên tải lại
                        // trang không xoá được số lần đã bị nhắc
@@ -97,6 +98,10 @@ function idleWarnDue(now, lastAnswer, lastTouch, remainSec) {
 window.addEventListener('scroll', () => { lastTouchAt = Date.now(); }, { passive: true });
 function showIdleWarn() {
   idleWarnCount++;
+  idleWarnTimes.push({
+    from: new Date(Math.max(lastAnswerAt, lastTouchAt)).toISOString(),
+    at: new Date().toISOString(),
+  });
   saveAttempt(); // ghi ngay số lần bị nhắc vào bản lưu dở
   const a = collectDisplayAnswers();
   const missing = a.part1.some((v) => !v)
@@ -362,6 +367,7 @@ function saveAttempt() {
     answers: collectAnswers(),
     violations,
     idleWarns: idleWarnCount,
+    idleWarnTimes,
     display: serializeDisplay(),
   };
   try {
@@ -810,6 +816,7 @@ function startAttempt(saved) {
   lastTouchAt = Date.now();
   lastAnswerAt = saved ? Date.now() : 0;
   idleWarnCount = saved ? (saved.idleWarns || 0) : 0;
+  idleWarnTimes = saved && Array.isArray(saved.idleWarnTimes) ? saved.idleWarnTimes : [];
   document.getElementById('intro').style.display = 'none';
   const tips = document.getElementById('hsTips'); if (tips) tips.style.display = 'none';
   document.getElementById('examForm').style.display = 'block';
@@ -963,6 +970,7 @@ async function submitExam(auto = false, reason = '') {
     answers: collectAnswers(),
     violations,
     idleWarns: idleWarnCount,
+    idleWarnTimes,
     durationSec,
     sid: presenceSid(),
   };

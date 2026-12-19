@@ -1023,6 +1023,14 @@ setInterval(async () => {
     });
   } catch { /* giữ số cũ */ }
 }, 20000);
+
+// Giờ để yên bài từng lần: "19:12:03–19:17:03" (bạn chốt 19/12/2026).
+function idleTimesText(s) {
+  if (!Array.isArray(s.idleWarnTimes) || !s.idleWarnTimes.length) return '';
+  const hm = (iso) => new Date(iso).toLocaleTimeString('vi-VN', { hour12: false });
+  return s.idleWarnTimes.map((t) => hm(t.from) + '–' + hm(t.at)).join('; ');
+}
+
 // Điểm danh trực tiếp một đề (bạn chốt 15/12/2026): hộp hiện ba nhóm
 // Đang làm bài / Đã nộp / Chưa vào thi (nhóm cuối chỉ khi đề bật mã học
 // sinh), tự làm mới mỗi 10 giây khi hộp đang mở.
@@ -1703,7 +1711,7 @@ window.viewSub = async (id) => {
     `Điểm: Phần I ${s.scorePart1} • Phần II ${s.scorePart2} • Phần III ${s.scorePart3} • Tổng ${s.total}`,
     ...(hasEssay(s) ? [`Điểm tự luận: ${typeof s.essayScore === 'number' ? s.essayScore : 'chưa chấm'} • Tổng điểm cuối: ${finalOf(s)}`] : []),
     `Số lần rời khỏi tab thi: ${s.violations ?? 0}`,
-    ...(typeof s.idleWarns === 'number' ? [`Số lần bị nhắc để yên bài làm: ${s.idleWarns}`] : []),
+    ...(typeof s.idleWarns === 'number' ? [`Số lần bị nhắc để yên bài làm: ${s.idleWarns}${idleTimesText(s) ? ' (để yên lúc ' + idleTimesText(s) + ')' : ''}`] : []),
     ...(attemptLine ? [attemptLine] : []),
   ].join('\n');
   // Đáp án học sinh đã làm: dãy chữ cái trần kiểu cũ bị anh Sinh chê
@@ -1786,7 +1794,7 @@ window.viewSub = async (id) => {
     warnFlags.push(`nộp sớm — chỉ làm ${Math.round(s.durationSec / 60)} phút trong ${durMin} phút quy định (không quá 2/3 thời gian)`);
   }
   if ((s.violations ?? 0) >= 2) warnFlags.push(`rời khỏi tab thi ${s.violations} lần`);
-  if ((s.idleWarns ?? 0) > 0) warnFlags.push(`bị nhắc để yên bài làm ${s.idleWarns} lần (mỗi lần 5 phút không thao tác gì)`);
+  if ((s.idleWarns ?? 0) > 0) warnFlags.push(`bị nhắc để yên bài làm ${s.idleWarns} lần${idleTimesText(s) ? ' — để yên lúc ' + idleTimesText(s) : ' (mỗi lần 5 phút không thao tác gì)'}`);
   const warnHtml = warnFlags.length
     ? `<div style="border:1px solid #f59e0b;background:#fffbeb;border-radius:8px;padding:8px 12px;margin:0 0 10px"><b>⚠ Cần lưu ý:</b> ${esc(warnFlags.join(' • '))}.</div>`
     : '';
