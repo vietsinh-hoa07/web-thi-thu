@@ -453,7 +453,7 @@ window.saveSubject = async (id) => {
 };
 
 // ----- Phân lớp cho đề: giáo viên khai sẵn danh sách lớp -----
-window.saveClasses = async (id) => {
+window.saveClasses = async (id, keepPanel) => {
   const msg = $('classesMsg_' + id);
   const raw = ($('classes_' + id) || {}).value || '';
   const classes = [...new Set(raw.split(/[,;\n]+/).map((s) => s.trim()).filter(Boolean))];
@@ -463,7 +463,7 @@ window.saveClasses = async (id) => {
       body: JSON.stringify({ classes }),
     });
     examsCache = examsCache.map((x) => (x.id === id ? { ...x, ...res.exam } : x));
-    renderExams();
+    if (!keepPanel) renderExams();
     flashSavedMsg('classesMsg_' + id);
   } catch (e) { if (msg) { msg.textContent = 'Lỗi: ' + e.message; msg.className = 'err'; msg.style.opacity = '1'; } }
 };
@@ -500,6 +500,7 @@ window.groupTick = (id, cb) => {
   const cur = input.value.split(/[,;\n]+/).map((x) => x.trim()).filter(Boolean);
   const next = cb.checked ? [...new Set([...cur, cb.value])] : cur.filter((x) => x !== cb.value);
   input.value = next.join(', ');
+  saveClasses(id, true);
 };
 
 // ----- Phân bổ điểm 4 phần cho đề có Phần IV (tổng đúng 10) -----
@@ -1056,11 +1057,10 @@ function renderExams() {
       <div class="set-row">
         <span class="set-label">🏫 Phân lớp:</span>
         <span style="position:relative;flex:1;display:flex;gap:6px">
-          <input type="text" id="classes_${e.id}" value="${esc((e.classes || []).join(', '))}" placeholder="VD: 12A4, 12A5, 12A6 — để trống = học sinh tự gõ lớp" style="flex:1;margin:0">
+          <input type="text" id="classes_${e.id}" value="${esc((e.classes || []).join(', '))}" placeholder="VD: 12A4, 12A5, 12A6 — để trống = học sinh tự gõ lớp" style="flex:1;margin:0" onchange="saveClasses('${e.id}')">
           <button type="button" class="btn secondary small" onclick="toggleGroupPanel('${e.id}')">Chọn nhóm ▾</button>
           <span id="groupPanel_${e.id}" style="display:none;position:absolute;z-index:40;top:calc(100% + 4px);right:0;min-width:200px;max-height:280px;overflow-y:auto;background:#fff;border:1px solid #cbd5e1;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.18);padding:4px 0"></span>
         </span>
-        <button class="btn secondary small" onclick="saveClasses('${e.id}')">Lưu lớp</button>
         <span class="muted" id="classesMsg_${e.id}">${e.classes && e.classes.length ? `Học sinh sẽ chọn 1 trong ${e.classes.length} lớp này` : ''}</span>
       </div>
       </div>${aiBlock(e)}
