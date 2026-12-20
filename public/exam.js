@@ -883,7 +883,14 @@ function startAttempt(saved) {
       codeMsg.style.display = text ? 'block' : 'none';
       codeMsg.style.color = ok ? '#15803d' : '#b91c1c';
     };
-    if (!/^[A-Za-z0-9]{6,12}$/.test(code)) { nameEl.value = ''; classEl.value = ''; setCodeMsg('', true); return; }
+    if (!/^[A-Za-z0-9]{6,12}$/.test(code)) {
+      nameEl.value = ''; classEl.value = ''; setCodeMsg('', true);
+      const badge = document.getElementById('reviewCommentBadge');
+      const txt = document.getElementById('reviewCommentText');
+      if (badge) badge.style.display = 'none';
+      if (txt) txt.style.display = 'none';
+      return;
+    }
     try {
       const r = await fetch('/api/student-code/lookup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code, sessionId: deviceSessionId(), claim: true, examId }) });
       const d = await r.json().catch(() => ({}));
