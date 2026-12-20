@@ -1061,7 +1061,7 @@ function renderExams() {
           <button type="button" class="btn secondary small" onclick="toggleGroupPanel('${e.id}')">Chọn nhóm ▾</button>
           <span id="groupPanel_${e.id}" style="display:none;position:absolute;z-index:40;top:calc(100% + 4px);right:0;min-width:200px;max-height:280px;overflow-y:auto;background:#fff;border:1px solid #cbd5e1;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.18);padding:4px 0"></span>
         </span>
-        <span class="muted" id="classesMsg_${e.id}">${e.classes && e.classes.length ? `Học sinh sẽ chọn 1 trong ${e.classes.length} lớp này` : ''}</span>
+        <span class="muted" id="classesMsg_${e.id}"></span>
       </div>
       </div>${aiBlock(e)}
       </div>
