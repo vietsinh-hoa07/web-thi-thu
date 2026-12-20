@@ -1,5 +1,6 @@
 // Trang thi /thi/<examId>: tải đề (không có đáp án), bấm giờ, nộp bài -> server chấm
 const examId = location.pathname.split('/').pop();
+try { if (/^[a-z0-9-]{1,80}$/.test(examId)) localStorage.setItem('lastExamId', examId); } catch { /* bỏ qua */ }
 // Chế độ xem trước của giáo viên: link /thi/<id>?preview=1 mở từ trang
 // quản lý. Server chỉ gắn cờ preview vào dữ liệu đề khi người mở đã đăng
 // nhập quản lý và có quyền với đề này (chủ đề hoặc quản trị). Ở chế độ này
