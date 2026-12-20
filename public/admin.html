@@ -144,16 +144,12 @@
       <h3 style="cursor:pointer" class="acct-h" onclick="toggleCardBody('stuCodeBody', this)">🔑 Tạo mã cho HS (chống nhập hộ) <span class="exam-chev">▸</span></h3>
       <div id="stuCodeBody" style="display:none">
       <div id="scBody">
-      <p class="muted"><b>Không tạo mã, học sinh vẫn vào thi bình thường</b> bằng họ tên và lớp như mọi khi. Tạo mã chỉ để <b>chống thi hộ</b>: nạp danh sách lớp một lần — mỗi dòng một học sinh theo dạng <b>Họ tên | Lớp</b> (hoặc chỉ họ tên rồi chọn lớp mặc định bên dưới), mỗi học sinh nhận một mã 6 số. Đề nào bật "Bắt buộc mã học sinh" (trong tab Cài đặt đề) thì học sinh phải nhập mã, họ tên và lớp tự hiện theo mã, không gõ hộ nhau được. Đề nào không bật thì không cần mã.</p>
-      <div class="flex" style="align-items:flex-end">
-        <div style="flex:1;min-width:220px"><label for="stuCodeClass">Lớp mặc định (khi dòng không ghi lớp)</label>
-        <input type="text" id="stuCodeClass" placeholder="Ví dụ: 12A1" style="margin:0"></div>
-        <button class="btn small" id="stuImportBtn">Nạp danh sách, cấp mã</button>
-        <button class="btn secondary small" id="stuCopyBtn">Copy mã nhóm đang mở</button>
-        <button class="btn danger small" id="stuClearBtn">Xoá hết mã của tôi</button>
-      </div>
+      <p class="muted"><b>Không tạo mã, học sinh vẫn vào thi bình thường</b> bằng họ tên và lớp như mọi khi. Tạo mã chỉ để <b>chống thi hộ</b>: nạp danh sách lớp một lần — ghi tên lớp ở ô Lớp, mỗi dòng một họ tên học sinh, mỗi học sinh nhận một mã 6 số. Đề nào bật "Bắt buộc mã học sinh" (trong tab Cài đặt đề) thì học sinh phải nhập mã, họ tên và lớp tự hiện theo mã, không gõ hộ nhau được. Đề nào không bật thì không cần mã.</p>
+      <p style="margin:8px 0"><button class="btn small" id="stuImportBtn">Nạp danh sách, cấp mã</button></p>
+      <label for="stuCodeClass">Lớp</label>
+      <input type="text" id="stuCodeClass" placeholder="Ví dụ: 12A1" style="margin:0">
       <label for="stuCodeText" style="margin-top:10px">Danh sách học sinh</label>
-      <textarea id="stuCodeText" rows="5" placeholder="Nguyễn Văn A | 12A1&#10;Trần Thị B | 12A1"></textarea>
+      <textarea id="stuCodeText" rows="5" placeholder="Nguyễn Văn A&#10;Trần Thị B"></textarea>
       <p id="stuCodeMsg"></p>
       <div id="stuCodeList" class="muted">Đang tải…</div>
       </div>

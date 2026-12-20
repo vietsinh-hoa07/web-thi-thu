@@ -578,6 +578,7 @@ function renderStuGroupModal() {
     <p style="margin:10px 0;display:flex;gap:8px;flex-wrap:wrap">
       <button class="btn small" onclick="copyStuGroup('${escA(k)}')">📋 Copy mã nhóm này</button>
       <button class="btn secondary small" onclick="toggleStuShowCodes()">${stuShowCodes ? '🙈 Ẩn mã' : '👁 Hiện mã'}</button>
+      <button class="btn danger small" onclick="clearStuGroup('${escA(k)}', this)">Xoá hết mã của nhóm</button>
     </p>
     <p class="muted" style="margin:4px 0">${stuShowCodes ? 'Đang hiện mã — ấn Ẩn mã để che lại.' : 'Mã đang ẩn — ấn vào từng mã để hiện riêng, hoặc ấn Hiện mã để xem hết.'}</p>
     ${items.map((x) => {
@@ -628,16 +629,17 @@ $('stuImportBtn').addEventListener('click', async () => {
     loadStudentCodes();
   } catch (e) { msg.className = 'err'; msg.textContent = 'Nạp danh sách thất bại: ' + e.message; }
 });
-$('stuCopyBtn').addEventListener('click', () => {
-  if (!stuCodesCache.length) { alert('Chưa có mã nào để copy.'); return; }
-  if (!stuOpenClass) { alert('Hãy mở một nhóm trước rồi mới copy — copy là copy riêng từng nhóm để khỏi lẫn mã của nhóm khác.'); return; }
-  copyStuGroup(stuOpenClass);
-});
-$('stuClearBtn').addEventListener('click', async () => {
-  if (!confirm('Xoá hết mã học sinh bạn đã cấp? Học sinh sẽ không dùng các mã này được nữa.')) return;
-  await api('/api/admin/student-codes', { method: 'DELETE' });
+window.clearStuGroup = async (k, btn) => {
+  if (btn && btn.dataset.armed !== '1') {
+    btn.dataset.armed = '1';
+    btn.textContent = 'Chắc chắn xoá hết mã nhóm ' + k + '?';
+    setTimeout(() => { if (btn.isConnected) { btn.dataset.armed = ''; btn.textContent = 'Xoá hết mã của nhóm'; } }, 5000);
+    return;
+  }
+  await api('/api/admin/student-codes?className=' + encodeURIComponent(k), { method: 'DELETE' });
+  closeStuGroup();
   loadStudentCodes();
-});
+};
 window.delStudentCode = async (code, btn) => {
   // Xác nhận hai bước ngay trên nút thay hộp confirm của trình duyệt
   // (hộp confirm bị một số trình duyệt tự đóng, bấm xoá không ăn).
