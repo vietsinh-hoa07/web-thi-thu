@@ -903,7 +903,9 @@ function startAttempt(saved) {
       classEl.value = d.className;
       setCodeMsg(`✓ Mã đúng: ${d.name} — ${d.className}`, true);
       {
-        const n = Number(d.commentCount) || 0;
+        const seenKey = 'seenComments_' + examId + '_' + code;
+        const seen = Number(localStorage.getItem(seenKey)) || 0;
+        const n = Math.max(0, (Number(d.commentCount) || 0) - seen);
         const badge = document.getElementById('reviewCommentBadge');
         const txt = document.getElementById('reviewCommentText');
         if (badge) { badge.textContent = n; badge.style.display = n > 0 ? 'inline-block' : 'none'; }
@@ -1265,6 +1267,20 @@ document.getElementById('reviewBtn').addEventListener('click', async () => {
     const data = await r.json();
     if (!r.ok) throw new Error(data.error || 'Không xem lại được bài nộp');
     renderReview(data);
+    {
+      const badge = document.getElementById('reviewCommentBadge');
+      const txt = document.getElementById('reviewCommentText');
+      if (badge) badge.style.display = 'none';
+      if (txt) txt.style.display = 'none';
+      const codeEl = document.getElementById('studentCode');
+      const curCode = codeEl ? codeEl.value.trim() : '';
+      if (curCode) {
+        const seenKey = 'seenComments_' + examId + '_' + curCode;
+        const prevSeen = Number(localStorage.getItem(seenKey)) || 0;
+        const badgeN = badge ? Number(badge.textContent) || 0 : 0;
+        localStorage.setItem(seenKey, String(prevSeen + badgeN));
+      }
+    }
   } catch (e) { errEl.textContent = e.message; }
 });
 
