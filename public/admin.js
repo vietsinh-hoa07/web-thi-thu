@@ -468,6 +468,40 @@ window.saveClasses = async (id) => {
   } catch (e) { if (msg) { msg.textContent = 'Lỗi: ' + e.message; msg.className = 'err'; msg.style.opacity = '1'; } }
 };
 
+// Chọn nhóm phân lớp bằng tích chọn (bạn chốt 20/12/2026): xổ xuống hiện
+// các nhóm giáo viên đã tạo (từ mã học sinh và các đề đã phân lớp), tích
+// nhóm nào thì nhóm đó vào ô phân lớp, khỏi gõ tay sợ sai tên nhóm.
+let knownGroupsCache = null;
+async function knownGroups() {
+  if (knownGroupsCache) return knownGroupsCache;
+  const set = new Set();
+  (examsCache || []).forEach((e) => (e.classes || []).forEach((c) => set.add(c)));
+  try {
+    const codes = await api('/api/admin/student-codes');
+    (Array.isArray(codes) ? codes : codes.codes || []).forEach((r) => { if (r.className) set.add(r.className); });
+  } catch { /* chỉ dùng nhóm từ các đề */ }
+  knownGroupsCache = [...set].sort((a, b) => a.localeCompare(b, 'vi'));
+  return knownGroupsCache;
+}
+window.toggleGroupPanel = async (id) => {
+  const panel = $('groupPanel_' + id);
+  if (!panel) return;
+  if (panel.style.display !== 'none') { panel.style.display = 'none'; return; }
+  const groups = await knownGroups();
+  const cur = new Set((($('classes_' + id) || {}).value || '').split(/[,;\n]+/).map((x) => x.trim()).filter(Boolean));
+  panel.innerHTML = groups.length
+    ? groups.map((g) => `<label style="display:block;padding:6px 10px;cursor:pointer"><input type="checkbox" value="${esc(g)}" ${cur.has(g) ? 'checked' : ''} onchange="groupTick('${id}', this)"> ${esc(g)}</label>`).join('')
+    : '<div style="padding:8px 10px" class="muted">Chưa có nhóm nào — cấp mã học sinh hoặc phân lớp một đề trước</div>';
+  panel.style.display = 'block';
+};
+window.groupTick = (id, cb) => {
+  const input = $('classes_' + id);
+  if (!input) return;
+  const cur = input.value.split(/[,;\n]+/).map((x) => x.trim()).filter(Boolean);
+  const next = cb.checked ? [...new Set([...cur, cb.value])] : cur.filter((x) => x !== cb.value);
+  input.value = next.join(', ');
+};
+
 // ----- Phân bổ điểm 4 phần cho đề có Phần IV (tổng đúng 10) -----
 window.savePartScores = async (id) => {
   const msg = $('psMsg_' + id);
@@ -999,7 +1033,11 @@ function renderExams() {
       </div>
       <div class="set-row">
         <span class="set-label">🏫 Phân lớp:</span>
-        <input type="text" id="classes_${e.id}" value="${esc((e.classes || []).join(', '))}" placeholder="VD: 12A4, 12A5, 12A6 — để trống = học sinh tự gõ lớp" style="flex:1;margin:0">
+        <span style="position:relative;flex:1;display:flex;gap:6px">
+          <input type="text" id="classes_${e.id}" value="${esc((e.classes || []).join(', '))}" placeholder="VD: 12A4, 12A5, 12A6 — để trống = học sinh tự gõ lớp" style="flex:1;margin:0">
+          <button type="button" class="btn secondary small" onclick="toggleGroupPanel('${e.id}')">Chọn nhóm ▾</button>
+          <span id="groupPanel_${e.id}" style="display:none;position:absolute;z-index:40;top:calc(100% + 4px);right:0;min-width:200px;max-height:280px;overflow-y:auto;background:#fff;border:1px solid #cbd5e1;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.18);padding:4px 0"></span>
+        </span>
         <button class="btn secondary small" onclick="saveClasses('${e.id}')">Lưu lớp</button>
         <span class="muted" id="classesMsg_${e.id}">${e.classes && e.classes.length ? `Học sinh sẽ chọn 1 trong ${e.classes.length} lớp này` : ''}</span>
       </div>
