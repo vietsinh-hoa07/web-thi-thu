@@ -31,7 +31,7 @@
       <p class="muted" style="margin:2px 0 0">Ấn vào đề đang mở để làm bài. Đề đã nộp ấn vào để xem lại bài.</p>
       <p style="margin:8px 0 0">
         <button class="btn secondary small" id="changeBtn" type="button">🔑 Đổi mã của em</button>
-        <button class="btn secondary small" id="forgetBtn" type="button">Nhập mã khác</button>
+        <button class="btn secondary small" id="forgetBtn" type="button">Đăng xuất</button>
       </p>
       <div id="changeBox" style="display:none;margin-top:10px">
         <p class="muted" style="margin:0 0 6px">Mã học sinh coi như mật khẩu của em. Em có thể tự đổi thành mã riêng cho khó đoán, không bắt buộc. Đổi xong mã cũ không dùng được nữa, quên mã mới thì hỏi giáo viên.</p>
@@ -148,7 +148,14 @@ $('doChangeBtn').addEventListener('click', async () => {
     $('changeOk').textContent = 'Đã đổi mã xong. Từ nay em dùng mã mới để vào thi, mã cũ không dùng được nữa.';
   } catch (e) { $('changeErr').textContent = e.message; }
 });
-$('forgetBtn').addEventListener('click', () => {
+$('forgetBtn').addEventListener('click', async () => {
+  const cur = localStorage.getItem('studentCodePortal') || '';
+  try {
+    await fetch('/api/student-code/logout', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: cur, sessionId: deviceSessionId() }),
+    });
+  } catch { /* vẫn đăng xuất trên máy này */ }
   localStorage.removeItem('studentCodePortal');
   $('listBox').style.display = 'none';
   $('codeCard').style.display = 'block';
