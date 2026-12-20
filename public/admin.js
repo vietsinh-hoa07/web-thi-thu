@@ -1155,15 +1155,36 @@ function drawAttendance(d) {
     const submittedHtml = groupHtml(submitted,
       (s) => row(`<b>${esc(s.name)}</b> <span class="muted">nộp lúc ${hhmm(s.submittedAt)}${s.attempts > 1 ? ' • ' + s.attempts + ' lần nộp' : ''}</span> — <b>${s.total} điểm</b>`),
       'Chưa có bài nộp nào.');
-    const notYetHtml = notYet === null ? '' : `
+    // Nộp sớm hiện ĐỘC LẬP theo từng lớp (sửa 20/12/2026): trước đây hộp
+    // nộp sớm chỉ gắn sau nhóm chưa vào thi của lớp, nên lớp nào học sinh
+    // đã vào thi hết (chưa vào thi = 0, vd 12CB) thì hộp bị ẩn luôn dù có
+    // em nộp sớm. Nay duyệt mọi lớp của đề: lớp có chưa vào thi thì hiện
+    // danh sách rồi hộp nộp sớm ngay dưới; lớp không còn ai chưa thi vẫn
+    // hiện hộp nộp sớm của lớp đó.
+    const earlySrc = d.earlyByClass || earlyByClass || {};
+    const earlyBox = (cls) => {
+      const sts = earlySrc[cls] || [];
+      return sts.length ? `<div style="margin:6px 0 10px;padding:8px 10px;background:#fffbeb;border:1px solid #f59e0b;border-radius:8px"><b>⚠️ Nộp sớm lớp ${esc(cls)} (${sts.length}):</b> ${sts.map((st) => esc(st.name) + (st.attempts > 1 ? ' <span class="muted">×' + st.attempts + ' lần</span>' : '')).join(', ')}<div class="muted" style="font-size:.85em">Mọi lần làm đều không quá 2/3 thời gian; có một lần làm không nộp sớm là không tính.</div></div>` : '';
+    };
+    const shownClasses = attClassFilter ? [attClassFilter]
+      : [...new Set([...classNames, ...Object.keys(earlySrc).filter((cls) => inAssigned({ className: cls }))])];
+    const notYetByClass = new Map();
+    for (const t of (notYet || [])) {
+      const cls = t.className || '(chưa rõ lớp)';
+      if (!notYetByClass.has(cls)) notYetByClass.set(cls, []);
+      notYetByClass.get(cls).push(t);
+    }
+    const classSections = shownClasses.map((cls) => {
+      const items = notYetByClass.get(cls) || [];
+      const listHtml = items.length
+        ? `<div style="margin-top:8px;padding:4px 8px;background:#f0f9ff;border-radius:6px"><b>Lớp ${esc(cls)} (${items.length})</b></div>`
+          + items.map((t) => row(`<b>${esc(t.name)}</b>`)).join('')
+        : '';
+      return listHtml + earlyBox(cls);
+    }).join('');
+    const notYetHtml = notYet === null ? classSections : `
       <h4 style="margin:14px 0 4px">⏳ Chưa vào thi (${notYet.length})</h4>
-      ${groupHtml(notYet,
-        (t) => row(`<b>${esc(t.name)}</b>`),
-        'Tất cả học sinh đã cấp mã đều đã vào thi.',
-        (cls) => {
-          const sts = earlyByClass[cls] || [];
-          return sts.length ? `<div style="margin:6px 0 10px;padding:8px 10px;background:#fffbeb;border:1px solid #f59e0b;border-radius:8px"><b>⚠️ Nộp sớm lớp ${esc(cls)} (${sts.length}):</b> ${sts.map((st) => esc(st.name) + (st.attempts > 1 ? ' <span class="muted">×' + st.attempts + ' lần</span>' : '')).join(', ')}<div class="muted" style="font-size:.85em">Mọi lần làm đều không quá 2/3 thời gian; có một lần làm không nộp sớm là không tính.</div></div>` : '';
-        })}`;
+      ${classSections || '<p class="muted">Tất cả học sinh đã cấp mã đều đã vào thi.</p>'}`;
     $(attTarget).innerHTML = `
       <h3 style="margin-top:0">📋 Điểm danh — ${esc(d.exam.title)}</h3>
       <p class="muted" style="margin:2px 0 8px">Tự cập nhật mỗi 10 giây.${d.exam.requireCode ? ' Đề bật mã học sinh: tên hiện theo mã đã cấp.' : ''}</p>
