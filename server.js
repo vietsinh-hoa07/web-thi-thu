@@ -6549,12 +6549,22 @@ const handler = async (req, res) => {
       let commentCount = 0;
       const examId = String((body && body.examId) || '');
       if (examId) {
+        // Đếm đúng số nhận xét học sinh MỞ RA ĐỌC ĐƯỢC (rà soát 20/12/2026):
+        // nhận xét cả bài gần nhất (1) + nhận xét từng câu của lần làm
+        // mới nhất. Đếm mọi lần làm thì em làm lại xong chấm đỏ vẫn hiện
+        // số cũ mà mở xem lại không thấy đủ.
         const subs = await loadSubs();
         const norm = (s) => String(s || '').trim().toLowerCase();
+        let latest = null; let hasOverall = false;
         for (const s of subs) {
-          if (s.examId === examId && norm(s.name) === norm(rec.name) && norm(s.className) === norm(rec.className) && s.teacherComments)
-            commentCount += Object.values(s.teacherComments).filter((x) => String(x || '').trim()).length;
+          if (s.examId !== examId || norm(s.name) !== norm(rec.name) || norm(s.className) !== norm(rec.className)) continue;
+          if (!latest || s.submittedAt > latest.submittedAt) latest = s;
+          if (s.teacherComments && String(s.teacherComments.overall || '').trim()) hasOverall = true;
         }
+        if (hasOverall) commentCount += 1;
+        if (latest && latest.teacherComments)
+          commentCount += Object.entries(latest.teacherComments)
+            .filter(([k, x]) => k !== 'overall' && String(x || '').trim()).length;
       }
       return send(res, 200, { name: rec.name, className: rec.className, commentCount });
     }
