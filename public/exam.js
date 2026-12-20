@@ -885,7 +885,7 @@ function startAttempt(saved) {
     };
     if (!/^[A-Za-z0-9]{6,12}$/.test(code)) { nameEl.value = ''; classEl.value = ''; setCodeMsg('', true); return; }
     try {
-      const r = await fetch('/api/student-code/lookup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code, sessionId: deviceSessionId(), claim: true }) });
+      const r = await fetch('/api/student-code/lookup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code, sessionId: deviceSessionId(), claim: true, examId }) });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.error || 'Mã học sinh không đúng');
       if (scEl.value.trim() !== code) return; // mã đã bị sửa trong lúc chờ tra
@@ -895,6 +895,13 @@ function startAttempt(saved) {
       nameEl.value = d.name;
       classEl.value = d.className;
       setCodeMsg(`✓ Mã đúng: ${d.name} — ${d.className}`, true);
+      {
+        const n = Number(d.commentCount) || 0;
+        const badge = document.getElementById('reviewCommentBadge');
+        const txt = document.getElementById('reviewCommentText');
+        if (badge) { badge.textContent = n; badge.style.display = n > 0 ? 'inline-block' : 'none'; }
+        if (txt) { txt.textContent = n > 0 ? `Em có ${n} nhận xét của giáo viên` : ''; txt.style.display = n > 0 ? 'inline' : 'none'; }
+      }
       if (!examNotOpen) document.getElementById('introErr').textContent = '';
     } catch (e) {
       nameEl.value = ''; classEl.value = '';
@@ -946,7 +953,7 @@ document.getElementById('startBtn').addEventListener('click', async () => {
     const code = document.getElementById('studentCode').value.trim();
     if (!/^[A-Za-z0-9]{6,12}$/.test(code)) { document.getElementById('introErr').textContent = 'Em hãy nhập mã học sinh của em.'; return; }
     try {
-      const r = await fetch('/api/student-code/lookup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code, sessionId: deviceSessionId(), claim: true }) });
+      const r = await fetch('/api/student-code/lookup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code, sessionId: deviceSessionId(), claim: true, examId }) });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.error || 'Mã học sinh không đúng');
       document.getElementById('name').value = d.name;
@@ -1236,7 +1243,7 @@ document.getElementById('reviewBtn').addEventListener('click', async () => {
     const code = (document.getElementById('studentCode') || {}).value.trim();
     if (!/^[A-Za-z0-9]{6,12}$/.test(code)) { errEl.textContent = 'Em hãy nhập mã học sinh của em ở ô phía trên trước khi xem lại.'; return; }
     try {
-      const lr = await fetch('/api/student-code/lookup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code, sessionId: deviceSessionId(), claim: true }) });
+      const lr = await fetch('/api/student-code/lookup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code, sessionId: deviceSessionId(), claim: true, examId }) });
       const ld = await lr.json().catch(() => ({}));
       if (!lr.ok) throw new Error(ld.error || 'Mã học sinh không đúng');
       name = ld.name; className = ld.className;
