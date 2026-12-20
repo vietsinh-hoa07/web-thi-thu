@@ -355,17 +355,19 @@
       <h3>📝 Kết quả thi HS</h3>
       <div class="flex">
         <select id="filterExam" style="max-width:320px"></select>
-        <span class="class-pick"><button type="button" class="class-pick-btn" id="subClassBtn" onclick="toggleClassPanel('results', event)">— Tất cả các lớp —</button><span class="class-pick-panel" id="subClassPanel" style="display:none"></span></span>
-        <a class="btn small" id="exportBtn" href="#" target="_blank">⬇ Xuất CSV (mở bằng Excel)</a>
       </div>
-      <div class="flex" style="justify-content:space-between;margin-top:8px">
-        <span class="flex" style="gap:8px;align-items:center">
-          <span id="subCount" style="font-weight:600"></span>
-          <button class="btn secondary small" onclick="loadSubs()">↻ Làm mới</button>
-        </span>
+      <div style="display:flex;gap:10px;margin-top:8px;align-items:stretch">
+        <div style="flex:1.6;display:flex;flex-direction:column;gap:8px;min-width:0">
+          <span class="class-pick" style="display:block"><button type="button" class="class-pick-btn" id="subClassBtn" style="width:100%" onclick="toggleClassPanel('results', event)">— Tất cả các lớp —</button><span class="class-pick-panel" id="subClassPanel" style="display:none"></span></span>
+          <a class="btn small" id="exportBtn" href="#" target="_blank" style="text-align:center">⬇ Xuất CSV (mở bằng Excel)</a>
+        </div>
+        <button class="btn secondary" style="flex:1;aspect-ratio:1/1;max-height:118px;font-size:1.05rem;font-weight:700" onclick="openAttFromResults()">📋<br>Điểm danh</button>
+      </div>
+      <div style="margin-top:8px"><span id="subCount" style="font-weight:600"></span></div>
+      <div class="flex" style="gap:8px;margin-top:8px">
+        <button class="btn secondary small" onclick="loadSubs()">↻ Làm mới</button>
         <button class="btn danger small" id="deleteAllSubsBtn">🗑 Xoá hết bài nộp</button>
       </div>
-      <div class="flex" style="margin-top:8px"><button class="btn secondary small" onclick="openAttFromResults()">📋 Điểm danh</button></div>
       <div id="subList">Đang tải…</div>
       <div id="subDetail"></div>
     </div>
