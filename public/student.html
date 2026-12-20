@@ -73,11 +73,21 @@ function examCard(e, state, isNewest) {
     + (isNewest ? ';border:2px solid #16a34a;background:#f0fdf4' : '')
     + '" href="/thi/' + encodeURIComponent(e.id) + '">' + inner + '</a>';
 }
-async function load(code) {
+function deviceSessionId() {
+  const k = 'studentDeviceSession';
+  let sid = '';
+  try { sid = localStorage.getItem(k) || ''; } catch { /* bỏ qua */ }
+  if (!/^[A-Za-z0-9-]{8,64}$/.test(sid)) {
+    sid = 's-' + Math.random().toString(36).slice(2, 12) + Math.random().toString(36).slice(2, 12);
+    try { localStorage.setItem(k, sid); } catch { /* bỏ qua */ }
+  }
+  return sid;
+}
+async function load(code, claim) {
   $('err').textContent = '';
   const r = await fetch('/api/student-code/exams', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ code }),
+    body: JSON.stringify({ code, sessionId: deviceSessionId(), claim: !!claim }),
   });
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(d.error || 'Mã học sinh không đúng');
@@ -113,7 +123,7 @@ async function load(code) {
 $('goBtn').addEventListener('click', async () => {
   const code = $('code').value.trim();
   if (!/^[A-Za-z0-9]{6,12}$/.test(code)) { $('err').textContent = 'Em hãy nhập mã học sinh của em.'; return; }
-  try { await load(code); } catch (e) { $('err').textContent = e.message; }
+  try { await load(code, true); } catch (e) { $('err').textContent = e.message; }
 });
 $('changeBtn').addEventListener('click', () => {
   const b = $('changeBox');
@@ -128,7 +138,7 @@ $('doChangeBtn').addEventListener('click', async () => {
   try {
     const r = await fetch('/api/student-code/change', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ code: cur, newCode: n1 }),
+      body: JSON.stringify({ code: cur, newCode: n1, sessionId: deviceSessionId() }),
     });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.error || 'Chưa đổi được mã');
@@ -147,7 +157,7 @@ $('forgetBtn').addEventListener('click', () => {
 const saved = localStorage.getItem('studentCodePortal');
 if (saved && /^[A-Za-z0-9]{6,12}$/.test(saved)) {
   $('code').value = saved;
-  load(saved).catch(() => { localStorage.removeItem('studentCodePortal'); });
+  load(saved).catch((e) => { $('err').textContent = e.message; });
 }
 </script>
 </body>

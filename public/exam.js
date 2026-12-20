@@ -752,6 +752,18 @@ function tickTimer() {
 // lưu trên chính máy học sinh (tải lại trang không bị đếm trùng), không kèm
 // họ tên/lớp. Chế độ xem trước của giáo viên không gửi nhịp.
 let presenceTimer = null;
+function deviceSessionId() {
+  // Phiên đăng nhập của máy này (20/12/2026): một mã học sinh chỉ một
+  // máy, máy mới nhập mã thì máy cũ bị thoát.
+  const k = 'studentDeviceSession';
+  let sid = '';
+  try { sid = localStorage.getItem(k) || ''; } catch { /* bỏ qua */ }
+  if (!/^[A-Za-z0-9-]{8,64}$/.test(sid)) {
+    sid = 's-' + Math.random().toString(36).slice(2, 12) + Math.random().toString(36).slice(2, 12);
+    try { localStorage.setItem(k, sid); } catch { /* bỏ qua */ }
+  }
+  return sid;
+}
 function presenceSid() {
   const k = 'presence:' + examId;
   let sid = '';
@@ -773,7 +785,14 @@ function presenceBeat() {
       name: document.getElementById('name').value.trim(),
       className: currentClassName(),
       studentCode: (document.getElementById('studentCode') || {}).value || '',
+      sessionId: deviceSessionId(),
     }),
+  }).then((r) => r.json()).then((d) => {
+    if (d && d.kicked && !window.__kickedShown) {
+      window.__kickedShown = true;
+      stopPresence();
+      alert('Mã của em vừa đăng nhập ở một máy khác nên máy này đã bị thoát. Bài làm trên máy này sẽ không nộp được nữa. Nếu em không đăng nhập ở máy nào khác, hãy báo giáo viên ngay.');
+    }
   }).catch(() => {});
 }
 function startPresence() {
@@ -861,7 +880,7 @@ function startAttempt(saved) {
     };
     if (!/^[A-Za-z0-9]{6,12}$/.test(code)) { nameEl.value = ''; classEl.value = ''; setCodeMsg('', true); return; }
     try {
-      const r = await fetch('/api/student-code/lookup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) });
+      const r = await fetch('/api/student-code/lookup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code, sessionId: deviceSessionId(), claim: true }) });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.error || 'Mã học sinh không đúng');
       if (scEl.value.trim() !== code) return; // mã đã bị sửa trong lúc chờ tra
@@ -902,7 +921,7 @@ document.getElementById('startBtn').addEventListener('click', async () => {
     const code = document.getElementById('studentCode').value.trim();
     if (!/^[A-Za-z0-9]{6,12}$/.test(code)) { document.getElementById('introErr').textContent = 'Em hãy nhập mã học sinh của em.'; return; }
     try {
-      const r = await fetch('/api/student-code/lookup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) });
+      const r = await fetch('/api/student-code/lookup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code, sessionId: deviceSessionId(), claim: true }) });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.error || 'Mã học sinh không đúng');
       document.getElementById('name').value = d.name;
@@ -973,6 +992,7 @@ async function submitExam(auto = false, reason = '') {
     idleWarnTimes,
     durationSec,
     sid: presenceSid(),
+    sessionId: deviceSessionId(),
   };
   try {
     const r = await fetch('/api/submit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
@@ -1191,7 +1211,7 @@ document.getElementById('reviewBtn').addEventListener('click', async () => {
     const code = (document.getElementById('studentCode') || {}).value.trim();
     if (!/^[A-Za-z0-9]{6,12}$/.test(code)) { errEl.textContent = 'Em hãy nhập mã học sinh của em ở ô phía trên trước khi xem lại.'; return; }
     try {
-      const lr = await fetch('/api/student-code/lookup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) });
+      const lr = await fetch('/api/student-code/lookup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code, sessionId: deviceSessionId(), claim: true }) });
       const ld = await lr.json().catch(() => ({}));
       if (!lr.ok) throw new Error(ld.error || 'Mã học sinh không đúng');
       name = ld.name; className = ld.className;
