@@ -6583,6 +6583,20 @@ const handler = async (req, res) => {
       });
       return send(res, 200, { name: rec.name, className: rec.className, exams: list });
     }
+    // Đăng xuất mã học sinh (bạn chốt 20/12/2026): nhả phiên của máy này
+    // để máy khác nhập mã vào không bị coi là đăng nhập trùng.
+    if (req.method === 'POST' && p === '/api/student-code/logout') {
+      const body = await readBody(req);
+      const code = String((body && body.code) || '').trim();
+      const sid = String((body && body.sessionId) || '').trim();
+      const map = await loadStudentCodes();
+      const rec = /^[A-Za-z0-9]{6,12}$/.test(code) ? map[code] : null;
+      if (rec && rec.sessionId && rec.sessionId === sid) {
+        delete rec.sessionId; delete rec.sessionAt;
+        await saveStudentCodes(map);
+      }
+      return send(res, 200, { ok: true });
+    }
     // Học sinh tự đổi mã (bạn chốt 16/12/2026, tự nguyện, không bắt buộc):
     // mã coi như mật khẩu, gửi danh sách vào nhóm sẽ lộ mã nên em nào
     // thích thì đổi thành mã riêng; mã mới lưu về đúng chỗ cấp mã của
