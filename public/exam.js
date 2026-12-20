@@ -1261,9 +1261,13 @@ document.getElementById('reviewBtn').addEventListener('click', async () => {
   } catch (e) { errEl.textContent = e.message; }
 });
 
+window.closeReviewModal = () => { document.getElementById('reviewModal').style.display = 'none'; };
+document.getElementById('reviewModal').addEventListener('click', (ev) => { if (ev.target.id === 'reviewModal') closeReviewModal(); });
+
 function renderReview(data) {
   const box = document.getElementById('reviewBox');
   const head = `
+    <div style="display:flex;justify-content:flex-end"><button class="btn secondary small" type="button" onclick="closeReviewModal()">Đóng</button></div>
     <h2>Bài đã nộp của ${esc(data.name)} — Lớp ${esc(data.className)}</h2>
     <p class="muted">Nộp lúc: ${fmtDateTime(data.submittedAt)}</p>
     <p class="score">Phần I: <b>${data.scorePart1}</b> &nbsp;•&nbsp; Phần II: <b>${data.scorePart2}</b> &nbsp;•&nbsp; Phần III: <b>${data.scorePart3}</b> &nbsp;•&nbsp; Tổng điểm${data.hasPart4 ? ' trắc nghiệm' : ''}: <b>${data.total}</b></p>
@@ -1279,8 +1283,7 @@ function renderReview(data) {
       : data.answersMode === 'scheduled' && data.answersReleaseAt
         ? `<p>Đáp án và hướng dẫn giải sẽ mở lúc <b>${fmtDateTime(data.answersReleaseAt)}</b>. Em quay lại xem sau thời điểm đó nhé.</p>`
         : '<p>Giáo viên chưa mở xem đáp án cho đề này.</p>');
-    box.style.display = 'block';
-    box.scrollIntoView({ behavior: 'smooth' });
+    document.getElementById('reviewModal').style.display = 'block';
     return;
   }
   const rv = data.review;
@@ -1310,8 +1313,7 @@ function renderReview(data) {
         : '<p class="muted">Giáo viên chưa chấm phần tự luận.</p>');
   }
   box.innerHTML = h;
-  box.style.display = 'block';
-  box.scrollIntoView({ behavior: 'smooth' });
+  document.getElementById('reviewModal').style.display = 'block';
 }
 
 // ==== XEM TRƯỚC + SỬA TRỰC TIẾP (kiểu Azota — anh Sinh chốt bản A 30/11/2026) ====
