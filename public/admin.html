@@ -357,11 +357,11 @@
         <select id="filterExam" style="max-width:320px"></select>
       </div>
       <div style="display:flex;gap:10px;margin-top:8px;align-items:stretch">
-        <div style="flex:1.6;display:flex;flex-direction:column;gap:8px;min-width:0">
-          <span class="class-pick" style="display:block"><button type="button" class="class-pick-btn" id="subClassBtn" style="width:100%" onclick="toggleClassPanel('results', event)">— Tất cả các lớp —</button><span class="class-pick-panel" id="subClassPanel" style="display:none"></span></span>
-          <a class="btn small" id="exportBtn" href="#" target="_blank" style="text-align:center">⬇ Xuất CSV (mở bằng Excel)</a>
+        <div style="flex:1;display:flex;flex-direction:column;gap:8px;min-width:0">
+          <span class="class-pick" style="display:block;width:100%"><button type="button" class="class-pick-btn" id="subClassBtn" style="width:100%;box-sizing:border-box" onclick="toggleClassPanel('results', event)">— Tất cả các lớp —</button><span class="class-pick-panel" id="subClassPanel" style="display:none"></span></span>
+          <a class="btn small" id="exportBtn" href="#" target="_blank" style="text-align:center;width:100%;box-sizing:border-box">⬇ Xuất CSV (mở bằng Excel)</a>
         </div>
-        <button class="btn secondary" style="flex:1;aspect-ratio:1/1;max-height:118px;font-size:1.05rem;font-weight:700" onclick="openAttFromResults()">📋<br>Điểm danh</button>
+        <button class="btn secondary" style="flex:0 0 118px;width:118px;height:118px;font-size:1.05rem;font-weight:700" onclick="openAttFromResults()">📋<br>Điểm danh</button>
       </div>
       <div style="margin-top:8px"><span id="subCount" style="font-weight:600"></span></div>
       <div class="flex" style="gap:8px;margin-top:8px">

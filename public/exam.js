@@ -889,6 +889,7 @@ function startAttempt(saved) {
       if (!r.ok) throw new Error(d.error || 'Mã học sinh không đúng');
       if (scEl.value.trim() !== code) return; // mã đã bị sửa trong lúc chờ tra
       localStorage.setItem('studentCodePortal', code);
+      { const lb = document.getElementById('stuLogoutBtn'); if (lb) lb.style.display = 'inline-block'; }
       nameEl.value = d.name;
       classEl.value = d.className;
       setCodeMsg(`✓ Mã đúng: ${d.name} — ${d.className}`, true);
@@ -900,6 +901,24 @@ function startAttempt(saved) {
       else { setCodeMsg('', true); document.getElementById('introErr').textContent = e.message; }
     }
   });
+}
+
+{
+  const lb = document.getElementById('stuLogoutBtn');
+  if (lb) {
+    if (localStorage.getItem('studentCodePortal')) lb.style.display = 'inline-block';
+    lb.addEventListener('click', async () => {
+      const cur = localStorage.getItem('studentCodePortal') || '';
+      try {
+        await fetch('/api/student-code/logout', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code: cur, sessionId: deviceSessionId() }),
+        });
+      } catch { /* vẫn đăng xuất trên máy này */ }
+      localStorage.removeItem('studentCodePortal');
+      location.reload();
+    });
+  }
 }
 
 document.getElementById('startBtn').addEventListener('click', async () => {
