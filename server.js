@@ -6317,8 +6317,12 @@ const handler = async (req, res) => {
           if (exam.requireCode) {
             const code = String(body.studentCode || '').trim();
             const rec = /^[A-Za-z0-9]{6,12}$/.test(code) ? (await loadStudentCodes())[code] : null;
-            if (rec && rec.ownerId === ownerOf(exam)) info = { name: rec.name, className: rec.className, code };
-            else info = { name: '', className: '', code: '' };
+            if (rec && rec.ownerId === ownerOf(exam)) {
+              const sid2 = String(body.sessionId || '').trim();
+              if (/^[A-Za-z0-9-]{8,64}$/.test(sid2) && rec.sessionId && rec.sessionId !== sid2)
+                return send(res, 200, { ok: false, kicked: true });
+              info = { name: rec.name, className: rec.className, code };
+            } else info = { name: '', className: '', code: '' };
           }
           await presenceBeat(examId, sid, info).catch(() => {});
         }
@@ -6343,6 +6347,9 @@ const handler = async (req, res) => {
         // Mã phải do CHÍNH giáo viên sở hữu đề cấp mới dùng được cho đề
         // đó — mã của giáo viên khác không dùng chéo được.
         if (!rec || rec.ownerId !== ownerOf(exam)) return send(res, 400, { error: 'Mã học sinh không đúng — em kiểm tra lại mã giáo viên đã cấp' });
+        const sid3 = String(body.sessionId || '').trim();
+        if (/^[A-Za-z0-9-]{8,64}$/.test(sid3) && rec.sessionId && rec.sessionId !== sid3)
+          return send(res, 403, { error: 'Mã của em đang đăng nhập ở một máy khác nên bài trên máy này không nộp được nữa. Em hãy báo giáo viên nếu em không đăng nhập ở máy nào khác.', kicked: true });
         body.name = rec.name;
         body.className = rec.className;
       }
@@ -6508,13 +6515,35 @@ const handler = async (req, res) => {
       return send(res, 200, { ...common, released: true, review: buildReview(exam, found) });
     }
 
+    // Một mã học sinh chỉ đăng nhập một máy (bạn chốt 20/12/2026, chống
+    // thi hộ): máy chủ giữ phiên hiện tại của mã; máy mới nhập mã (claim)
+    // thì phiên cũ bị thoát, máy cũ gọi tiếp không kèm claim sẽ bị báo
+    // đang đăng nhập ở máy khác. Client cũ không gửi phiên thì cho qua.
+    const studentSessionCheck = async (map, code, rec, body) => {
+      const sid = String((body && body.sessionId) || '').trim();
+      if (!/^[A-Za-z0-9-]{8,64}$/.test(sid)) return { ok: true };
+      if (!rec.sessionId || rec.sessionId === sid) {
+        if (rec.sessionId !== sid) { rec.sessionId = sid; rec.sessionAt = new Date().toISOString(); await saveStudentCodes(map); }
+        return { ok: true };
+      }
+      if (body && body.claim) {
+        rec.sessionId = sid; rec.sessionAt = new Date().toISOString();
+        await saveStudentCodes(map);
+        return { ok: true };
+      }
+      return { ok: false };
+    };
+    const KICKED_MSG = 'Mã của em đang đăng nhập ở một máy khác nên máy này đã bị thoát. Nếu em đang dùng máy này, hãy nhập lại mã để đăng nhập lại.';
     // Tra mã học sinh -> họ tên + lớp (trang thi gọi khi học sinh bắt đầu
     // làm bài ở đề có bật mã, để tự điền thông tin cho học sinh).
     if (req.method === 'POST' && p === '/api/student-code/lookup') {
       const body = await readBody(req);
       const code = String((body && body.code) || '').trim();
-      const rec = /^[A-Za-z0-9]{6,12}$/.test(code) ? (await loadStudentCodes())[code] : null;
+      const map = await loadStudentCodes();
+      const rec = /^[A-Za-z0-9]{6,12}$/.test(code) ? map[code] : null;
       if (!rec) return send(res, 404, { error: 'Mã học sinh không đúng — em kiểm tra lại mã giáo viên đã cấp' });
+      if (!(await studentSessionCheck(map, code, rec, body)).ok)
+        return send(res, 409, { error: KICKED_MSG, kicked: true });
       return send(res, 200, { name: rec.name, className: rec.className });
     }
     // Trang "Đề của em" (bạn chốt 15/12/2026): học sinh nhập mã, xem toàn
@@ -6523,8 +6552,11 @@ const handler = async (req, res) => {
     if (req.method === 'POST' && p === '/api/student-code/exams') {
       const body = await readBody(req);
       const code = String((body && body.code) || '').trim();
-      const rec = /^[A-Za-z0-9]{6,12}$/.test(code) ? (await loadStudentCodes())[code] : null;
+      const map = await loadStudentCodes();
+      const rec = /^[A-Za-z0-9]{6,12}$/.test(code) ? map[code] : null;
       if (!rec) return send(res, 404, { error: 'Mã học sinh không đúng — em kiểm tra lại mã giáo viên đã cấp' });
+      if (!(await studentSessionCheck(map, code, rec, body)).ok)
+        return send(res, 409, { error: KICKED_MSG, kicked: true });
       const [exams, subs] = await Promise.all([loadExams(), loadSubs()]);
       const norm = (s) => String(s || '').trim().toLowerCase();
       // Đề đã phân lớp thì chỉ hiện cho đúng lớp đó (bạn chốt 16/12/2026:
@@ -6562,6 +6594,8 @@ const handler = async (req, res) => {
       const map = await loadStudentCodes();
       const rec = /^[A-Za-z0-9]{6,12}$/.test(code) ? map[code] : null;
       if (!rec) return send(res, 404, { error: 'Mã học sinh hiện tại không đúng' });
+      if (!(await studentSessionCheck(map, code, rec, body)).ok)
+        return send(res, 409, { error: KICKED_MSG, kicked: true });
       if (!/^[A-Za-z0-9]{6,12}$/.test(newCode))
         return send(res, 400, { error: 'Mã mới gồm 6 đến 12 ký tự chữ hoặc số, không dấu, không khoảng trắng' });
       if (newCode === code) return send(res, 400, { error: 'Mã mới trùng mã hiện tại của em' });
