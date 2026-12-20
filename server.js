@@ -7621,9 +7621,10 @@ const handler = async (req, res) => {
       }
       if (p === '/api/admin/student-codes' && req.method === 'DELETE') {
         const map = await loadStudentCodes();
+        const onlyClass = url.searchParams.get('className');
         let n = 0;
         for (const [code, r] of Object.entries(map)) {
-          if (r.ownerId === me.id) { delete map[code]; n++; }
+          if (r.ownerId === me.id && (!onlyClass || (r.className || '(không ghi lớp)') === onlyClass)) { delete map[code]; n++; }
         }
         await saveStudentCodes(map);
         return send(res, 200, { ok: true, deleted: n });
