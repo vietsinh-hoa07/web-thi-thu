@@ -516,6 +516,7 @@ fetch('/api/exams/' + encodeURIComponent(examId) + (wantPreview ? '?preview=1' :
       }
     }
     document.getElementById('exam-title').textContent = exam.title;
+    { const sn = document.getElementById('startExamName'); if (sn) sn.textContent = exam.title; }
     // Banner gọn theo yêu cầu: chỉ tên đề (đề số mấy + môn), tên giáo viên
     // chủ đề (chỉ họ tên, không kèm trường/môn), môn và thời gian. Không hiện
     // dòng Sở/Trường/Năm học và ghi chú nguồn gốc trên banner nữa.
@@ -563,6 +564,7 @@ fetch('/api/exams/' + encodeURIComponent(examId) + (wantPreview ? '?preview=1' :
     examNotOpen = true;
     exam = { requireCode: !!e.requireCode };
     document.getElementById('exam-title').textContent = e.examTitle || 'Đề chưa mở';
+    { const sn = document.getElementById('startExamName'); if (sn) sn.textContent = e.examTitle || ''; }
     const openText = new Date(e.openAt).toLocaleString('vi-VN', {
       timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit',
       day: '2-digit', month: '2-digit', year: 'numeric',
@@ -733,7 +735,7 @@ let tickCount = 0;
 function tickTimer() {
   const timer = document.getElementById('timer');
   const remain = Math.max(0, Math.round((attemptDeadline - Date.now()) / 1000));
-  timer.textContent = fmt(remain);
+  timer.innerHTML = '<div style="font-size:.95rem;font-weight:700;line-height:1.25">' + esc(exam.title || '') + '</div><div>' + fmt(remain) + '</div>';
   if (remain <= 300) timer.classList.add('low');
   tickCount++;
   if (tickCount % 5 === 0) saveAttempt();
@@ -845,7 +847,7 @@ function startAttempt(saved) {
   if (previewMode) {
     // Xem trước để rà soát/sửa đề: đồng hồ chỉ hiện thời lượng của đề,
     // không đếm ngược và không tự nộp — giáo viên ở lại bao lâu cũng được.
-    timer.textContent = fmt(exam.durationMinutes * 60);
+    timer.innerHTML = '<div style="font-size:.95rem;font-weight:700;line-height:1.25">' + esc(exam.title || '') + '</div><div>' + fmt(exam.durationMinutes * 60) + '</div>';
     decoratePreview();
   } else {
     tickCount = 0;
