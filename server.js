@@ -6544,7 +6544,19 @@ const handler = async (req, res) => {
       if (!rec) return send(res, 404, { error: 'Mã học sinh không đúng — em kiểm tra lại mã giáo viên đã cấp' });
       if (!(await studentSessionCheck(map, code, rec, body)).ok)
         return send(res, 409, { error: KICKED_MSG, kicked: true });
-      return send(res, 200, { name: rec.name, className: rec.className });
+      // Số nhận xét của giáo viên cho đề đang mở (bạn chốt 20/12/2026):
+      // hiện chấm đỏ kèm số trên nút Xem lại bài đã nộp.
+      let commentCount = 0;
+      const examId = String((body && body.examId) || '');
+      if (examId) {
+        const subs = await loadSubs();
+        const norm = (s) => String(s || '').trim().toLowerCase();
+        for (const s of subs) {
+          if (s.examId === examId && norm(s.name) === norm(rec.name) && norm(s.className) === norm(rec.className) && s.teacherComments)
+            commentCount += Object.values(s.teacherComments).filter((x) => String(x || '').trim()).length;
+        }
+      }
+      return send(res, 200, { name: rec.name, className: rec.className, commentCount });
     }
     // Trang "Đề của em" (bạn chốt 15/12/2026): học sinh nhập mã, xem toàn
     // bộ đề giáo viên đã giao cho lớp của mình (đề bật mã hoặc đề phân
