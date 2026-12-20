@@ -7279,6 +7279,13 @@ const handler = async (req, res) => {
         // giáo viên duyệt bằng AI và xem báo cáo trước khi mở cho học sinh
         // (trang quản lý nhận biết qua cờ aiHint trong phản hồi). Chưa cấu
         // hình AI thì giữ hành vi cũ: đề mở ngay sau khi tải lên.
+        // Cảnh báo đáp án trả lời ngắn dài hơn 4 ký tự (bạn chốt
+        // 20/12/2026): vẫn cho tải và học sinh điền được 5 ký tự, chỉ nhắc
+        // giáo viên kiểm tra lại vì phiếu chuẩn thường 4 ô.
+        (examData.part3 || []).forEach((q, i) => {
+          const a = String((q && q.answer) ?? '').trim();
+          if (a.length > 4) uploadWarnings.push(`Phần III câu ${i + 1}: đáp án "${a}" dài ${a.length} ký tự (hơn 4) — học sinh vẫn điền được, bạn kiểm tra lại đáp án nhé`);
+        });
         const exam = { ...examData, active: !AI_CONFIGURED, ownerId: me.id, createdAt: new Date().toISOString(), showAnswers: settings.showAnswers, answersReleaseAt: settings.answersReleaseAt, answersMinScore: settings.answersMinScore, shuffle: examData.shuffle === true };
         // Đề mới lệch cấu trúc chuẩn mà chưa có phân bổ điểm: tự lưu
         // điểm gợi ý quy về thang 10 (bạn chốt 15/12/2026).
