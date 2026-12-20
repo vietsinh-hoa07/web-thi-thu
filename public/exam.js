@@ -1121,7 +1121,7 @@ function showResult(data, my, auto, reason = '') {
   } else if (data.scoreBlocked) {
     // Dưới ngưỡng điểm tối thiểu: không hiện chi tiết đáp án ngay cả ở
     // màn hình kết quả vừa nộp — cùng thông báo như luồng xem lại bài.
-    review = `<p>Em đạt <b>${data.finalTotal}</b> điểm. Giáo viên cài chỉ cho xem đáp án khi đạt từ <b>${data.answersMinScore}</b> điểm trở lên. Em ôn lại rồi làm lại đề để đạt điểm cao hơn, sau đó quay lại xem đáp án nhé.</p>`;
+    review = `<p>Em đạt <b>${data.finalTotal}</b> điểm. Giáo viên cài chỉ cho xem đáp án khi đạt từ <b>${data.answersMinScore}</b> điểm trở lên. Em làm lại đề để đạt điểm cao hơn, để xem đáp án nhé.</p>`;
   } else {
     review = '<p class="muted">Giáo viên chưa mở xem đáp án cho đề này.</p>';
   }
@@ -1223,7 +1223,7 @@ function renderReview(data) {
     ${printExamBtn()}${retakeHtml()}`;
   if (!data.released) {
     box.innerHTML = head + (data.scoreBlocked
-      ? `<p>Em đạt <b>${data.finalTotal}</b> điểm. Giáo viên cài chỉ cho xem đáp án khi đạt từ <b>${data.answersMinScore}</b> điểm trở lên. Em ôn lại rồi làm lại đề để đạt điểm cao hơn, sau đó quay lại xem đáp án nhé.</p>`
+      ? `<p>Em đạt <b>${data.finalTotal}</b> điểm. Giáo viên cài chỉ cho xem đáp án khi đạt từ <b>${data.answersMinScore}</b> điểm trở lên. Em làm lại đề để đạt điểm cao hơn, để xem đáp án nhé.</p>`
       : data.answersMode === 'scheduled' && data.answersReleaseAt
         ? `<p>Đáp án và hướng dẫn giải sẽ mở lúc <b>${fmtDateTime(data.answersReleaseAt)}</b>. Em quay lại xem sau thời điểm đó nhé.</p>`
         : '<p>Giáo viên chưa mở xem đáp án cho đề này.</p>');
