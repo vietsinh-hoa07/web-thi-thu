@@ -551,28 +551,50 @@ function renderStudentCodes() {
   const el = $('stuCodeList');
   if (!stuCodesCache.length) { el.textContent = 'Chưa cấp mã nào.'; return; }
   const groups = stuGroups();
-  // stuOpenClass = '' nghĩa là đóng hết mọi nhóm (bạn góp ý 15/12/2026:
-  // nhóm cuối ấn đóng không được vì bị tự mở lại). Chỉ khi nhóm đang mở
-  // không còn tồn tại mới chuyển sang nhóm cuối.
-  if (stuOpenClass && !groups.some(([k]) => k === stuOpenClass)) stuOpenClass = groups[groups.length - 1][0];
-  el.innerHTML = `<p style="margin:4px 0">Đã cấp <b>${stuCodesCache.length}</b> mã cho <b>${groups.length}</b> nhóm (ấn vào tên nhóm để mở/đóng):</p>
-    <p style="margin:4px 0"><button class="btn secondary small" onclick="toggleStuShowCodes()">${stuShowCodes ? '🙈 Ẩn mã' : '👁 Hiện mã'}</button> <span class="muted">${stuShowCodes ? 'Đang hiện mã — ấn Ẩn mã để che lại.' : 'Mã đang ẩn — ấn vào từng mã để hiện riêng, hoặc ấn Hiện mã để xem hết.'}</span></p>` + groups.map(([k, items]) => {
-    const open = k === stuOpenClass;
-    const head = `<div style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-      <button class="btn secondary small" onclick="toggleStuGroup('${escA(k)}')">${open ? '▾' : '▸'} Nhóm ${esc(k)} (${items.length} mã)</button>
-      <button class="btn small" onclick="copyStuGroup('${escA(k)}')">📋 Copy mã nhóm này</button>
-    </div>`;
-    const body = open ? items.map((s) => {
-      const shown = stuShowCodes || stuRevealed.has(s.code);
-      return `<div>${esc(s.name)} — ${esc(s.className)} — mã <b style="cursor:pointer" title="Ấn để ${shown ? 'ẩn' : 'hiện'} mã này" onclick="revealStuCode('${s.code}')">${shown ? s.code : '••••••'}</b> <button class="btn danger small" onclick="delStudentCode('${s.code}', this)">Xoá</button></div>`;
-    }).join('') : '';
-    return head + body;
-  }).join('');
+  // Danh sách mã chi tiết mở trong cửa sổ nổi riêng (bạn chốt 20/12/2026),
+  // trang chính chỉ còn nút từng nhóm cho gọn, không xổ dài trong trang.
+  el.innerHTML = `<p style="margin:4px 0">Đã cấp <b>${stuCodesCache.length}</b> mã cho <b>${groups.length}</b> nhóm (ấn vào nhóm để xem danh sách mã):</p>` + groups.map(([k, items]) =>
+    `<div style="margin-top:8px"><button class="btn secondary small" onclick="toggleStuGroup('${escA(k)}')">Nhóm ${esc(k)} (${items.length} mã)</button></div>`
+  ).join('');
+  if (stuOpenClass && document.getElementById('stuGroupModal')) renderStuGroupModal();
 }
+function renderStuGroupModal() {
+  const k = stuOpenClass;
+  const items = stuCodesCache.filter((x) => (x.className || '(không ghi lớp)') === k);
+  let modal = document.getElementById('stuGroupModal');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'stuGroupModal';
+    modal.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:90;display:flex;align-items:flex-start;justify-content:center;padding:16px;overflow-y:auto';
+    modal.addEventListener('click', (ev) => { if (ev.target === modal) closeStuGroup(); });
+    document.body.appendChild(modal);
+  }
+  modal.innerHTML = `<div style="background:#fff;border-radius:14px;max-width:560px;width:100%;padding:16px;box-shadow:0 20px 50px rgba(0,0,0,.3)">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+      <b style="font-size:1.05rem">Nhóm ${esc(k)} (${items.length} mã)</b>
+      <button class="btn secondary small" onclick="closeStuGroup()">Đóng</button>
+    </div>
+    <p style="margin:10px 0;display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn small" onclick="copyStuGroup('${escA(k)}')">📋 Copy mã nhóm này</button>
+      <button class="btn secondary small" onclick="toggleStuShowCodes()">${stuShowCodes ? '🙈 Ẩn mã' : '👁 Hiện mã'}</button>
+    </p>
+    <p class="muted" style="margin:4px 0">${stuShowCodes ? 'Đang hiện mã — ấn Ẩn mã để che lại.' : 'Mã đang ẩn — ấn vào từng mã để hiện riêng, hoặc ấn Hiện mã để xem hết.'}</p>
+    ${items.map((x) => {
+      const shown = stuShowCodes || stuRevealed.has(x.code);
+      return `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid #e2e8f0"><span>${esc(x.name)} — ${esc(x.className)} — mã <b style="cursor:pointer" title="Ấn để ${shown ? 'ẩn' : 'hiện'} mã này" onclick="revealStuCode('${x.code}')">${shown ? x.code : '••••••'}</b></span><button class="btn danger small" onclick="delStudentCode('${x.code}', this)">Xoá</button></div>`;
+    }).join('')}
+  </div>`;
+}
+window.closeStuGroup = () => {
+  stuOpenClass = '';
+  try { localStorage.setItem('stuOpenClass', ''); } catch (e) {}
+  const modal = document.getElementById('stuGroupModal');
+  if (modal) modal.remove();
+};
 window.toggleStuGroup = (k) => {
-  stuOpenClass = stuOpenClass === k ? '' : k;
-  try { localStorage.setItem('stuOpenClass', stuOpenClass); } catch (e) {}
-  renderStudentCodes();
+  stuOpenClass = k;
+  try { localStorage.setItem('stuOpenClass', k); } catch (e) {}
+  renderStuGroupModal();
 };
 window.copyStuGroup = (k) => {
   const items = stuCodesCache.filter((s) => (s.className || '(không ghi lớp)') === k);
