@@ -92,6 +92,7 @@ async function load(code, claim) {
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(d.error || 'Mã học sinh không đúng');
   localStorage.setItem('studentCodePortal', code);
+  localStorage.setItem('studentCodeRemembered', code);
   $('hello').textContent = 'Xin chào ' + d.name + ' — lớp ' + d.className;
   const now = Date.now();
   const open = [], soon = [], closed = [];
@@ -166,10 +167,10 @@ $('forgetBtn').addEventListener('click', async () => {
   $('code').value = '';
   $('code').focus();
 });
-const saved = localStorage.getItem('studentCodePortal');
+const saved = localStorage.getItem('studentCodePortal') || localStorage.getItem('studentCodeRemembered');
 if (saved && /^[A-Za-z0-9]{6,12}$/.test(saved)) {
   $('code').value = saved;
-  load(saved).catch((e) => { $('err').textContent = e.message; });
+  load(saved, true).catch((e) => { $('err').textContent = e.message; });
 }
 </script>
 </body>

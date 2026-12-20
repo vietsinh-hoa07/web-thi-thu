@@ -890,6 +890,7 @@ function startAttempt(saved) {
       if (!r.ok) throw new Error(d.error || 'Mã học sinh không đúng');
       if (scEl.value.trim() !== code) return; // mã đã bị sửa trong lúc chờ tra
       localStorage.setItem('studentCodePortal', code);
+      localStorage.setItem('studentCodeRemembered', code);
       { const lb = document.getElementById('stuLogoutBtn'); if (lb) lb.style.display = 'inline-block'; }
       nameEl.value = d.name;
       classEl.value = d.className;
