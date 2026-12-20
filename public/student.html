@@ -105,7 +105,8 @@ async function load(code, claim) {
   // thấy ngay ô đề mới nhất ở trên cùng, ấn vào ô nào là chọn đề đó.
   // Mới nhất tính theo ngày tải lên (bạn chốt 16/12/2026): đề tải sau
   // cùng đứng trước, không theo mã đề.
-  const byNewest = (a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0);
+  const examNum = (e) => { const m = String(e.title || '').match(/(\d+)\s*$/); const m2 = String(e.title || '').match(/\b(\d{1,3})\b/); return m2 ? parseInt(m2[1], 10) : 0; };
+  const byNewest = (a, b) => (new Date(b.createdAt || 0) - new Date(a.createdAt || 0)) || (examNum(b) - examNum(a));
   open.sort(byNewest);
   closed.sort(byNewest);
   const group = (title, list, state) => list.length
