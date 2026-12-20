@@ -28,11 +28,13 @@
       <p class="muted">Đề này yêu cầu mã học sinh: em nhập mã, họ tên và lớp sẽ tự hiện — không cần gõ, tránh nhập hộ.</p>
       <p id="codeMsg" style="display:none;margin:6px 0 0;font-weight:600"></p>
     </div>
+    <div id="nameClassBlock">
     <label for="name">Họ và tên</label>
     <input type="text" id="name" placeholder="Ví dụ: Nguyễn Văn A" autocomplete="name">
     <label for="className">Lớp</label>
     <input type="text" id="className" placeholder="Ví dụ: 12A1">
     <select id="classNameSel" style="display:none"></select>
+    </div>
 
     <button class="btn" id="startBtn">Bắt đầu làm bài</button> <span id="startExamName" style="font-weight:700;color:#15803d"></span>
     <p class="err" id="introErr"></p>

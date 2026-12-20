@@ -487,6 +487,7 @@ fetch('/api/exams/' + encodeURIComponent(examId) + (wantPreview ? '?preview=1' :
       }
       document.getElementById('name').readOnly = true;
       document.getElementById('className').readOnly = true;
+      { const nb = document.getElementById('nameClassBlock'); if (nb) nb.style.display = 'none'; }
       // Xem lại bài cũng bằng mã: hai ô họ tên/lớp đang khóa gõ (chống
       // gõ hộ lúc làm bài) nên học sinh không nhập tay được — đổi lời
       // hướng dẫn cho khớp, nút Xem lại sẽ tra mã lấy họ tên/lớp.
@@ -581,6 +582,7 @@ fetch('/api/exams/' + encodeURIComponent(examId) + (wantPreview ? '?preview=1' :
       if (cb) cb.style.display = 'block';
       document.getElementById('name').readOnly = true;
       document.getElementById('className').readOnly = true;
+      { const nb = document.getElementById('nameClassBlock'); if (nb) nb.style.display = 'none'; }
       const t1 = document.getElementById('tipStart');
       if (t1) t1.textContent = 'Đề này bắt buộc mã học sinh: em nhập thử mã ở trên để kiểm tra họ tên và lớp trước giờ mở';
       const t2 = document.getElementById('tipReview');
@@ -1241,7 +1243,7 @@ function renderReview(data) {
       ? `<p class="score">Phần IV (tự luận): <b>${data.essayScore}</b> &nbsp;•&nbsp; Tổng điểm cuối: <b>${data.finalTotal}</b></p>`
       : '<p class="score">Phần IV (tự luận): <b>chờ giáo viên chấm</b> — điểm tự luận sẽ hiện ở đây khi giáo viên chấm xong.</p>') : ''}
     ${data.aiGrade ? '<div style="margin:8px 0"><b>Nhận xét của AI cho phần tự luận:</b>' + data.aiGrade.questions.map((q) => `<div style="margin:6px 0">Câu ${q.num}: <b>${q.score}/${q.maxScore}</b> — ${esc(q.comment)}</div>`).join('') + (data.aiGrade.comment ? `<p class="muted"><i>${esc(data.aiGrade.comment)}</i></p>` : '') + '</div>' : ''}
-    ${data.overallComment ? `<div style="border:2px solid #f59e0b;background:#fffbeb;border-radius:10px;padding:10px 14px;margin:10px 0;white-space:pre-wrap">💬 <b style="color:#dc2626">Nhận xét của giáo viên cho bài này:</b>\n<span style="color:#0369a1">${esc(data.overallComment)}</span></div>` : ''}
+    ${data.overallComment ? `<div style="border:2px solid #f59e0b;background:#fffbeb;border-radius:10px;padding:10px 14px;margin:10px 0;white-space:pre-wrap">💬 <b style="color:#dc2626">Nhận xét của giáo viên cho bài này:</b>\n<span style="color:#991b1b;font-weight:600">${esc(data.overallComment)}</span></div>` : ''}
     ${printExamBtn()}${retakeHtml()}`;
   if (!data.released) {
     box.innerHTML = head + (data.scoreBlocked
@@ -1257,7 +1259,7 @@ function renderReview(data) {
   const line = (ok, txt) => `<div>${ok ? '<span class="correct">Đúng</span>' : '<span class="wrong">Sai</span>'} — ${txt}</div>`;
   const expl = (e) => (e ? `<div class="muted" style="white-space:pre-wrap;margin:4px 0 10px">💡 Hướng dẫn giải: ${esc(e)}</div>` : '');
   // Nhận xét giáo viên viết riêng cho câu này của chính bài nộp của em
-  const tcmt = (c) => (c ? `<div style="border:1px solid #f59e0b;background:#fffbeb;border-radius:8px;padding:8px 12px;margin:6px 0 10px;white-space:pre-wrap">💬 <b style="color:#dc2626">Nhận xét của giáo viên:</b> <span style="color:#0369a1">${esc(c)}</span></div>` : '');
+  const tcmt = (c) => (c ? `<div style="border:1px solid #f59e0b;background:#fffbeb;border-radius:8px;padding:8px 12px;margin:6px 0 10px;white-space:pre-wrap">💬 <b style="color:#dc2626">Nhận xét của giáo viên:</b> <span style="color:#991b1b;font-weight:600">${esc(c)}</span></div>` : '');
   let h = head + '<h3>Xem lại bài làm</h3>';
   h += '<h4>Phần I</h4>' + rv.part1.map((q, i) => `
     <div class="q"><div class="qtext">Câu ${i + 1}. ${esc(q.question)}</div>${imgHtml(q)}
