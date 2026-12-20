@@ -907,7 +907,7 @@ function startAttempt(saved) {
         const badge = document.getElementById('reviewCommentBadge');
         const txt = document.getElementById('reviewCommentText');
         if (badge) { badge.textContent = n; badge.style.display = n > 0 ? 'inline-block' : 'none'; }
-        if (txt) { txt.textContent = n > 0 ? `Em có ${n} nhận xét của giáo viên` : ''; txt.style.display = n > 0 ? 'inline' : 'none'; }
+        if (txt) { txt.textContent = n > 0 ? `Em có ${n} nhận xét của giáo viên` : ''; txt.style.display = n > 0 ? 'block' : 'none'; }
       }
       if (!examNotOpen) document.getElementById('introErr').textContent = '';
     } catch (e) {
