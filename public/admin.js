@@ -987,7 +987,7 @@ function renderExams() {
         ${aiStatus.configured && e.aiReview ? `<button class="btn secondary small" onclick="toggleAiReport('${e.id}')">Xem báo cáo</button>` : ''}
         <button class="btn secondary small" onclick="copyLink('${e.id}')">Copy link</button>
         <button class="btn secondary small" onclick="previewExam('${e.id}')">👁 Xem trước</button>
-        <button class="btn secondary small" onclick="toggleExam('${e.id}', ${!e.active})">${e.active ? 'Tắt đề' : 'Bật đề'}</button>
+        <button class="btn secondary small" onclick="toggleExam('${e.id}', ${!e.active}, this)">${e.active ? 'Tắt đề' : 'Bật đề'}</button>
         <button class="btn danger small" onclick="deleteExam('${e.id}')">Xoá đề</button>
       </div>
       <div class="exam-settings">
@@ -1155,36 +1155,15 @@ function drawAttendance(d) {
     const submittedHtml = groupHtml(submitted,
       (s) => row(`<b>${esc(s.name)}</b> <span class="muted">nộp lúc ${hhmm(s.submittedAt)}${s.attempts > 1 ? ' • ' + s.attempts + ' lần nộp' : ''}</span> — <b>${s.total} điểm</b>`),
       'Chưa có bài nộp nào.');
-    // Nộp sớm hiện ĐỘC LẬP theo từng lớp (sửa 20/12/2026): trước đây hộp
-    // nộp sớm chỉ gắn sau nhóm chưa vào thi của lớp, nên lớp nào học sinh
-    // đã vào thi hết (chưa vào thi = 0, vd 12CB) thì hộp bị ẩn luôn dù có
-    // em nộp sớm. Nay duyệt mọi lớp của đề: lớp có chưa vào thi thì hiện
-    // danh sách rồi hộp nộp sớm ngay dưới; lớp không còn ai chưa thi vẫn
-    // hiện hộp nộp sớm của lớp đó.
-    const earlySrc = d.earlyByClass || earlyByClass || {};
-    const earlyBox = (cls) => {
-      const sts = earlySrc[cls] || [];
-      return sts.length ? `<div style="margin:6px 0 10px;padding:8px 10px;background:#fffbeb;border:1px solid #f59e0b;border-radius:8px"><b>⚠️ Nộp sớm lớp ${esc(cls)} (${sts.length}):</b> ${sts.map((st) => esc(st.name) + (st.attempts > 1 ? ' <span class="muted">×' + st.attempts + ' lần</span>' : '')).join(', ')}<div class="muted" style="font-size:.85em">Mọi lần làm đều không quá 2/3 thời gian; có một lần làm không nộp sớm là không tính.</div></div>` : '';
-    };
-    const shownClasses = attClassFilter ? [attClassFilter]
-      : [...new Set([...classNames, ...Object.keys(earlySrc).filter((cls) => inAssigned({ className: cls }))])];
-    const notYetByClass = new Map();
-    for (const t of (notYet || [])) {
-      const cls = t.className || '(chưa rõ lớp)';
-      if (!notYetByClass.has(cls)) notYetByClass.set(cls, []);
-      notYetByClass.get(cls).push(t);
-    }
-    const classSections = shownClasses.map((cls) => {
-      const items = notYetByClass.get(cls) || [];
-      const listHtml = items.length
-        ? `<div style="margin-top:8px;padding:4px 8px;background:#f0f9ff;border-radius:6px"><b>Lớp ${esc(cls)} (${items.length})</b></div>`
-          + items.map((t) => row(`<b>${esc(t.name)}</b>`)).join('')
-        : '';
-      return listHtml + earlyBox(cls);
-    }).join('');
-    const notYetHtml = notYet === null ? classSections : `
+    const notYetHtml = notYet === null ? '' : `
       <h4 style="margin:14px 0 4px">⏳ Chưa vào thi (${notYet.length})</h4>
-      ${classSections || '<p class="muted">Tất cả học sinh đã cấp mã đều đã vào thi.</p>'}`;
+      ${groupHtml(notYet,
+        (t) => row(`<b>${esc(t.name)}</b>`),
+        'Tất cả học sinh đã cấp mã đều đã vào thi.',
+        (cls) => {
+          const sts = earlyByClass[cls] || [];
+          return sts.length ? `<div style="margin:6px 0 10px;padding:8px 10px;background:#fffbeb;border:1px solid #f59e0b;border-radius:8px"><b>⚠️ Nộp sớm lớp ${esc(cls)} (${sts.length}):</b> ${sts.map((st) => esc(st.name) + (st.attempts > 1 ? ' <span class="muted">×' + st.attempts + ' lần</span>' : '')).join(', ')}<div class="muted" style="font-size:.85em">Mọi lần làm đều không quá 2/3 thời gian; có một lần làm không nộp sớm là không tính.</div></div>` : '';
+        })}`;
     $(attTarget).innerHTML = `
       <h3 style="margin-top:0">📋 Điểm danh — ${esc(d.exam.title)}</h3>
       <p class="muted" style="margin:2px 0 8px">Tự cập nhật mỗi 10 giây.${d.exam.requireCode ? ' Đề bật mã học sinh: tên hiện theo mã đã cấp.' : ''}</p>
@@ -1313,9 +1292,18 @@ window.previewExam = (id) => {
   // không quay lại được trang quản lý — anh Sinh phản ánh 30/11/2026).
   location.href = '/xem-truoc/' + id;
 };
-window.toggleExam = async (id, active) => {
-  await api('/api/admin/exams/' + id, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ active }) });
-  showPanel();
+window.toggleExam = async (id, active, btn) => {
+  if (btn && btn.disabled) return;
+  const oldText = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = active ? 'Đang bật…' : 'Đang tắt…'; }
+  try {
+    await api('/api/admin/exams/' + id, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ active }) });
+    const e = examsCache.find((x) => x.id === id);
+    if (e) { e.active = active; renderExams(); } else showPanel();
+  } catch (err) {
+    if (btn) { btn.disabled = false; btn.textContent = oldText; }
+    alert('Chưa ' + (active ? 'bật' : 'tắt') + ' được đề: ' + err.message);
+  }
 };
 window.deleteExam = async (id) => {
   if (!confirm(`Xoá đề "${id}"? Bài nộp của đề này vẫn được giữ lại.`)) return;
