@@ -1710,6 +1710,22 @@ function updateExportLink() {
 }
 $('filterExam').addEventListener('change', () => { filterExamTouched = true; classPickState.results.clear(); updateExportLink(); loadSubs(); });
 
+$('deleteOrphanSubsBtn').addEventListener('click', async (ev) => {
+  const btn = ev.currentTarget;
+  if (!btn.dataset.armed) {
+    const info = await api('/api/admin/submissions/orphans');
+    if (!info.total) { alert('Không còn bài nộp nào của đề đã xoá.'); return; }
+    btn.dataset.armed = '1';
+    btn.textContent = `Ấn nữa để xoá hẳn ${info.total} bài`;
+    setTimeout(() => { delete btn.dataset.armed; btn.textContent = '🗑 Xoá bài nộp đề đã xoá'; }, 8000);
+    return;
+  }
+  delete btn.dataset.armed;
+  btn.disabled = true; btn.textContent = 'Đang xoá…';
+  const r = await api('/api/admin/submissions/orphans', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+  btn.disabled = false; btn.textContent = '🗑 Xoá bài nộp đề đã xoá';
+  alert(`Đã xoá ${r.deleted} bài nộp của đề đã xoá.`);
+});
 $('deleteAllSubsBtn').addEventListener('click', async () => {
   const id = $('filterExam').value;
   const qs = id ? '?examId=' + encodeURIComponent(id) : '';
