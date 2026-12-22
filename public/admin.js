@@ -3558,3 +3558,32 @@ $('qbExportBtn').addEventListener('click', async () => {
   } catch (e) { msg.className = 'err'; msg.textContent = 'Xuất file thất bại: ' + e.message; }
   btn.disabled = false;
 });
+
+// Chống ấn nhiều lần (22/12/2026, bạn phản ánh nút Bật đề): mọi nút thao
+// tác bất đồng bộ trong trang quản trị, ấn một lần là nút mờ đi kèm dấu …
+// và không ấn lại được cho tới khi xong, tránh tưởng chưa ăn rồi ấn thêm
+// thành thao tác ngược (bật/tắt qua lại, xoá/lưu hai lần).
+(() => {
+  const names = ['toggleUser', 'resetUserPw', 'deleteUser', 'saveShuffleSettings',
+    'saveEssaySettings', 'saveCodeSettings', 'saveSubject', 'savePartScores',
+    'saveAnswerSettings', 'runAiReview', 'bulkDeleteSelected', 'deleteExam',
+    'saveOverallComment', 'gradeEssay', 'runAiGrade', 'clearEssay', 'delSub',
+    'notifyTeacher', 'qbDelete', 'dismissNotice'];
+  for (const name of names) {
+    const orig = window[name];
+    if (typeof orig !== 'function' || orig._busyWrapped) continue;
+    const wrapped = async function (...args) {
+      const btn = (window.event && window.event.currentTarget) || document.activeElement;
+      const isBtn = btn && btn.tagName === 'BUTTON';
+      if (isBtn && btn.disabled) return;
+      const oldText = isBtn ? btn.textContent : '';
+      if (isBtn) { btn.disabled = true; btn.textContent = oldText + ' …'; }
+      try { return await orig.apply(this, args); }
+      finally {
+        if (isBtn && btn.isConnected) { btn.disabled = false; btn.textContent = oldText; }
+      }
+    };
+    wrapped._busyWrapped = true;
+    window[name] = wrapped;
+  }
+})();
