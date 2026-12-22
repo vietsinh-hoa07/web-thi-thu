@@ -957,10 +957,16 @@ document.getElementById('startBtn').addEventListener('click', async () => {
     submitExam(true);
     return;
   }
+  const startBtnEl = document.getElementById('startBtn');
+  if (startBtnEl.disabled) return;
+  startBtnEl.disabled = true;
+  const startBtnText = startBtnEl.textContent;
+  startBtnEl.textContent = 'Đang vào…';
+  const restoreStartBtn = () => { startBtnEl.disabled = false; startBtnEl.textContent = startBtnText; };
   // Đề yêu cầu mã học sinh: tra mã trước, họ tên + lớp lấy từ mã.
   if (exam.requireCode && !previewMode) {
     const code = document.getElementById('studentCode').value.trim();
-    if (!/^[A-Za-z0-9]{6,12}$/.test(code)) { document.getElementById('introErr').textContent = 'Em hãy nhập mã học sinh của em.'; return; }
+    if (!/^[A-Za-z0-9]{6,12}$/.test(code)) { document.getElementById('introErr').textContent = 'Em hãy nhập mã học sinh của em.'; restoreStartBtn(); return; }
     try {
       const r = await fetch('/api/student-code/lookup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code, sessionId: deviceSessionId(), claim: true, examId }) });
       const d = await r.json().catch(() => ({}));
@@ -969,12 +975,13 @@ document.getElementById('startBtn').addEventListener('click', async () => {
       document.getElementById('className').value = d.className;
     } catch (e) {
       document.getElementById('introErr').textContent = e.message;
+      restoreStartBtn();
       return;
     }
   }
   const name = document.getElementById('name').value.trim();
   const className = currentClassName();
-  if (!name || !className) { document.getElementById('introErr').textContent = 'Em hãy nhập đầy đủ họ tên và lớp.'; return; }
+  if (!name || !className) { document.getElementById('introErr').textContent = 'Em hãy nhập đầy đủ họ tên và lớp.'; restoreStartBtn(); return; }
   startAttempt(null);
 });
 
@@ -1035,6 +1042,9 @@ async function submitExam(auto = false, reason = '') {
     sid: presenceSid(),
     sessionId: deviceSessionId(),
   };
+  const submitBtnEl = document.getElementById('submitBtn');
+  const submitBtnText = submitBtnEl ? submitBtnEl.textContent : '';
+  if (submitBtnEl) { submitBtnEl.disabled = true; submitBtnEl.textContent = 'Đang nộp…'; }
   try {
     const r = await fetch('/api/submit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
     const data = await r.json();
@@ -1044,6 +1054,7 @@ async function submitExam(auto = false, reason = '') {
   } catch (e) {
     submitted = false;
     attemptActive = true;
+    if (submitBtnEl) { submitBtnEl.disabled = false; submitBtnEl.textContent = submitBtnText; }
     startPresence(); // nộp chưa thành công: vẫn đang thi, gửi nhịp lại
     document.getElementById('submitErr').textContent = e.message + ' — hãy bấm Nộp bài lại.';
   }
@@ -1242,6 +1253,12 @@ function reviewHowText() {
 
 // ----- Xem lại bài đã nộp (đáp án + hướng dẫn giải khi giáo viên đã mở) -----
 document.getElementById('reviewBtn').addEventListener('click', async () => {
+  const reviewBtnEl = document.getElementById('reviewBtn');
+  if (reviewBtnEl.disabled) return;
+  reviewBtnEl.disabled = true;
+  reviewBtnEl.style.opacity = '0.6';
+  const restoreReviewBtn = () => { reviewBtnEl.disabled = false; reviewBtnEl.style.opacity = ''; };
+  try {
   let name = document.getElementById('name').value.trim();
   let className = currentClassName();
   const errEl = document.getElementById('reviewErr');
@@ -1282,6 +1299,7 @@ document.getElementById('reviewBtn').addEventListener('click', async () => {
       }
     }
   } catch (e) { errEl.textContent = e.message; }
+  } finally { restoreReviewBtn(); }
 });
 
 window.closeReviewModal = () => { document.getElementById('reviewModal').style.display = 'none'; };

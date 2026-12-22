@@ -125,7 +125,13 @@ async function load(code, claim) {
 $('goBtn').addEventListener('click', async () => {
   const code = $('code').value.trim();
   if (!/^[A-Za-z0-9]{6,12}$/.test(code)) { $('err').textContent = 'Em hãy nhập mã học sinh của em.'; return; }
+  const btn = $('goBtn');
+  if (btn.disabled) return;
+  btn.disabled = true;
+  const oldText = btn.textContent;
+  btn.textContent = 'Đang vào…';
   try { await load(code, true); } catch (e) { $('err').textContent = e.message; }
+  finally { btn.disabled = false; btn.textContent = oldText; }
 });
 $('changeBtn').addEventListener('click', () => {
   const b = $('changeBox');
@@ -137,6 +143,11 @@ $('doChangeBtn').addEventListener('click', async () => {
   const n1 = $('newCode').value.trim(), n2 = $('newCode2').value.trim();
   if (!/^[A-Za-z0-9]{6,12}$/.test(n1)) { $('changeErr').textContent = 'Mã mới gồm 6 đến 12 ký tự chữ hoặc số, không dấu, không khoảng trắng.'; return; }
   if (n1 !== n2) { $('changeErr').textContent = 'Hai lần nhập mã mới chưa khớp nhau.'; return; }
+  const btn = $('doChangeBtn');
+  if (btn.disabled) return;
+  btn.disabled = true;
+  const oldText = btn.textContent;
+  btn.textContent = 'Đang đổi…';
   try {
     const r = await fetch('/api/student-code/change', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -148,6 +159,7 @@ $('doChangeBtn').addEventListener('click', async () => {
     $('newCode').value = ''; $('newCode2').value = '';
     $('changeOk').textContent = 'Đã đổi mã xong. Từ nay em dùng mã mới để vào thi, mã cũ không dùng được nữa.';
   } catch (e) { $('changeErr').textContent = e.message; }
+  finally { btn.disabled = false; btn.textContent = oldText; }
 });
 $('backBtn').addEventListener('click', () => {
   const last = localStorage.getItem('lastExamId') || '';
