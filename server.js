@@ -7225,27 +7225,6 @@ const handler = async (req, res) => {
           }
         }
         const submitted = [...byStudent.values()];
-        // Nộp sớm theo lớp (sửa 20/12/2026): tính ngay trong dữ liệu điểm
-        // danh của đúng đề này, độc lập với danh sách chưa vào thi. Lớp
-        // không còn học sinh chưa thi vẫn phải hiện hộp nộp sớm. Chỉ tính
-        // học sinh mà MỌI lần làm đều không quá 2/3 thời gian; bài cũ
-        // thiếu thời gian làm thì không xác minh được nên không tính.
-        const earlyByClass = {};
-        {
-          const limitSec = (Number(exam.durationMinutes) || 0) * 60 * 2 / 3;
-          const grouped = new Map();
-          for (const s of subs.filter((x) => x.examId === exam.id)) {
-            const key = String(s.name || '').trim().toLowerCase() + '|' + String(s.className || '').trim().toLowerCase();
-            if (!grouped.has(key)) grouped.set(key, { name: s.name, className: s.className || '(chưa rõ lớp)', attempts: [] });
-            grouped.get(key).attempts.push(s);
-          }
-          if (limitSec > 0) for (const st of grouped.values()) {
-            if (st.attempts.length && st.attempts.every((x) => typeof x.durationSec === 'number' && x.durationSec <= limitSec)) {
-              (earlyByClass[st.className] = earlyByClass[st.className] || []).push({ name: st.name, attempts: st.attempts.length });
-            }
-          }
-          for (const cls of Object.keys(earlyByClass)) earlyByClass[cls].sort((a, b) => String(a.name).localeCompare(String(b.name), 'vi'));
-        }
         let notYet = null;
         if (exam.requireCode) {
           const seen = new Set();
@@ -7260,13 +7239,13 @@ const handler = async (req, res) => {
             .filter(([code, r]) => r.ownerId === me.id && !seen.has(code)
               && (!assigned.length || assigned.includes(String(r.className || '').toLowerCase()))
               && !submittedKeys.has(String(r.name || '').toLowerCase() + '|' + String(r.className || '').toLowerCase()))
-            .map(([code, r]) => ({ name: r.name, className: r.className }));
+            .map(([code, r]) => ({ code, name: r.name, className: r.className }));
         }
         const byClassName = (a, b) => (a.className + ' ' + a.name).localeCompare(b.className + ' ' + b.name, 'vi');
         taking.sort(byClassName); submitted.sort(byClassName); if (notYet) notYet.sort(byClassName);
         return send(res, 200, {
           exam: { id: exam.id, title: exam.title, requireCode: !!exam.requireCode, classes: classListOf(exam) },
-          taking, submitted, notYet, earlyByClass,
+          taking, submitted, notYet,
         });
       }
 
@@ -7900,6 +7879,20 @@ const handler = async (req, res) => {
         } catch (e) {
           return send(res, e.aiStatus || 502, { error: e.message });
         }
+      }
+      if (p === '/api/admin/submissions/orphans' && (req.method === 'GET' || req.method === 'POST')) {
+        // Bài nộp của đề đã xoá: quản trị xem số lượng theo mã đề và xoá
+        // hẳn khi chốt (22/12/2026). Chỉ quản trị chính.
+        if (me.role !== 'admin') return send(res, 403, { error: 'Chỉ quản trị' });
+        const orphans = subs.filter((s) => !examById.has(s.examId));
+        const byExam = {};
+        for (const s of orphans) byExam[s.examId] = (byExam[s.examId] || 0) + 1;
+        if (req.method === 'GET') return send(res, 200, { total: orphans.length, byExam });
+        const body = await readBody(req).catch(() => ({}));
+        const only = Array.isArray(body && body.examIds) && body.examIds.length ? new Set(body.examIds) : null;
+        const doomed = orphans.filter((s) => !only || only.has(s.examId));
+        if (doomed.length) await deleteSubsByIds(doomed.map((s) => s.id));
+        return send(res, 200, { ok: true, deleted: doomed.length, byExam });
       }
       if (req.method === 'DELETE' && p === '/api/admin/submissions') {
         // Xoá hàng loạt bài nộp theo bộ lọc đề hiện tại (không có examId = mọi đề trong phạm vi quyền của người dùng).
