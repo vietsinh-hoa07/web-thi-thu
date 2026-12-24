@@ -5182,7 +5182,7 @@ function sessionUser(req) {
   } catch { return null; }
 }
 
-const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json', '.txt': 'text/plain; charset=utf-8', '.xml': 'application/xml; charset=utf-8' };
 function serveFile(res, file) {
   if (!fs.existsSync(file)) return send(res, 404, 'Không tìm thấy trang', 'text/plain; charset=utf-8');
   const ext = path.extname(file);
@@ -6212,7 +6212,7 @@ const handler = async (req, res) => {
       if (exam.active === false) return send(res, 200, renderPrintNotice('Đề đang đóng', exam.openAt ? `Đề này sẽ mở lúc ${new Date(exam.openAt).toLocaleString('vi-VN')}. Em quay lại sau giờ đó nhé.` : 'Đề này hiện đang đóng nên chưa tải về được. Em quay lại sau khi giáo viên mở đề nhé.'), 'text/html; charset=utf-8');
       return send(res, 200, renderPrintExam(exam), 'text/html; charset=utf-8');
     }
-    if (req.method === 'GET' && ['/style.css', '/home.js', '/exam.js', '/preview.js', '/admin.js', '/register.js', '/favicon.ico', '/favicon.svg', '/apple-touch-icon.png', '/icon-192.png', '/icon-512.png', '/site.webmanifest', '/admin.webmanifest'].includes(p))
+    if (req.method === 'GET' && ['/style.css', '/home.js', '/exam.js', '/preview.js', '/admin.js', '/register.js', '/favicon.ico', '/favicon.svg', '/apple-touch-icon.png', '/icon-192.png', '/icon-512.png', '/site.webmanifest', '/admin.webmanifest', '/robots.txt', '/sitemap.xml'].includes(p))
       return serveFile(res, path.join(PUBLIC_DIR, p.slice(1)));
     // Hình minh họa của câu hỏi (public/img/...): chỉ phục vụ file nằm trong
     // thư mục img, chặn mọi đường dẫn leo ra ngoài (../)
