@@ -6961,6 +6961,24 @@ const handler = async (req, res) => {
       // ===== Ngân hàng câu hỏi Hóa (riêng từng giáo viên) =====
       if (p === '/api/admin/qbank' || p.startsWith('/api/admin/qbank/')) {
         const own = await loadQBank(me.id);
+        if (req.method === 'DELETE' && p === '/api/admin/qbank') {
+          // Xoá toàn bộ ngân hàng của chính giáo viên, hoặc một mục khi
+          // có ?category= (24/12/2026). Hình của các câu bị xoá theo.
+          const cat = url.searchParams.get('category') || '';
+          const effCat = (r) => r.category || (r.grade === '10' ? 'lop10' : r.grade === '11' ? 'lop11' : r.grade === '12' ? 'lop12' : '');
+          const doomed = own.filter((r) => !cat || effCat(r) === cat);
+          if (doomed.length) {
+            if (!USE_REDIS) {
+              const all = readJSON(QBANK_FILE, {});
+              const ids = new Set(doomed.map((r) => r.id));
+              all[me.id] = (Array.isArray(all[me.id]) ? all[me.id] : []).filter((q) => !ids.has(q.id));
+              writeJSON(QBANK_FILE, all);
+            } else await redisHDel(REDIS_QBANK_PREFIX + me.id, doomed.map((r) => r.id));
+            qbCache.delete(me.id);
+            for (const r of doomed) await deleteExamImagesFor(r.id).catch(() => {});
+          }
+          return send(res, 200, { ok: true, deleted: doomed.length });
+        }
         if (req.method === 'GET' && p === '/api/admin/qbank')
           return send(res, 200, own.map((r) => ({
             id: r.id, type: r.type, category: r.category || '', grade: r.grade || '', chapter: r.chapter || '', lesson: r.lesson || '', level: r.level || '',
