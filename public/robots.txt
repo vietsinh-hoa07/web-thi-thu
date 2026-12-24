@@ -1,0 +1,10 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /thi/
+Disallow: /xem-truoc/
+Disallow: /print/
+Disallow: /print-matrix/
+Disallow: /api/
+
+Sitemap: https://thi-thu-cu-mgar.vercel.app/sitemap.xml
