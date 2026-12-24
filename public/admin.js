@@ -3277,6 +3277,26 @@ function renderQBank() {
     </div>`).join('') || '<p class="muted">Chưa có câu nào trong mục này. Đóng cửa sổ này rồi nạp câu từ một đề có sẵn hoặc file Word ở phần “Nạp câu vào ngân hàng”.</p>';
   qbRenderSelInfo();
 }
+async function qbDeleteBulk(btn, cat, label) {
+  const n = cat ? (qbSummaries || []).filter((r) => qbEffCat(r) === cat).length : (qbSummaries || []).length;
+  if (!n) { alert('Không có câu nào để xoá.'); return; }
+  if (!btn.dataset.armed) {
+    btn.dataset.armed = '1';
+    btn.textContent = `Ấn nữa để xoá hẳn ${n} câu ${label}`;
+    setTimeout(() => { delete btn.dataset.armed; btn.textContent = btn.dataset.label; }, 8000);
+    return;
+  }
+  delete btn.dataset.armed;
+  btn.disabled = true; btn.textContent = 'Đang xoá…';
+  try {
+    const r = await api('/api/admin/qbank' + (cat ? '?category=' + encodeURIComponent(cat) : ''), { method: 'DELETE' });
+    qbSel.clear();
+    await loadQBank();
+    if (cat) qbOpenModal();
+    alert(`Đã xoá ${r.deleted} câu ${label}.`);
+  } catch (e) { alert(e.message); }
+  btn.disabled = false; btn.textContent = btn.dataset.label;
+}
 window.qbDelete = async (id) => {
   if (!confirm('Xoá câu này khỏi ngân hàng?')) return;
   try {
@@ -3602,4 +3622,11 @@ $('qbExportBtn').addEventListener('click', async () => {
     wrapped._busyWrapped = true;
     window[name] = wrapped;
   }
+})();
+
+(() => {
+  const all = $('qbDeleteAllBtn');
+  if (all) { all.dataset.label = all.textContent; all.addEventListener('click', () => qbDeleteBulk(all, '', 'toàn bộ ngân hàng')); }
+  const cat = $('qbDeleteCatBtn');
+  if (cat) { cat.dataset.label = cat.textContent; cat.addEventListener('click', () => qbDeleteBulk(cat, qbCategory, qbCategory ? `mục ${QB_CAT_NAME[qbCategory]}` : 'toàn bộ ngân hàng')); }
 })();

@@ -237,6 +237,7 @@
       <p id="qbImpMsg"></p>
       <h4>Các mục của ngân hàng</h4>
       <div id="qbCats" style="display:flex;gap:6px;flex-wrap:wrap"></div>
+      <p style="margin-top:10px"><button class="btn danger small" id="qbDeleteAllBtn" type="button">🗑 Xoá toàn bộ ngân hàng</button></p>
       <p class="muted">Ấn vào một mục ở trên, danh sách câu của mục đó sẽ mở trong một cửa sổ riêng — xem, lọc, sửa, gắn nhãn và ráp đề ngay trong cửa sổ đó, xong ấn Đóng để quay lại.</p>
     </div>
     <div id="qbModal" style="display:none;position:fixed;inset:0;background:rgba(2,32,54,.55);z-index:1200;overflow:auto">
@@ -254,6 +255,7 @@
       </div>
       <p style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">
         <button class="btn small" id="qbAddBtn" type="button">＋ Thêm câu tay</button>
+        <button class="btn danger small" id="qbDeleteCatBtn" type="button">🗑 Xoá hết câu mục này</button>
         <button class="btn secondary small" id="qbAiTagBtn" type="button">🤖 AI gắn nhãn cho câu chưa có nhãn (trong mục đang xem)</button>
       </p>
       <p class="muted" id="qbCount"></p>
