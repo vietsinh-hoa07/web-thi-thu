@@ -945,7 +945,12 @@ async function teacherInfoFor(exam) {
 const isTrueVal = (v) => v === true || v === 'Đ' || v === 'D' || v === 'true' || v === 'dung' || v === 'Đúng';
 function parseNum(v) {
   if (v === null || v === undefined) return NaN;
-  return parseFloat(String(v).trim().replace(/\s/g, '').replace(',', '.'));
+  // Bàn phím điện thoại có thể chèn dấu trừ Unicode "−" (U+2212)
+  // hoặc gạch ngang "–" thay vì "-" thường: parseFloat không nhận
+  // nên đáp án âm bị chấm sai (bạn báo 25/12/2026).
+  let s = String(v).trim().replace(/\s/g, '').replace(/[−–—]/g, '-').replace(',', '.');
+  if (/^-?\d+(?:\.\d+)?-$/.test(s)) s = '-' + s.replace(/-$/, ''); // gõ dấu trừ ở cuối: "5-" = -5
+  return parseFloat(s);
 }
 const round2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
 
@@ -4531,9 +4536,23 @@ function parseDocxExam(buf, formMeta, opts) {
       // chữ thường (công thức gõ sát nhãn: "B.xᵐ.ⁿ" — đề Toán THCS
       // sưu tầm) nên hậu tố cho phép cả chữ thường.
       const labelRe = /([A-D])[.:](?=\s|$|\d|[a-zà-ỹ])/g;
-      const found = [];
+      let found = [];
       let lm;
       while ((lm = labelRe.exec(t))) found.push({ key: lm[1], letterStart: lm.index });
+      // Đơn vị đo đứng sau con số không phải nhãn phương án:
+      // "A. 4 A. B. 5 A." (4 ampe) hay "A.4A. B.5A." (không cách) —
+      // chữ A. phía sau số là đơn vị. Nhận nhầm thì khi phương án
+      // xếp 2/dòng, số "nhãn" vừa đúng số phương án còn thiếu nên
+      // bộ gán lại theo vị trí ở dưới cắt vỡ cả dòng (bạn báo
+      // 25/12/2026). Chỉ bỏ khi chữ cái đó trùng một nhãn khác
+      // trong dòng hoặc là phương án đã thu rồi — nhãn thật đứng
+      // sau nội dung kết thúc bằng số ("A. 4 B. 5") không trùng
+      // nhãn nào nên vẫn được giữ.
+      found = found.filter((f, i) => {
+        if (!/\d\s*$/.test(t.slice(0, f.letterStart))) return true;
+        const dup = found.some((g, j) => j !== i && g.key === f.key);
+        return !(dup || f.key in cur.options || KEYS.indexOf(f.key) < KEYS.indexOf(expect));
+      });
       // Nhãn A trần ở đầu dòng, thiếu dấu "." ("A <công thức> B. ..." —
       // đề Chuyên Phan Bội Châu 06/12/2026, Câu 1–2): chỉ nhận khi A
       // đứng ngay đầu dòng và nhãn đầu tiên tìm được là B.
