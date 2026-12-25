@@ -707,7 +707,7 @@ function renderQuestions() {
     </div>`).join('');
   document.getElementById('part3').innerHTML = disp.part3.map((q, d) => `
     <div class="q"><div class="qtext">Câu ${d + 1}. ${esc(q.question)}</div>${imgHtml(q)}
-    <input type="text" inputmode="decimal" name="p3_${d}" placeholder="Nhập đáp án (số)"></div>`).join('');
+    <div style="display:flex;gap:8px;align-items:stretch"><button type="button" class="btn secondary" data-neg="${d}" title="Đáp án âm" style="padding:0 16px;font-size:1.25rem;margin:4px 0 12px">−</button><input type="text" inputmode="decimal" name="p3_${d}" placeholder="Nhập đáp án (số, âm thì bấm −)" style="flex:1;margin:4px 0 12px"></div></div>`).join('');
   // Phần IV tự luận (chỉ hiện khi đề có phần này): mỗi câu một ô gõ bài làm
   // + nút chụp/chọn ảnh bài làm viết tay
   const p4card = document.getElementById('part4Card');
@@ -1065,6 +1065,19 @@ async function submitExam(auto = false, reason = '') {
 // Đồng thời ghi mốc lần cuối đánh đáp án cho cảnh báo để yên bài làm.
 document.getElementById('examForm').addEventListener('change', () => { lastAnswerAt = Date.now(); saveAttempt(); });
 document.getElementById('examForm').addEventListener('input', () => { lastAnswerAt = Date.now(); saveAttempt(); });
+// Nút − cạnh ô trả lời ngắn: bàn phím số trên điện thoại (inputmode
+// decimal) thường không có phím dấu trừ nên đáp án âm không gõ được
+// (bạn báo 25/12/2026). Bấm nút là thêm/bỏ dấu trừ ở đầu ô.
+document.getElementById('examForm').addEventListener('click', (ev) => {
+  const btn = ev.target.closest && ev.target.closest('button[data-neg]');
+  if (!btn) return;
+  const inp = document.querySelector(`input[name="p3_${btn.dataset.neg}"]`);
+  if (!inp) return;
+  const v = inp.value.trim().replace(/^−/, '-');
+  inp.value = v.startsWith('-') ? v.slice(1) : '-' + v;
+  inp.focus();
+  inp.dispatchEvent(new Event('input', { bubbles: true }));
+});
 
 document.getElementById('examForm').addEventListener('submit', (ev) => {
   ev.preventDefault();
