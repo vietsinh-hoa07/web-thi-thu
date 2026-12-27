@@ -883,9 +883,9 @@ function ktRender(){
     const others=btShuffle(PHRASES.filter(p=>p!==q.p&&p[0]!==q.p[0])).slice(0,3);
     const grid=btGrid(body,2);
     btShuffle([q.p,...others]).forEach(p=>{const b=document.createElement('button');
-      b.innerHTML='<div style="font-size:3rem">'+p[0]+'</div><div style="font-weight:800">'+p[2]+'</div>';
+      b.innerHTML='<div style="font-size:3rem">'+p[0]+'</div><div style="font-weight:800;font-size:1.1rem">'+p[1]+'</div>';
       b.onclick=()=>{grid.querySelectorAll('button').forEach(y=>y.disabled=true);
-        [...grid.children].forEach(y=>{if(y.textContent.includes(q.p[2]))y.classList.add('good');});
+        [...grid.children].forEach(y=>{if(y.textContent.includes(q.p[1]))y.classList.add('good');});
         if(p!==q.p)b.classList.add('bad');
         ktFinishQ(p===q.p,q.p[1]+' ('+q.p[2]+')',q.p[1]);};grid.appendChild(b);});
     setTimeout(()=>{if(kiemtraEl.style.display!=='none')speakSeq([[q.p[1],'en-US',0.85]]);},500);
