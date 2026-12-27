@@ -226,7 +226,11 @@ function spGrade(heardList){
     });
   });
   const status=document.getElementById('spStatus');
-  if(bestScore>=0.72){
+  const micBtn=document.getElementById('spMic');
+  micBtn.disabled=true; micBtn.style.opacity='0.45';
+  const unlock=()=>{if(!window.speechSynthesis||!speechSynthesis.speaking&&!speechSynthesis.pending){micBtn.disabled=false;micBtn.style.opacity='1';}else setTimeout(unlock,400);};
+  setTimeout(unlock,1200);
+  if(bestScore>=0.62){
     spStars++; document.getElementById('spStars').textContent='⭐ '+spStars;
     status.textContent='🎉 Đúng rồi! Bé đọc: '+spCard.dataset.word;
     speakSeq([['Đúng rồi! Giỏi quá!','vi-VN',1],[spCard.dataset.word,'en-US',0.85]]);
@@ -236,35 +240,48 @@ function spGrade(heardList){
     speakSeq([['Chưa đúng rồi. Nghe mẫu nhé!','vi-VN',1],[spCard.dataset.word,'en-US',0.6],['Bé đọc lại đi!','vi-VN',1]]);
   }
 }
+let spRec=null, spListening=false;
 document.getElementById('spMic').onclick=()=>{
+  if(spListening)return;
   if(!spCard)newSpeak();
   const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
   const status=document.getElementById('spStatus');
-  if(!SR){status.textContent='Máy/trình duyệt này chưa hỗ trợ thu âm nhận diện. Mở bằng Chrome trên điện thoại nhé.';return;}
-  try{speechSynthesis.cancel();}catch(e){}
-  const rec=new SR();
-  rec.lang='en-US'; rec.interimResults=true; rec.maxAlternatives=5; rec.continuous=false;
   const mic=document.getElementById('spMic');
-  mic.style.background='#f59e0b';
-  status.textContent='🎧 Đang nghe… bé nói đi!';
-  let done=false;
-  rec.onresult=e=>{
-    const alts=[];
-    for(const res of e.results)for(let i=0;i<res.length;i++)alts.push(res[i].transcript);
-    const last=e.results[e.results.length-1];
-    if(last&&last.isFinal&&!done){done=true;mic.style.background='#dc2626';spGrade(alts);}
-    else if(alts.length){status.textContent='🎧 Nghe thấy: '+alts[alts.length-1];
-      if(alts.some(a=>normTxt(a).split(' ').includes(normTxt(spCard.dataset.word)))){done=true;mic.style.background='#dc2626';try{rec.stop();}catch(e){}spGrade(alts);}}
-  };
-  rec.onerror=e=>{
-    mic.style.background='#dc2626';
-    if(e.error==='not-allowed'||e.error==='service-not-allowed')status.textContent='Chưa được cấp quyền micro. Bấm Cho phép khi máy hỏi nhé.';
-    else if(e.error==='no-speech')status.textContent='Chưa nghe thấy tiếng. Ấn micro nói lại nhé!';
-    else status.textContent='Thu âm chưa được ('+e.error+'). Ấn micro thử lại nhé!';
-  };
-  rec.onend=()=>{mic.style.background='#dc2626';if(!done)status.textContent='Chưa nghe rõ tiếng. Ấn micro, đưa máy gần miệng rồi nói lại nhé!';};
-  setTimeout(()=>{if(!done){try{rec.stop();}catch(e){}}},9000);
-  try{rec.start();}catch(e){status.textContent='Ấn micro thử lại nhé!';}
+  if(!SR){status.textContent='Máy/trình duyệt này chưa hỗ trợ thu âm nhận diện. Mở bằng Chrome trên điện thoại nhé.';return;}
+  // Tắt hẳn tiếng mẫu/khen trước, chờ loa im rồi mới mở micro,
+  // tránh micro thu tiếng máy đọc làm lần đọc sau khó nhận.
+  try{speechSynthesis.cancel();}catch(e){}
+  if(spRec){try{spRec.abort();}catch(e){} spRec=null;}
+  mic.disabled=true; mic.style.opacity='0.45'; mic.style.background='#f59e0b';
+  status.textContent='🎧 Chuẩn bị nghe…';
+  setTimeout(()=>{
+    const rec=new SR(); spRec=rec; spListening=true;
+    rec.lang='en-US'; rec.interimResults=true; rec.maxAlternatives=5; rec.continuous=false;
+    mic.disabled=false; mic.style.opacity='1';
+    status.textContent='🎧 Đang nghe… bé nói đi!';
+    let done=false, errShown=false;
+    const finish=()=>{spListening=false;mic.style.background='#dc2626';if(spRec===rec)spRec=null;};
+    rec.onresult=e=>{
+      const alts=[];
+      for(const res of e.results)for(let i=0;i<res.length;i++)alts.push(res[i].transcript);
+      const last=e.results[e.results.length-1];
+      if(done)return;
+      if(last&&last.isFinal){done=true;finish();spGrade(alts);}
+      else if(alts.length){status.textContent='🎧 Nghe thấy: '+alts[alts.length-1];
+        if(alts.some(a=>normTxt(a).split(' ').includes(normTxt(spCard.dataset.word)))){done=true;try{rec.stop();}catch(err){}finish();spGrade(alts);}}
+    };
+    rec.onerror=e=>{
+      if(e.error==='aborted')return;
+      errShown=true; finish();
+      if(e.error==='not-allowed'||e.error==='service-not-allowed')status.textContent='Chưa được cấp quyền micro. Bấm Cho phép khi máy hỏi nhé.';
+      else if(e.error==='no-speech')status.textContent='Chưa nghe thấy tiếng. Ấn micro nói lại nhé!';
+      else if(e.error==='network')status.textContent='Mạng yếu nên chưa nhận diện được. Ấn micro thử lại nhé!';
+      else status.textContent='Thu âm chưa được. Ấn micro thử lại nhé!';
+    };
+    rec.onend=()=>{const wasDone=done;finish();if(!wasDone&&!errShown)status.textContent='Chưa nghe rõ tiếng. Ấn micro, đưa máy gần miệng rồi nói lại nhé!';};
+    setTimeout(()=>{if(!done){try{rec.stop();}catch(e){}}},9000);
+    try{rec.start();}catch(e){finish();status.textContent='Ấn micro thử lại nhé!';}
+  },750);
 };
 // ===== Thêm bài mới: chụp ảnh -> AI đọc + tọa độ -> tự cắt =====
 const pwEl=document.getElementById('addPw');
