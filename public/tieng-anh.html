@@ -776,13 +776,14 @@ function ktStart(){
   ktRender();
 }
 function ktHead(title){
-  return '<div style="display:flex;justify-content:space-between;font-weight:900;color:#92400e"><span>Câu '+(ktIdx+1)+'/20</span><span>Điểm: '+ktScore.toFixed(1).replace('.',',')+'/10</span></div>'
+  return '<div style="display:flex;justify-content:space-between;font-weight:900;color:#92400e"><span>Câu '+(ktIdx+1)+'/20</span><span id="ktScoreEl">Điểm: '+ktScore.toFixed(1).replace('.',',')+'/10</span></div>'
    +'<div style="height:12px;background:#fde68a;border-radius:999px;margin:8px 0 14px"><div style="height:12px;width:'+(ktIdx/20*100)+'%;background:#f59e0b;border-radius:999px"></div></div>'
    +'<h3 style="margin:0 0 12px">'+title+'</h3><div id="ktBody"></div><div class="btMsg" id="ktMsg"></div>'
    +'<button id="ktNext" style="display:none;margin-top:14px;padding:14px 30px;border:none;border-radius:14px;background:#f59e0b;color:#fff;font-size:1.15rem;font-weight:900;cursor:pointer">Câu tiếp ▶</button>';
 }
 function ktFinishQ(correct,answerText,speakWord){
   if(correct)ktScore+=0.5;
+  const se=document.getElementById('ktScoreEl');if(se)se.textContent='Điểm: '+ktScore.toFixed(1).replace('.',',')+'/10';
   const msg=document.getElementById('ktMsg');
   msg.innerHTML=correct?'🎉 Đúng rồi! +0,5 điểm':'❌ Chưa đúng. Đáp án đúng là: <b>'+answerText+'</b>';
   msg.style.color=correct?'#15803d':'#dc2626';
