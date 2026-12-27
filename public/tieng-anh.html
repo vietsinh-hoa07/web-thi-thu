@@ -165,11 +165,21 @@ function showMode(m){cardsEl.style.display=m==='cards'?'':'none';quizEl.style.di
 tabCards.onclick=()=>showMode('cards');
 tabQuiz.onclick=()=>{showMode('quiz');newQuiz();};
 tabSpeak.onclick=()=>{showMode('speak');newSpeak();};
-let answer=null;
+let answer=null, quizQueue=[], quizPoolKey='', quizLastWord='';
 function newQuiz(){
   let all=[...document.querySelectorAll('.unitBox.open .card')]; if(all.length<4) all=[...document.querySelectorAll('.card')];
-  const opts=all.sort(()=>Math.random()-0.5).slice(0,4);
-  answer=opts[Math.floor(Math.random()*4)];
+  // Hỏi hết một lượt các ảnh rồi mới lặp lại, không trùng hai câu liên tiếp.
+  const key=all.map(c=>c.dataset.word).join('|');
+  if(key!==quizPoolKey){quizPoolKey=key;quizQueue=[];}
+  if(!quizQueue.length){
+    quizQueue=all.slice().sort(()=>Math.random()-0.5);
+    if(quizQueue.length>1&&quizQueue[quizQueue.length-1].dataset.word===quizLastWord){
+      const t=quizQueue[quizQueue.length-1];quizQueue[quizQueue.length-1]=quizQueue[0];quizQueue[0]=t;
+    }
+  }
+  answer=quizQueue.pop(); quizLastWord=answer.dataset.word;
+  const others=all.filter(c=>c!==answer).sort(()=>Math.random()-0.5).slice(0,3);
+  const opts=others.concat([answer]).sort(()=>Math.random()-0.5);
   document.getElementById('quizMsg').textContent='';
   document.getElementById('quizNext').style.display='none';
   const box=document.getElementById('quizOpts'); box.innerHTML='';
