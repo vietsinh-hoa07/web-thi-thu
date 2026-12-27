@@ -141,7 +141,7 @@ async function showPanel() {
   loadSubs();
   // Khôi phục đúng mục đang xem trước khi rời trang (mục Tài khoản giáo
   // viên chỉ dành cho quản trị).
-  if (savedTab && ((savedTab !== 'users' && savedTab !== 'english') || meCache.role === 'admin')) switchTab(savedTab);
+  if (savedTab && savedTab !== 'english' && (savedTab !== 'users' || meCache.role === 'admin')) switchTab(savedTab);
 }
 
 // ----- Tab: chuyển qua lại giữa Tải đề lên / Cài đặt đề / Các đề đang mở / Kết quả thi HS / Tài khoản giáo viên -----
