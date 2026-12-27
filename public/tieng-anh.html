@@ -806,7 +806,7 @@ function ktFinishQ(correct,answerText,speakWord){
     :[['Chưa đúng rồi. Đáp án đúng là','vi-VN',0.95],...(speakWord?[[speakWord,'en-US',0.85]]:[])]);
   const nx=document.getElementById('ktNext');nx.style.display='inline-block';
   nx.textContent=ktIdx>=19?'🏁 Xem kết quả':'Câu tiếp ▶';
-  nx.onclick=()=>{ktIdx++;if(ktIdx>=20)ktResult();else ktRender();};
+  nx.onclick=()=>{try{speechSynthesis.cancel();}catch(e){}ktIdx++;if(ktIdx>=20)ktResult();else ktRender();};
 }
 function ktResult(){
   const box=document.getElementById('ktBox');
