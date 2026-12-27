@@ -92,7 +92,7 @@ footer{padding:8px 16px 28px;color:#92400e;font-size:.95rem;text-align:center}
 <div style="background:#fff;border:2px solid #fde68a;border-radius:18px;padding:16px;margin-bottom:14px">
 <div style="font-size:1.2rem;font-weight:800">🎬 Luyện quay video bài tập về nhà</div>
 <div style="margin-top:8px;line-height:1.7">
-<b>Phần 1:</b> Hello teacher, my name is Minh. I'm three years old. Now, I will read my homework.<br>
+<b>Phần 1:</b> Hello teacher, my name is Cindy. I'm five years old. Now, I will read my homework.<br>
 <b>Phần 2:</b> Đọc từ vựng ở Thẻ học (Unit 1–4) và câu chuyện trang 11.<br>
 <b>Phần 3:</b> Thank you! Goodbye!</div>
 <button id="hwHear" style="margin-top:10px;padding:12px 20px;border:none;border-radius:14px;background:#16a34a;color:#fff;font-size:1.05rem;font-weight:800">🔊 Nghe cả bài mẫu</button>
@@ -320,11 +320,11 @@ const PHRASES=[
 ['🤝','Nice to meet you!','Rất vui được gặp bạn!'],
 ['🤝','Nice to meet you too!','Mình cũng rất vui được gặp bạn!'],
 ['🙋',"What's your name?",'Bạn tên gì?'],
-['😊','My name is Minh.','Mình tên là Minh.'],
+['😊','My name is Cindy.','Mình tên là Cindy.'],
 ['💪','How do you feel?','Bạn khỏe không?'],
 ['😄','I feel great!','Mình khỏe, cảm ơn!'],
 ['🎂','How old are you?','Bạn bao nhiêu tuổi?'],
-['3️⃣',"I'm three years old.",'Mình 3 tuổi.'],
+['5️⃣',"I'm five years old.",'Mình 5 tuổi.'],
 ['🐻','Can you see a bear?','Bạn có nhìn thấy con gấu không?'],
 ['👍','Yes, I can.','Vâng, mình có thấy.'],
 ['🙈',"No, I can't.",'Không, mình không thấy.'],
@@ -387,7 +387,7 @@ PHRASES.forEach(([emo,en,vi])=>{
   };
   phraseList.appendChild(d);
 });
-const HW="Hello teacher, my name is Minh. I'm three years old. Now, I will read my homework. Thank you! Goodbye!";
+const HW="Hello teacher, my name is Cindy. I'm five years old. Now, I will read my homework. Thank you! Goodbye!";
 document.getElementById('hwHear').onclick=()=>speak(HW,0.8);
 document.getElementById('hwSlow').onclick=()=>speak(HW,0.45);
 // ===== Thêm bài mới: chụp ảnh -> AI đọc + tọa độ -> tự cắt =====
