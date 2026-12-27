@@ -95,14 +95,14 @@ footer{padding:8px 16px 28px;color:#92400e;font-size:.95rem;text-align:center}
 </div>
 </div></div></div>
 <div id="quiz"><div class="qbox">
-<div style="font-size:1.15rem;font-weight:700">Nghe rồi chọn đúng hình nhé!</div>
+<div class="btLetters" id="quizUnits"></div><div style="font-size:1.15rem;font-weight:700">Nghe rồi chọn đúng hình nhé!</div>
 <button class="big" id="quizSpk">🔊</button>
 <div class="opts" id="quizOpts"></div>
 <div class="msg" id="quizMsg"></div>
 <button class="next" id="quizNext">Câu tiếp ▶</button>
 </div></div>
 <div id="speak" style="display:none;padding:12px"><div class="qbox" style="background:#fff;border-radius:18px;padding:18px;text-align:center;border:2px solid #fde68a">
-<div style="font-size:1.15rem;font-weight:700">Nhìn hình, ấn micro rồi đọc từ tiếng Anh nhé!</div>
+<div class="btLetters" id="spUnits"></div><div style="font-size:1.15rem;font-weight:700">Nhìn hình, ấn micro rồi đọc từ tiếng Anh nhé!</div>
 <div id="spStars" style="font-size:1.2rem;margin-top:6px">⭐ 0</div>
 <img id="spImg" alt="" style="width:100%;max-height:300px;object-fit:contain;background:#fff;border-radius:14px;margin-top:12px">
 <div id="spWord" style="font-size:2rem;font-weight:800;margin-top:8px"></div>
@@ -216,9 +216,24 @@ tabSpeak.onclick=()=>{showMode('speak');newSpeak();};
 tabPhrase.onclick=()=>showMode('phrase');
 tabBaiTap.onclick=()=>{showMode('baitap');btInit();};
 tabKiemTra.onclick=()=>{showMode('kiemtra');ktHome();};
+
+let qsUnits=[1,2,3,4];
+function qsPool(){let out=[];qsUnits.forEach(u=>{const box=document.querySelectorAll('.unitBox')[u-1];
+  if(box)out.push(...box.querySelectorAll('.card'));});return out.length?out:[...document.querySelectorAll('.card')];}
+function qsRenderPickers(){
+  [['quizUnits',()=>{quizQueue=[];newQuiz();}],['spUnits',()=>{spQueue=[];newSpeak();}]].forEach(([id,refresh])=>{
+    const wrap=document.getElementById(id);if(!wrap)return;wrap.innerHTML='';
+    [1,2,3,4,5,6,7,8].forEach(u=>{const b=document.createElement('button');b.textContent='Unit '+u;
+      if(qsUnits.includes(u))b.classList.add('on');
+      b.onclick=()=>{if(qsUnits.includes(u)){if(qsUnits.length===1)return;qsUnits=qsUnits.filter(x=>x!==u);}
+        else{qsUnits.push(u);qsUnits.sort();}
+        qsRenderPickers();refresh();};
+      wrap.appendChild(b);});});
+}
+qsRenderPickers();
 let answer=null, quizQueue=[], quizPoolKey='', quizLastWord='';
 function newQuiz(){try{speechSynthesis.cancel();}catch(e){}
-  let all=[...document.querySelectorAll('.unitBox.open .card')]; if(all.length<4) all=[...document.querySelectorAll('.card')];
+  let all=qsPool();
   // Hỏi hết một lượt các ảnh rồi mới lặp lại, không trùng hai câu liên tiếp.
   const key=all.map(c=>c.dataset.word).join('|');
   if(key!==quizPoolKey){quizPoolKey=key;quizQueue=[];}
@@ -249,11 +264,7 @@ document.getElementById('quizSpk').onclick=()=>{if(answer)speak(answer.dataset.w
 document.getElementById('quizNext').onclick=newQuiz;
 // ===== Đọc theo hình: bé nói, web thu âm chấm =====
 let spCard=null, spStars=0, spQueue=[], spAttempts=0;
-function spPool(){
-  let all=[...document.querySelectorAll('.unitBox.open .card')];
-  if(all.length<4) all=[...document.querySelectorAll('.card')];
-  return all;
-}
+function spPool(){return qsPool();}
 function newSpeak(){try{speechSynthesis.cancel();}catch(e){}
   const pool=spPool();
   if(!spQueue.length) spQueue=pool.slice().sort(()=>Math.random()-0.5);
