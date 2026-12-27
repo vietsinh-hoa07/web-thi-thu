@@ -501,7 +501,8 @@ document.getElementById('btnSave').onclick=async()=>{
 
 // ===== Bài tập theo unit như sách: A chọn chữ thiếu, B chạm hình đúng chữ, C đánh dấu ✓ =====
 const BT_UNITS=[['A','B','C'],['D','E','F'],['G','H','I'],['J','K','L'],['M','N','O'],['P','Q','R'],['S','T','U','V'],['W','X','Y','Z']];
-let btUnit=2, btStarCount=0, btQueueA=[], btDoneB=0, btInitDone=false;
+let btUnit=2, btStarCount=0, btQueueA=[], btDoneB=0, btInitDone=false, btLetterQueues={};
+function btNextLetter(key){if(!btLetterQueues[key]||!btLetterQueues[key].length)btLetterQueues[key]=btShuffle(BT_UNITS[btUnit-1]);return btLetterQueues[key].pop();}
 function btUnitCards(u){const box=document.querySelectorAll('.unitBox')[u-1];if(!box)return[];
   return [...box.querySelectorAll('.card')].map(c=>({word:c.dataset.word,img:c.querySelector('img').src,vi:(c.querySelector('.vi')||{}).textContent||''})).filter(x=>x.word&&x.img);}
 function btLetterOf(w){return /x$/i.test(w)&&btUnit===8?'X':w[0].toUpperCase();}
@@ -511,7 +512,7 @@ function btInit(){
   if(!btInitDone){btInitDone=true;
     const box=document.getElementById('btLetters');
     BT_UNITS.forEach((ls,i)=>{const b=document.createElement('button');b.textContent='Unit '+(i+1);b.dataset.u=i+1;
-      b.onclick=()=>{btUnit=i+1;btQueueA=[];btRender();};box.appendChild(b);});
+      b.onclick=()=>{btUnit=i+1;btQueueA=[];btLetterQueues={};btRender();};box.appendChild(b);});
   }
   btRender();
 }
@@ -544,7 +545,7 @@ function btRenderA(){
 }
 function btRenderB(){
   const words=btUnitCards(btUnit), letters=BT_UNITS[btUnit-1];
-  const L=letters[Math.floor(Math.random()*letters.length)];
+  const L=btNextLetter('B');
   document.getElementById('btLetterB').textContent=L+L.toLowerCase();
   const good=words.filter(x=>btLetterOf(x.word)===L);
   const bad=btShuffle(words.filter(x=>btLetterOf(x.word)!==L)).slice(0,2);
@@ -573,7 +574,7 @@ function btRenderC(){
   const words=btUnitCards(btUnit), letters=BT_UNITS[btUnit-1];
   const body=document.getElementById('btBodyC'), title=document.getElementById('btTitleC');
   body.innerHTML='';document.getElementById('btMsgC').textContent='';
-  const L=letters[Math.floor(Math.random()*letters.length)];
+  const L=btNextLetter('C');
   const good=words.filter(x=>btLetterOf(x.word)===L), bads=words.filter(x=>btLetterOf(x.word)!==L);
   if(btUnit===1){ // Nghe và chạm hình
     title.textContent='C. Nghe rồi chạm đúng hình 🔊';
@@ -652,7 +653,7 @@ function btRenderD(){
   const words=btUnitCards(btUnit), letters=BT_UNITS[btUnit-1];
   const body=document.getElementById('btBodyD'), title=document.getElementById('btTitleD');
   body.innerHTML='';document.getElementById('btMsgD').textContent='';
-  const L=letters[Math.floor(Math.random()*letters.length)];
+  const L=btNextLetter('D');
   const good=words.filter(x=>btLetterOf(x.word)===L), bads=words.filter(x=>btLetterOf(x.word)!==L);
   if(btUnit<=2){ // Hình dạng ○□△
     const shapes=['○','□','△','☆'];
