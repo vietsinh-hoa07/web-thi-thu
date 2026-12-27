@@ -120,6 +120,7 @@ async function showPanel() {
     $('usersCard').style.display = 'block';
     $('userListCard').style.display = 'block';
     $('usageBar').style.display = 'block';
+    if ($('tabBtnEnglish')) $('tabBtnEnglish').style.display = '';
     loadUsers();
   } else {
     $('usersCard').style.display = 'none';
@@ -140,14 +141,14 @@ async function showPanel() {
   loadSubs();
   // Khôi phục đúng mục đang xem trước khi rời trang (mục Tài khoản giáo
   // viên chỉ dành cho quản trị).
-  if (savedTab && (savedTab !== 'users' || meCache.role === 'admin')) switchTab(savedTab);
+  if (savedTab && ((savedTab !== 'users' && savedTab !== 'english') || meCache.role === 'admin')) switchTab(savedTab);
 }
 
 // ----- Tab: chuyển qua lại giữa Tải đề lên / Cài đặt đề / Các đề đang mở / Kết quả thi HS / Tài khoản giáo viên -----
 // Chỉ ẩn/hiện, không tải lại dữ liệu nên trạng thái đang mở (bài nộp, form...) được giữ nguyên.
 window.switchTab = (name) => {
-  const panels = { upload: $('tabUpload'), settings: $('tabSettings'), results: $('tabResults'), stats: $('tabStats'), matrix: $('tabMatrix'), accounts: $('tabAccounts'), shuffle: $('tabShuffle'), bank: $('tabBank') };
-  const btns = { upload: $('tabBtnUpload'), settings: $('tabBtnSettings'), results: $('tabBtnResults'), stats: $('tabBtnStats'), matrix: $('tabBtnMatrix'), accounts: $('tabBtnAccounts'), shuffle: $('tabBtnShuffle'), bank: $('tabBtnBank') };
+  const panels = { upload: $('tabUpload'), settings: $('tabSettings'), results: $('tabResults'), stats: $('tabStats'), matrix: $('tabMatrix'), accounts: $('tabAccounts'), shuffle: $('tabShuffle'), bank: $('tabBank'), english: $('tabEnglish') };
+  const btns = { upload: $('tabBtnUpload'), settings: $('tabBtnSettings'), results: $('tabBtnResults'), stats: $('tabBtnStats'), matrix: $('tabBtnMatrix'), accounts: $('tabBtnAccounts'), shuffle: $('tabBtnShuffle'), bank: $('tabBtnBank'), english: $('tabBtnEnglish') };
   if (!panels[name]) name = 'upload';
   for (const k of Object.keys(panels)) {
     panels[k].style.display = k === name ? 'block' : 'none';
@@ -161,6 +162,7 @@ window.switchTab = (name) => {
   if (name === 'accounts') loadStudentCodes();
   if (name === 'results') loadSubs();
   if (name === 'bank') loadQBank();
+  if (name === 'english') { const f = $('englishFrame'); if (f && !f.src) f.src = '/tieng-anh'; }
   // Thanh nổi thống kê sử dụng: hiện thống nhất ở mọi tab (chỉ quản trị).
   if (meCache && meCache.role === 'admin') $('usageBar').style.display = 'block';
   };
