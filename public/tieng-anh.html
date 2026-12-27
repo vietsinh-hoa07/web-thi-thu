@@ -910,20 +910,29 @@ function ktRender(){
       setTimeout(()=>{
         const rec=new SR();rec.lang='en-US';rec.interimResults=true;rec.maxAlternatives=5;
         let got=false;
-        rec.onresult=e=>{if(got||done)return;
-          const last=e.results[e.results.length-1];if(!last||!last.isFinal)return;
-          got=true;tries++;
-          const alts=[];for(const r of e.results)for(let i=0;i<r.length;i++)alts.push(normTxt(r[i].transcript));
-          const target=normTxt(q.w.word);
+        const target=normTxt(q.w.word);
+        const grade=alts=>{
+          if(got||done)return;got=true;tries++;
           const ok=alts.some(a=>a===target||a.split(' ').includes(target)||(a&&a[0]===target[0]&&Math.abs(a.length-target.length)<=2));
           mic.style.background='#dc2626';
           if(ok){done=true;skip.disabled=true;ktFinishQ(true,q.w.word,q.w.word);}
           else if(tries>=2){done=true;skip.disabled=true;ktFinishQ(false,q.w.word,q.w.word);}
           else{mic.disabled=false;status.textContent='Chưa đúng, bé đọc lại lần nữa nhé!';speakSeq([['Chưa đúng rồi. Bé đọc lại nhé!','vi-VN',0.95]]);}
         };
-        rec.onerror=()=>{mic.disabled=false;mic.style.background='#dc2626';status.textContent='Chưa nghe thấy. Ấn micro nói lại nhé!';};
-        rec.onend=()=>{if(!done&&mic.disabled&&tries<2){mic.disabled=false;mic.style.background='#dc2626';}};
-        try{rec.start();}catch(e){mic.disabled=false;mic.style.background='#dc2626';}
+        rec.onresult=e=>{if(got||done)return;
+          const alts=[];for(const r of e.results)for(let i=0;i<r.length;i++)alts.push(normTxt(r[i].transcript));
+          const heard=alts.filter(Boolean)[0];
+          if(heard)status.textContent='🎧 Nghe như: "'+heard+'"';
+          const last=e.results[e.results.length-1];
+          const interimOk=alts.some(a=>a===target||a.split(' ').includes(target));
+          if(interimOk||(last&&last.isFinal))grade(alts);
+        };
+        rec.onerror=e=>{if(got||done)return;mic.disabled=false;mic.style.background='#dc2626';
+          status.textContent=e.error==='no-speech'?'Chưa nghe thấy tiếng. Ấn micro nói lại nhé!':'Thu âm chưa được. Ấn micro thử lại nhé!';};
+        rec.onend=()=>{if(!got&&!done){mic.disabled=false;mic.style.background='#dc2626';
+          if(status.textContent.indexOf('Đang nghe')===0)status.textContent='Chưa nghe rõ. Ấn micro đọc lại nhé!';}};
+        try{rec.start();}catch(e){mic.disabled=false;mic.style.background='#dc2626';status.textContent='Ấn micro thử lại nhé!';}
+        setTimeout(()=>{try{rec.stop();}catch(e){}},9000);
       },700);
     };
   }
