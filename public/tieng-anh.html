@@ -117,8 +117,8 @@ function speakSeq(parts){
 document.addEventListener('click',e=>{
   const card=e.target.closest('.card'); if(!card) return;
   const w=card.dataset.word; if(!w) return;
-  if(e.target.closest('.slow')) speak(w,0.5);
-  else if(e.target.closest('.spk')||e.target.tagName==='IMG') speak(w,0.85);
+  if(e.target.closest('.slow')) speak(w,0.32);
+  else if(e.target.closest('.spk')||e.target.tagName==='IMG') speak(w,0.92);
 });
 function cardHTML(c){
   const d=document.createElement('div'); d.className='card'; d.dataset.word=c.word;
