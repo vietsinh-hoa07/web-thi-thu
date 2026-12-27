@@ -6198,6 +6198,9 @@ const handler = async (req, res) => {
     if (req.method === 'GET' && p === '/admin') return serveFile(res, path.join(PUBLIC_DIR, 'admin.html'));
     if (req.method === 'GET' && p === '/register') return serveFile(res, path.join(PUBLIC_DIR, 'register.html'));
     if (req.method === 'GET' && p === '/de-cua-em') return serveFile(res, path.join(PUBLIC_DIR, 'student.html'));
+    // Tab tiếng Anh cho bé (27/12/2026): thẻ hình cắt từ tờ báo bài,
+    // bấm loa đọc chuẩn bằng giọng máy, kèm luyện nghe chọn hình.
+    if (req.method === 'GET' && p === '/tieng-anh') return serveFile(res, path.join(PUBLIC_DIR, 'tieng-anh.html'));
     const thiMatch = p.match(/^\/thi\/([a-z0-9-]+)$/i);
     if (req.method === 'GET' && thiMatch) return serveFile(res, path.join(PUBLIC_DIR, 'exam.html'));
     // Trang XEM TRƯỚC riêng cho giáo viên (tách khỏi trang làm bài của học
