@@ -71,6 +71,7 @@ footer{padding:8px 16px 28px;color:#92400e;font-size:.95rem;text-align:center}
 .card{position:relative}
 .card.learned{outline:3px solid #22c55e}
 .card.learned::after{content:'✓';position:absolute;top:6px;right:6px;background:#16a34a;color:#fff;width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:1rem}
+#btLetterB{font-size:1.7em;color:#dc2626;font-weight:900}
 </style></head><body>
 <div style="padding:0 12px 12px"><a href="https://elt.oup.com/student/oxfordphonicsworld/level01/?cc=vn&selLanguage=vi" target="_blank" rel="noopener" style="display:block;text-align:center;padding:14px;border-radius:14px;background:#1d4ed8;color:#fff;font-size:1.1rem;font-weight:800;text-decoration:none">📺 Oxford Phonics World Level 1: xem video, từ điển hình, bài hát</a></div>
 <div class="tabs"><button id="tabCards" class="on">🃏 Thẻ học</button><button id="tabQuiz">🎧 Nghe chọn hình</button><button id="tabSpeak">🎤 Đọc theo hình</button><button id="tabPhrase">💬 Mẫu câu</button><button id="tabBaiTap">🎨 Bài tập chữ cái</button><button id="tabKiemTra">📝 Kiểm tra</button></div>
@@ -631,7 +632,7 @@ function btRenderC(){
       else btWrong(b,x);};grid.appendChild(b);});
     setTimeout(()=>{if(baitapEl.style.display!=='none')speakSeq([[g.word,'en-US',0.85]]);},500);
   }else if(btUnit===2){ // Đánh dấu ✓ cặp hình
-    title.textContent='C. Hình nào bắt đầu bằng chữ '+L+L.toLowerCase()+'? Chạm đánh dấu ✓';
+    title.innerHTML='C. Hình nào bắt đầu bằng chữ <span style="font-size:1.7em;color:#dc2626;font-weight:900">'+L+L.toLowerCase()+'</span>? Chạm đánh dấu ✓';
     const g=good[Math.floor(Math.random()*good.length)], bad=btShuffle(bads)[0];
     const grid=btGrid(body,2);
     btShuffle([g,bad]).forEach(x=>{const b=btImgBtn(x,'130px');
@@ -640,7 +641,7 @@ function btRenderC(){
           grid.querySelectorAll('button').forEach(y=>y.disabled=true);btWin('btMsgC','Đúng rồi! '+g.word,g.word,btRenderC);}
         else{tick.textContent='✗';tick.style.color='#dc2626';btWrong(b,x);}};grid.appendChild(b);});
   }else if(btUnit===3||btUnit===6){ // Hình nào khác nhóm / không bắt đầu bằng chữ
-    title.textContent=btUnit===3?'C. Hình nào khác nhóm? Chạm hình đó':'C. Hình nào KHÔNG bắt đầu bằng chữ '+L+L.toLowerCase()+'?';
+    title.innerHTML=btUnit===3?'C. Hình nào khác nhóm? Chạm hình đó':'C. Hình nào KHÔNG bắt đầu bằng chữ <span style="font-size:1.7em;color:#dc2626;font-weight:900">'+L+L.toLowerCase()+'</span>?';
     const odd=btShuffle(bads)[0];
     const items=btShuffle([...btShuffle(good).slice(0,3),odd]);
     const grid=btGrid(body,2);
@@ -648,7 +649,7 @@ function btRenderC(){
       if(x===odd){b.classList.add('good');grid.querySelectorAll('button').forEach(y=>y.disabled=true);btWin('btMsgC','Đúng rồi! '+odd.word,odd.word,btRenderC);}
       else btWrong(b,x);};grid.appendChild(b);});
   }else if(btUnit===4){ // Chạm hai hình cùng chữ đầu
-    title.textContent='C. Chạm hai hình cùng chữ đầu '+L+L.toLowerCase();
+    title.innerHTML='C. Chạm hai hình cùng chữ đầu <span style="font-size:1.7em;color:#dc2626;font-weight:900">'+L+L.toLowerCase()+'</span>';
     const items=btShuffle([...btShuffle(good).slice(0,2),...btShuffle(bads).slice(0,4)]);
     let found=0;const grid=btGrid(body,3);
     items.forEach(x=>{const b=btImgBtn(x,'90px');b.onclick=()=>{if(b.classList.contains('good'))return;
@@ -688,7 +689,7 @@ function btRenderC(){
         else btWrong(b,x);};grid.appendChild(b);});
     setTimeout(()=>{if(baitapEl.style.display!=='none')say();},500);
   }else{ // Unit 8: chữ cuối x
-    title.textContent='C. Chạm hình kết thúc bằng chữ x';
+    title.innerHTML='C. Chạm hình kết thúc bằng chữ <span style="font-size:1.7em;color:#dc2626;font-weight:900">x</span>';
     const gx=words.filter(x=>/x$/i.test(x.word)), bx=words.filter(x=>!/x$/i.test(x.word));
     const items=btShuffle([...btShuffle(gx).slice(0,2),...btShuffle(bx).slice(0,4)]);
     let found=0;const grid=btGrid(body,3);
@@ -717,7 +718,7 @@ function btRenderD(){
           btWin('btMsgD','Đúng rồi! '+Lw+Lw.toLowerCase()+', '+w.word,w.word,btRenderD);}
         else btWrong(b,null);};opts.appendChild(b);});
   }else if(btUnit===3){ // Tô màu ô chữ
-    title.textContent='D. Tô màu ô chứa chữ '+L+' / '+L.toLowerCase();
+    title.innerHTML='D. Tô màu ô chứa chữ <span style="font-size:1.7em;color:#dc2626;font-weight:900">'+L+' / '+L.toLowerCase()+'</span>';
     const colors=['#fca5a5','#fdba74','#fde047','#86efac'];
     const cells=btShuffle([L,L,L.toLowerCase(),L.toLowerCase(),
       ...btShuffle('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'.split('').filter(x=>x.toUpperCase()!==L)).slice(0,8)]);
@@ -728,7 +729,7 @@ function btRenderD(){
           if(done>=4)btWin('btMsgD','Tô xong rồi! Đẹp quá!',null,btRenderD);}
         else btWrong(b,null);};grid.appendChild(b);});
   }else if(btUnit===4){ // Ghép chữ hoa - chữ thường
-    title.textContent='D. Chạm chữ thường của chữ '+L;
+    title.innerHTML='D. Chạm chữ thường của chữ <span style="font-size:1.7em;color:#dc2626;font-weight:900">'+L+'</span>';
     const big=document.createElement('div');big.textContent=L;
     big.style.cssText='font-size:4rem;font-weight:900;color:#92400e';body.appendChild(big);
     const opts=document.createElement('div');opts.className='btOpts';body.appendChild(opts);
@@ -762,7 +763,7 @@ function btRenderD(){
         else btWrong(b,x);};grid.appendChild(b);});
     setTimeout(()=>{if(baitapEl.style.display!=='none')speakSeq([[L,'en-US',0.7]]);},500);
   }else if(btUnit===7){ // Tìm chữ ẩn
-    title.textContent='D. Tìm và chạm hết chữ '+L+' / '+L.toLowerCase();
+    title.innerHTML='D. Tìm và chạm hết chữ <span style="font-size:1.7em;color:#dc2626;font-weight:900">'+L+' / '+L.toLowerCase()+'</span>';
     const cells=btShuffle([L,L.toLowerCase(),L.toLowerCase(),
       ...btShuffle('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'.split('').filter(x=>x.toUpperCase()!==L)).slice(0,9)]);
     let done=0;const grid=document.createElement('div');grid.className='btCells';body.appendChild(grid);
