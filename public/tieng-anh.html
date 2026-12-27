@@ -747,6 +747,14 @@ function btRenderD(){
   }
 }
 
+
+function beepListen(){try{const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;
+  const ctx=beepListen.ctx||(beepListen.ctx=new AC());if(ctx.state==='suspended')ctx.resume();
+  [880,1320].forEach((fr,i)=>{const o=ctx.createOscillator(),g=ctx.createGain();
+    o.type='sine';o.frequency.value=fr;g.gain.setValueAtTime(0.18,ctx.currentTime+i*0.16);
+    g.gain.exponentialRampToValueAtTime(0.001,ctx.currentTime+i*0.16+0.15);
+    o.connect(g);g.connect(ctx.destination);o.start(ctx.currentTime+i*0.16);o.stop(ctx.currentTime+i*0.16+0.16);});
+}catch(e){}}
 // ===== Kiểm tra tổng hợp 20 câu, 10 điểm =====
 let ktQs=[],ktIdx=0,ktScore=0,ktScope='1-4';
 function ktWords(){const units=ktScope==='all'?[1,2,3,4,5,6,7,8]:ktScope==='1-4'?[1,2,3,4]:[+ktScope];
@@ -931,7 +939,7 @@ function ktRender(){
           status.textContent=e.error==='no-speech'?'Chưa nghe thấy tiếng. Ấn micro nói lại nhé!':'Thu âm chưa được. Ấn micro thử lại nhé!';};
         rec.onend=()=>{if(!got&&!done){mic.disabled=false;mic.style.background='#dc2626';
           if(status.textContent.indexOf('Đang nghe')===0)status.textContent='Chưa nghe rõ. Ấn micro đọc lại nhé!';}};
-        try{rec.start();}catch(e){mic.disabled=false;mic.style.background='#dc2626';status.textContent='Ấn micro thử lại nhé!';}
+        beepListen();setTimeout(()=>{try{rec.start();}catch(e){mic.disabled=false;mic.style.background='#dc2626';status.textContent='Ấn micro thử lại nhé!';}},400);
         setTimeout(()=>{try{rec.stop();}catch(e){}},9000);
       },700);
     };
