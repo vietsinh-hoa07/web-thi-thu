@@ -253,7 +253,8 @@ document.getElementById('spMic').onclick=()=>{
     for(const res of e.results)for(let i=0;i<res.length;i++)alts.push(res[i].transcript);
     const last=e.results[e.results.length-1];
     if(last&&last.isFinal&&!done){done=true;mic.style.background='#dc2626';spGrade(alts);}
-    else if(alts.length)status.textContent='🎧 Nghe thấy: '+alts[alts.length-1];
+    else if(alts.length){status.textContent='🎧 Nghe thấy: '+alts[alts.length-1];
+      if(alts.some(a=>normTxt(a).split(' ').includes(normTxt(spCard.dataset.word)))){done=true;mic.style.background='#dc2626';try{rec.stop();}catch(e){}spGrade(alts);}}
   };
   rec.onerror=e=>{
     mic.style.background='#dc2626';
@@ -261,7 +262,8 @@ document.getElementById('spMic').onclick=()=>{
     else if(e.error==='no-speech')status.textContent='Chưa nghe thấy tiếng. Ấn micro nói lại nhé!';
     else status.textContent='Thu âm chưa được ('+e.error+'). Ấn micro thử lại nhé!';
   };
-  rec.onend=()=>{mic.style.background='#dc2626';};
+  rec.onend=()=>{mic.style.background='#dc2626';if(!done)status.textContent='Chưa nghe rõ tiếng. Ấn micro, đưa máy gần miệng rồi nói lại nhé!';};
+  setTimeout(()=>{if(!done){try{rec.stop();}catch(e){}}},9000);
   try{rec.start();}catch(e){status.textContent='Ấn micro thử lại nhé!';}
 };
 // ===== Thêm bài mới: chụp ảnh -> AI đọc + tọa độ -> tự cắt =====
