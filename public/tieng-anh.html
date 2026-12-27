@@ -346,7 +346,7 @@ document.getElementById('spMic').onclick=()=>{
     };
     rec.onend=()=>{const wasDone=done;finish();if(!wasDone&&!errShown)status.textContent='Chưa nghe rõ tiếng. Ấn micro, đưa máy gần miệng rồi nói lại nhé!';};
     setTimeout(()=>{if(!done){try{rec.stop();}catch(e){}}},9000);
-    try{rec.start();}catch(e){finish();status.textContent='Ấn micro thử lại nhé!';}
+    beepListen();setTimeout(()=>{try{rec.start();}catch(e){finish();status.textContent='Ấn micro thử lại nhé!';}},400);
   },750);
 };
 // ===== Mẫu câu (mục 2) + luyện quay video (mục 3) =====
@@ -418,7 +418,7 @@ PHRASES.forEach(([emo,en,vi])=>{
       rec.onerror=e=>{btn.disabled=false;btn.style.background='#dc2626';
         msg.textContent=e.error==='no-speech'?'Chưa nghe thấy tiếng. Ấn Bé đọc nói lại nhé!':'Thu âm chưa được. Ấn Bé đọc thử lại nhé!';};
       rec.onend=()=>{btn.disabled=false;if(btn.style.background!=='rgb(220, 38, 38)')btn.style.background='#dc2626';};
-      try{rec.start();}catch(e){btn.disabled=false;btn.style.background='#dc2626';}
+      beepListen();setTimeout(()=>{try{rec.start();}catch(e){btn.disabled=false;btn.style.background='#dc2626';}},400);
     },700);
   };
   phraseList.appendChild(d);
