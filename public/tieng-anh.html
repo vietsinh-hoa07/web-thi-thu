@@ -756,21 +756,20 @@ function beepListen(){try{const AC=window.AudioContext||window.webkitAudioContex
     o.connect(g);g.connect(ctx.destination);o.start(ctx.currentTime+i*0.16);o.stop(ctx.currentTime+i*0.16+0.16);});
 }catch(e){}}
 // ===== Kiểm tra tổng hợp 20 câu, 10 điểm =====
-let ktQs=[],ktIdx=0,ktScore=0,ktScope='1-4';
-function ktWords(){const units=ktScope==='all'?[1,2,3,4,5,6,7,8]:ktScope==='1-4'?[1,2,3,4]:[+ktScope];
+let ktQs=[],ktIdx=0,ktScore=0,ktUnits=[1,2,3,4];
+function ktWords(){const units=ktUnits.length?ktUnits:[1];
   let out=[];units.forEach(u=>btUnitCards(u).forEach(w=>out.push({...w,unit:u})));return out;}
 function ktLetter(w){return /x$/i.test(w.word)&&w.unit===8?'X':w.word[0].toUpperCase();}
 function ktHome(){
   const box=document.getElementById('ktBox');
   box.innerHTML='<div style="font-size:1.4rem;font-weight:900;color:#92400e">📝 Bài kiểm tra của bé</div>'
-   +'<div style="margin:10px 0;line-height:1.7">20 câu hỏi bốc từ tất cả các phần: nghe chọn hình, chữ cái còn thiếu, chạm hình đúng chữ, đánh dấu ✓, mẫu câu và đọc theo hình.<br>Mỗi câu <b>0,5 điểm</b>, tổng <b>10 điểm</b>. Sai không được điểm câu đó và máy hiện luôn đáp án đúng.</div>'
-   +'<div style="font-weight:900;margin:12px 0 6px">Chọn phạm vi kiểm tra:</div><div class="btLetters" id="ktScopes"></div>'
+   +'<div style="font-weight:900;margin:16px 0 6px">Phạm vi kiểm tra (chọn nhiều unit):</div><div class="btLetters" id="ktScopes"></div>'
    +'<button id="ktStart" style="margin-top:16px;padding:16px 34px;border:none;border-radius:16px;background:#16a34a;color:#fff;font-size:1.25rem;font-weight:900;cursor:pointer">▶ Bắt đầu kiểm tra</button>';
-  const scopes=[['1-4','Unit 1–4'],['all','Tất cả Unit 1–8'],['1','Unit 1'],['2','Unit 2'],['3','Unit 3'],['4','Unit 4'],['5','Unit 5'],['6','Unit 6'],['7','Unit 7'],['8','Unit 8']];
   const wrap=document.getElementById('ktScopes');
-  scopes.forEach(([v,label])=>{const b=document.createElement('button');b.textContent=label;
-    if(v===ktScope)b.classList.add('on');
-    b.onclick=()=>{ktScope=v;wrap.querySelectorAll('button').forEach(x=>x.classList.remove('on'));b.classList.add('on');};
+  [1,2,3,4,5,6,7,8].forEach(u=>{const b=document.createElement('button');b.textContent='Unit '+u;
+    if(ktUnits.includes(u))b.classList.add('on');
+    b.onclick=()=>{if(ktUnits.includes(u)){if(ktUnits.length===1)return;ktUnits=ktUnits.filter(x=>x!==u);b.classList.remove('on');}
+      else{ktUnits.push(u);ktUnits.sort();b.classList.add('on');}};
     wrap.appendChild(b);});
   document.getElementById('ktStart').onclick=ktStart;
 }
@@ -782,7 +781,7 @@ function ktStart(){
   ktQs=btShuffle(specs).map(type=>{
     if(type==='phrase'){const p=PHRASES[Math.floor(Math.random()*PHRASES.length)];return{type,p};}
     if(type==='letter'||type==='tick'||type==='count'||type==='odd'){
-      const units=ktScope==='all'?[1,2,3,4,5,6,7,8]:ktScope==='1-4'?[1,2,3,4]:[+ktScope];
+      const units=ktUnits.length?ktUnits:[1];
       const u=units[Math.floor(Math.random()*units.length)];
       const letters=BT_UNITS[u-1],L=letters[Math.floor(Math.random()*letters.length)];
       return{type,unit:u,L};}
