@@ -783,7 +783,7 @@ function ktStart(){
   ktRender();
 }
 function ktHead(title){
-  return '<div style="display:flex;justify-content:space-between;font-weight:900;color:#92400e"><span>Câu '+(ktIdx+1)+'/20</span><span id="ktScoreEl">Điểm: '+ktScore.toFixed(1).replace('.',',')+'/10</span></div>'
+  return '<div style="display:flex;justify-content:space-between;font-weight:900;color:#92400e"><span>Câu '+(ktIdx+1)+'/20</span><span id="ktScoreEl" style="color:#dc2626;font-size:1.15em">Điểm: '+ktScore.toFixed(1).replace('.',',')+'/10</span></div>'
    +'<div style="height:14px;background:#e5e7eb;border-radius:999px;margin:8px 0 14px"><div style="height:14px;width:'+(ktIdx/20*100)+'%;background:#16a34a;border-radius:999px"></div></div>'
    +'<h3 style="margin:0 0 12px">'+title+'</h3><div id="ktBody"></div><div class="btMsg" id="ktMsg"></div>'
    +'<button id="ktNext" style="display:none;margin-top:14px;padding:14px 30px;border:none;border-radius:14px;background:#f59e0b;color:#fff;font-size:1.15rem;font-weight:900;cursor:pointer">Câu tiếp ▶</button>';
