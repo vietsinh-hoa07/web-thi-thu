@@ -615,17 +615,26 @@ function btRenderC(){
       if(good.includes(x)){b.classList.add('good');found++;speakSeq([[x.word,'en-US',0.85]]);
         if(found>=2)btWin('btMsgC','Giỏi quá! Hai hình chữ '+L+'!',null,btRenderC);}
       else btWrong(b,x);};grid.appendChild(b);});
-  }else if(btUnit===5){ // Đếm hình
-    title.textContent='C. Có mấy hình bắt đầu bằng chữ '+L+L.toLowerCase()+'?';
+  }else if(btUnit===5){ // Chạm hết hình bắt đầu bằng chữ
+    title.innerHTML='C. Chạm hết hình bắt đầu bằng chữ <span style="font-size:1.7em;color:#dc2626">'+L+L.toLowerCase()+'</span>';
     const nGood=2+Math.floor(Math.random()*3);
     const items=btShuffle([...btShuffle(good).slice(0,nGood),...btShuffle(bads).slice(0,6-nGood)]);
-    const grid=btGrid(body,3);
-    items.forEach(x=>{const b=btImgBtn(x,'90px');b.onclick=()=>speakSeq([[x.word,'en-US',0.85]]);grid.appendChild(b);});
-    const opts=document.createElement('div');opts.className='btOpts';body.appendChild(opts);
-    btShuffle([nGood,nGood===2?3:2,nGood===4?3:4]).forEach(n=>{const b=document.createElement('button');b.textContent=n;
-      b.onclick=()=>{if(n===nGood){b.classList.add('good');opts.querySelectorAll('button').forEach(y=>y.disabled=true);
-          btWin('btMsgC','Đúng rồi! Có '+nGood+' hình chữ '+L+'!',null,btRenderC);}
-        else btWrong(b,null);};opts.appendChild(b);});
+    const hear=document.createElement('button');hear.textContent='🔊 Nghe câu hỏi';
+    hear.style.cssText='font-size:1.1rem;font-weight:900;padding:10px 20px;border:none;border-radius:999px;background:#16a34a;color:#fff;cursor:pointer;margin-bottom:10px';
+    hear.onclick=()=>speakSeq([['Bé chạm hết các hình bắt đầu bằng chữ','vi-VN',0.95],[L,'en-US',0.7]]);
+    body.appendChild(hear);
+    const grid=btGrid(body,3);const sel=new Set();
+    items.forEach(x=>{const b=btImgBtn(x,'90px');b.onclick=()=>{
+      if(sel.has(x)){sel.delete(x);b.classList.remove('good');}
+      else{sel.add(x);b.classList.add('good');speakSeq([[x.word,'en-US',0.85]]);}};grid.appendChild(b);});
+    const done=document.createElement('button');done.textContent='✔ Xong';
+    done.style.cssText='margin-top:12px;padding:14px 34px;border:none;border-radius:14px;background:#f59e0b;color:#fff;font-size:1.2rem;font-weight:900;cursor:pointer';
+    done.onclick=()=>{const ok=sel.size===nGood&&[...sel].every(x=>good.includes(x));
+      if(ok){done.disabled=true;btWin('btMsgC','Đúng rồi! Có '+nGood+' hình chữ '+L+'!',null,btRenderC);}
+      else{speakSeq([['Chưa đúng rồi. Bé xem lại nhé!','vi-VN',0.95]]);
+        [...grid.children].forEach((y,i)=>{if(sel.has(items[i])&&!good.includes(items[i])){y.classList.add('btShake');setTimeout(()=>y.classList.remove('btShake'),700);}});}};
+    body.appendChild(done);
+    setTimeout(()=>{if(baitapEl.style.display!=='none')hear.onclick();},500);
   }else if(btUnit===7){ // Chạm theo thứ tự máy đọc
     title.textContent='C. Nghe máy đọc, chạm hình theo thứ tự 🔊';
     const seq=btShuffle(words).slice(0,3);let step=0;
@@ -807,10 +816,10 @@ function ktResult(){
 function ktRender(){
   const q=ktQs[ktIdx],box=document.getElementById('ktBox'),words=ktWords();
   const titles={hear:'🎧 Nghe rồi chạm đúng hình',missing:'🔤 Chọn chữ cái còn thiếu',
-    letter:'👆 Chạm hình bắt đầu bằng chữ '+(q.L?q.L+q.L.toLowerCase():''),
-    tick:'✓ Hình nào bắt đầu bằng chữ '+(q.L?q.L+q.L.toLowerCase():'')+'? Chạm đánh dấu',
+    letter:'👆 Chạm hình bắt đầu bằng chữ <span style="font-size:1.7em;color:#dc2626">'+(q.L?q.L+q.L.toLowerCase():'')+'</span>',
+    tick:'✓ Hình nào bắt đầu bằng chữ <span style="font-size:1.7em;color:#dc2626">'+(q.L?q.L+q.L.toLowerCase():'')+'</span>? Chạm đánh dấu',
     phrase:'💬 Nghe mẫu câu, chạm đúng hình',speak:'🎤 Nhìn hình, ấn micro đọc từ tiếng Anh',
-    count:'🔢 Có mấy hình bắt đầu bằng chữ '+(q.L?q.L+q.L.toLowerCase():'')+'?',
+    count:'👆 Chạm hết hình bắt đầu bằng chữ <span style="font-size:1.7em;color:#dc2626">'+(q.L?q.L+q.L.toLowerCase():'')+'</span>',
     odd:'🧩 Hình nào khác nhóm?'};
   box.innerHTML=ktHead(titles[q.type]);
   const body=document.getElementById('ktBody');
@@ -857,14 +866,24 @@ function ktRender(){
       imgOpts(btShuffle([...btShuffle(good).slice(0,3),odd]),odd);}
     else{const nGood=2+Math.floor(Math.random()*3);
       const items=btShuffle([...btShuffle(good).slice(0,nGood),...btShuffle(bads).slice(0,6-nGood)]);
-      const grid=btGrid(body,3);
-      items.forEach(x=>{const b=btImgBtn(x,'90px');b.onclick=()=>speakSeq([[x.word,'en-US',0.85]]);grid.appendChild(b);});
-      const opts=document.createElement('div');opts.className='btOpts';body.appendChild(opts);
-      btShuffle([nGood,nGood===2?3:2,nGood===4?3:4]).forEach(n=>{const b=document.createElement('button');b.textContent=n;
-        b.onclick=()=>{opts.querySelectorAll('button').forEach(y=>{y.disabled=true;if(+y.textContent===nGood)y.classList.add('good');});
-          if(n!==nGood)b.classList.add('bad');
-          [...grid.children].forEach((y,i)=>{if(good.includes(items[i]))y.classList.add('good');});
-          ktFinishQ(n===nGood,nGood+' hình chữ '+q.L,null);};opts.appendChild(b);});}
+      const hear=document.createElement('button');hear.textContent='🔊 Nghe câu hỏi';
+      hear.style.cssText='font-size:1.1rem;font-weight:900;padding:10px 20px;border:none;border-radius:999px;background:#16a34a;color:#fff;cursor:pointer;margin-bottom:10px';
+      hear.onclick=()=>speakSeq([['Bé chạm hết các hình bắt đầu bằng chữ','vi-VN',0.95],[q.L,'en-US',0.7]]);
+      body.appendChild(hear);
+      const grid=btGrid(body,3);const sel=new Set();
+      items.forEach(x=>{const b=btImgBtn(x,'90px');b.onclick=()=>{if(b.disabled)return;
+        if(sel.has(x)){sel.delete(x);b.classList.remove('good');}
+        else{sel.add(x);b.classList.add('good');speakSeq([[x.word,'en-US',0.85]]);}};grid.appendChild(b);});
+      const done=document.createElement('button');done.textContent='✔ Xong';
+      done.style.cssText='margin-top:12px;padding:14px 34px;border:none;border-radius:14px;background:#f59e0b;color:#fff;font-size:1.2rem;font-weight:900;cursor:pointer';
+      done.onclick=()=>{done.disabled=true;
+        const ok=sel.size===nGood&&[...sel].every(x=>good.includes(x));
+        [...grid.children].forEach((y,i)=>{y.disabled=true;
+          if(good.includes(items[i]))y.classList.add('good');
+          else if(sel.has(items[i])){y.classList.remove('good');y.classList.add('bad');}});
+        ktFinishQ(ok,nGood+' hình chữ '+q.L,null);};
+      body.appendChild(done);
+      setTimeout(()=>{if(kiemtraEl.style.display!=='none')hear.onclick();},500);}
   }else if(q.type==='phrase'){
     const hear=document.createElement('button');hear.textContent='🔊 Nghe lại mẫu câu';
     hear.style.cssText='font-size:1.2rem;font-weight:900;padding:10px 22px;border:none;border-radius:999px;background:#16a34a;color:#fff;cursor:pointer;margin-bottom:10px';
