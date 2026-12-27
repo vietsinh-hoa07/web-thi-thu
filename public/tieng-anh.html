@@ -132,6 +132,7 @@ footer{padding:8px 16px 28px;color:#92400e;font-size:.95rem;text-align:center}
 <div class="btBox"><h3>A. Chọn chữ cái còn thiếu</h3><img id="btImgA" style="width:220px;height:150px;object-fit:contain"><div class="btWord" id="btWordA"></div><div class="btOpts" id="btOptsA"></div><div class="btMsg" id="btMsgA"></div></div>
 <div class="btBox"><h3>B. Chạm hình bắt đầu bằng chữ <span id="btLetterB"></span></h3><div class="btGrid" id="btGridB"></div><div class="btMsg" id="btMsgB"></div></div>
 <div class="btBox"><h3>C. Hình nào bắt đầu bằng chữ <span id="btLetterC"></span>? Chạm đánh dấu ✓</h3><div class="btGrid" id="btGridC" style="grid-template-columns:repeat(2,1fr)"></div><div class="btMsg" id="btMsgC"></div></div>
+<div class="btBox"><h3>D. Hình này thuộc chữ nào? Chọn hình dạng</h3><div id="btLegendD" style="font-size:1.3rem;font-weight:900;color:#374151"></div><img id="btImgD" style="width:220px;height:150px;object-fit:contain;margin-top:8px"><div class="btOpts" id="btOptsD"></div><div class="btMsg" id="btMsgD"></div></div>
 </div>
 <script>
 function speak(word, rate){
@@ -516,7 +517,7 @@ function btInit(){
 }
 function btRender(){
   document.querySelectorAll('#btLetters button').forEach(b=>b.classList.toggle('on',+b.dataset.u===btUnit));
-  btRenderA();btRenderB();btRenderC();
+  btRenderA();btRenderB();btRenderC();btRenderD();
 }
 function btRenderA(){
   const words=btUnitCards(btUnit); if(!words.length)return;
@@ -583,6 +584,27 @@ function btRenderC(){
       }else{b.classList.add('bad','btShake');tick.textContent='✗';tick.style.color='#dc2626';
         setTimeout(()=>b.classList.remove('btShake'),700);
         speakSeq([['Chưa đúng. Hình này là','vi-VN',0.95],[x.word,'en-US',0.85]]);}
+    };box.appendChild(b);});
+}
+
+function btRenderD(){
+  const shapes=['○','□','△','☆'];
+  const letters=BT_UNITS[btUnit-1], words=btUnitCards(btUnit);
+  if(!words.length)return;
+  document.getElementById('btLegendD').textContent=letters.map((L,i)=>L+L.toLowerCase()+' = '+shapes[i]).join('   ');
+  const w=words[Math.floor(Math.random()*words.length)], L=btLetterOf(w.word);
+  document.getElementById('btImgD').src=w.img;
+  document.getElementById('btMsgD').textContent='';
+  const box=document.getElementById('btOptsD');box.innerHTML='';
+  letters.forEach((ch,i)=>{const b=document.createElement('button');b.textContent=shapes[i];b.title=ch+ch.toLowerCase();
+    b.onclick=()=>{
+      if(ch===L){b.classList.add('good');
+        document.getElementById('btMsgD').textContent='🎉 Đúng rồi! '+L+L.toLowerCase()+', '+w.word;
+        speakSeq([['Đúng rồi! Giỏi quá!','vi-VN',0.95],[L+L.toLowerCase()+', '+w.word,'en-US',0.85]]);btStar();
+        box.querySelectorAll('button').forEach(y=>y.disabled=true);
+        setTimeout(()=>{if(baitapEl.style.display!=='none')btRenderD();},2400);
+      }else{b.classList.add('bad','btShake');setTimeout(()=>b.classList.remove('btShake'),700);
+        speakSeq([['Chưa đúng rồi. Bé chọn lại nhé!','vi-VN',0.95]]);}
     };box.appendChild(b);});
 }
 </script></body></html>
