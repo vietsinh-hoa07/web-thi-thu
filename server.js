@@ -726,6 +726,44 @@ const REDIS_NOTICES_KEY = 'web-thi-thu:notices';
 const NOTICES_FILE = path.join(DATA_DIR, 'notices.json');
 const loadNotices = () => (USE_REDIS ? redisGetJSON(REDIS_NOTICES_KEY, []) : Promise.resolve(readJSON(NOTICES_FILE, [])));
 const saveNotices = (x) => (USE_REDIS ? redisSetJSON(REDIS_NOTICES_KEY, x) : Promise.resolve(writeJSON(NOTICES_FILE, x)));
+// Tab tiếng Anh cho bé (27/12/2026): các unit phụ huynh tự thêm bằng cách
+// chụp tờ báo bài; AI đọc từ/phiên âm/nghĩa + tọa độ hình, trang tự cắt
+// hình thành thẻ rồi lưu tại đây: [{ id, title, createdAt, cards:[{word,
+// phonetic, vi, img}] }] với img là data URL JPEG nhỏ đã cắt sẵn.
+const REDIS_TIENG_ANH_KEY = 'web-thi-thu:tieng-anh';
+const TIENG_ANH_FILE = path.join(DATA_DIR, 'tieng-anh.json');
+const loadTiengAnh = () => (USE_REDIS ? redisGetJSON(REDIS_TIENG_ANH_KEY, []) : Promise.resolve(readJSON(TIENG_ANH_FILE, [])));
+const saveTiengAnh = (x) => (USE_REDIS ? redisSetJSON(REDIS_TIENG_ANH_KEY, x) : Promise.resolve(writeJSON(TIENG_ANH_FILE, x)));
+async function tiengAnhExtract(imageB64, mime) {
+  if (!GEMINI_API_KEY) throw new Error('Chưa cấu hình khóa AI trên máy chủ.');
+  const prompt = 'Đây là ảnh tờ báo bài tiếng Anh cho trẻ em: mỗi từ vựng có từ tiếng Anh, phiên âm, nghĩa tiếng Việt và một hình minh họa trong khung. Hãy liệt kê TẤT CẢ các từ trong ảnh. Với mỗi từ trả về: word (từ tiếng Anh, viết hoa chữ đầu), phonetic (phiên âm IPA trong dấu /.../, nếu ảnh không có thì tự ghi đúng), vi (nghĩa tiếng Việt như trong ảnh), box là tọa độ KHUNG HÌNH minh họa của từ đó dạng [ymin, xmin, ymax, xmax] theo thang 0-1000 của toàn ảnh (chỉ khung hình, không gồm chữ). Đồng thời title là tên bài, ví dụ "Unit 4: Jj Kk Ll" nếu đọc được, không đọc được thì để "Bài mới". Trả về DUY NHẤT một object JSON dạng {"title":"...","cards":[{"word":"...","phonetic":"/.../","vi":"...","box":[0,0,0,0]}]}. Không thêm chữ nào ngoài JSON.';
+  const candidates = [...new Set([GEMINI_MODEL, ...GEMINI_FALLBACK_MODELS])];
+  let lastErr = null;
+  for (const model of candidates) {
+    try {
+      const res = await fetch(`${GEMINI_API_BASE}/v1beta/models/${model}:generateContent`, {
+        method: 'POST',
+        headers: { 'x-goog-api-key': GEMINI_API_KEY, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }, { inlineData: { mimeType: mime || 'image/jpeg', data: imageB64 } }] }], generationConfig: { maxOutputTokens: 8192, responseMimeType: 'application/json' } }),
+        signal: AbortSignal.timeout(90000),
+      });
+      if (!res.ok) { lastErr = new Error('AI trả HTTP ' + res.status); continue; }
+      const data = await res.json().catch(() => null);
+      const cand = data && Array.isArray(data.candidates) ? data.candidates[0] : null;
+      const text = cand && cand.content && Array.isArray(cand.content.parts)
+        ? cand.content.parts.filter((pt) => pt && !pt.thought && typeof pt.text === 'string').map((pt) => pt.text).join('')
+        : '';
+      const a = text.indexOf('{'), b = text.lastIndexOf('}');
+      if (a < 0 || b <= a) { lastErr = new Error('AI trả về không đúng định dạng'); continue; }
+      const obj = JSON.parse(text.slice(a, b + 1));
+      const cards = (Array.isArray(obj.cards) ? obj.cards : []).filter((c) => c && c.word && Array.isArray(c.box) && c.box.length === 4)
+        .slice(0, 40).map((c) => ({ word: String(c.word).slice(0, 60), phonetic: String(c.phonetic || '').slice(0, 60), vi: String(c.vi || '').slice(0, 120), box: c.box.map((n) => Math.max(0, Math.min(1000, Number(n) || 0))) }));
+      if (cards.length) return { title: String(obj.title || 'Bài mới').slice(0, 80), cards };
+      lastErr = new Error('AI không đọc được từ nào trong ảnh');
+    } catch (e) { lastErr = e; }
+  }
+  throw new Error('Đọc ảnh thất bại: ' + (lastErr ? lastErr.message : 'không rõ') + '. Chụp lại rõ hơn rồi thử lại nhé.');
+}
 async function bumpUsage(userId, field) {
   try {
     const c = await loadUsageCounters();
@@ -6283,6 +6321,38 @@ const handler = async (req, res) => {
     // riêng /thi/<id> do giáo viên gửi — trang chủ không hiển thị danh sách
     // đề nữa và endpoint này không trả dữ liệu đề nào (giữ route, trả mảng
     // rỗng, để bản sao trang chủ cũ còn lưu trên máy người dùng không lỗi).
+    // ===== Tab tiếng Anh cho bé: đọc/lưu unit tự thêm =====
+    if (req.method === 'GET' && p === '/api/tieng-anh') {
+      return send(res, 200, { units: await loadTiengAnh() });
+    }
+    if (req.method === 'POST' && p === '/api/tieng-anh/extract') {
+      const body = await readBody(req, 12 * 1024 * 1024);
+      if (!body || body.password !== ADMIN_PASSWORD) return send(res, 401, { error: 'Sai mật khẩu quản trị' });
+      const img = String(body.image || '');
+      if (!img || img.length > 10 * 1024 * 1024) return send(res, 400, { error: 'Ảnh không hợp lệ hoặc quá lớn' });
+      try { return send(res, 200, await tiengAnhExtract(img, body.mime)); }
+      catch (e) { return send(res, 502, { error: e.message }); }
+    }
+    if (req.method === 'POST' && p === '/api/tieng-anh/save') {
+      const body = await readBody(req, 12 * 1024 * 1024);
+      if (!body || body.password !== ADMIN_PASSWORD) return send(res, 401, { error: 'Sai mật khẩu quản trị' });
+      const cards = (Array.isArray(body.cards) ? body.cards : []).slice(0, 40)
+        .filter((c) => c && c.word && typeof c.img === 'string' && c.img.startsWith('data:image/') && c.img.length < 400000)
+        .map((c) => ({ word: String(c.word).slice(0, 60), phonetic: String(c.phonetic || '').slice(0, 60), vi: String(c.vi || '').slice(0, 120), img: c.img }));
+      if (!cards.length) return send(res, 400, { error: 'Chưa có thẻ nào để lưu' });
+      const units = await loadTiengAnh();
+      const unit = { id: 'u-' + Date.now().toString(36), title: String(body.title || 'Bài mới').slice(0, 80), createdAt: new Date().toISOString(), cards };
+      units.push(unit);
+      await saveTiengAnh(units);
+      return send(res, 200, { ok: true, unit: { id: unit.id, title: unit.title, count: cards.length } });
+    }
+    if (req.method === 'POST' && p === '/api/tieng-anh/delete') {
+      const body = await readBody(req);
+      if (!body || body.password !== ADMIN_PASSWORD) return send(res, 401, { error: 'Sai mật khẩu quản trị' });
+      const units = (await loadTiengAnh()).filter((u) => u.id !== body.unitId);
+      await saveTiengAnh(units);
+      return send(res, 200, { ok: true, units: units.length });
+    }
     if (req.method === 'GET' && p === '/api/exams') {
       return send(res, 200, []);
     }
