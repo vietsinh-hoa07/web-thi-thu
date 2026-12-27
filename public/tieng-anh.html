@@ -83,6 +83,7 @@ footer{padding:8px 16px 28px;color:#92400e;font-size:.95rem;text-align:center}
 <div id="spWord" style="font-size:2rem;font-weight:800;margin-top:8px"></div>
 <div id="spVi" style="font-size:1.1rem;color:#374151"></div>
 <button id="spHear" style="margin-top:12px;padding:12px 22px;border:2px solid #16a34a;background:#fff;color:#15803d;border-radius:14px;font-size:1.05rem;font-weight:800">🔊 Nghe mẫu</button>
+<button id="spSlow" style="margin-top:12px;margin-left:8px;padding:12px 22px;border:2px solid #16a34a;background:#fff;color:#15803d;border-radius:14px;font-size:1.05rem;font-weight:800">🐢 Nghe chậm</button>
 <button id="spMic" style="display:block;margin:14px auto 0;width:110px;height:110px;border:none;border-radius:50%;background:#dc2626;color:#fff;font-size:3rem;cursor:pointer">🎤</button>
 <div id="spStatus" style="font-size:1.2rem;font-weight:800;min-height:1.7em;margin-top:12px">Ấn micro rồi nói nhé</div>
 <button id="spNext" style="margin-top:8px;padding:12px 26px;border:none;border-radius:14px;background:#f59e0b;color:#fff;font-size:1.1rem;font-weight:800">Hình tiếp ▶</button>
@@ -215,7 +216,8 @@ function newSpeak(){
   document.getElementById('spMic').style.background='#dc2626';
 }
 document.getElementById('spNext').onclick=newSpeak;
-document.getElementById('spHear').onclick=()=>{if(spCard)speak(spCard.dataset.word,0.7);};
+document.getElementById('spHear').onclick=()=>{if(spCard)speak(spCard.dataset.word,0.85);};
+document.getElementById('spSlow').onclick=()=>{if(spCard)speak(spCard.dataset.word,0.32);};
 function normTxt(t){return (t||'').toLowerCase().replace(/[^a-z ]/g,'').trim();}
 function lev(a,b){
   const m=a.length,n=b.length,d=Array.from({length:m+1},(_,i)=>[i,...Array(n).fill(0)]);
@@ -266,7 +268,7 @@ document.getElementById('spMic').onclick=()=>{
   // tránh micro thu tiếng máy đọc làm lần đọc sau khó nhận.
   try{speechSynthesis.cancel();}catch(e){}
   if(spRec){try{spRec.abort();}catch(e){} spRec=null;}
-  mic.disabled=true; mic.style.opacity='0.45'; mic.style.background='#f59e0b';
+  mic.disabled=true; mic.style.opacity='0.45'; mic.style.background='#facc15';
   status.textContent='🎧 Chuẩn bị nghe…';
   setTimeout(()=>{
     const rec=new SR(); spRec=rec; spListening=true;
