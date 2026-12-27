@@ -197,7 +197,7 @@ function newQuiz(){
 document.getElementById('quizSpk').onclick=()=>{if(answer)speak(answer.dataset.word,0.8);};
 document.getElementById('quizNext').onclick=newQuiz;
 // ===== Đọc theo hình: bé nói, web thu âm chấm =====
-let spCard=null, spStars=0, spQueue=[];
+let spCard=null, spStars=0, spQueue=[], spAttempts=0;
 function spPool(){
   let all=[...document.querySelectorAll('.unitBox.open .card')];
   if(all.length<4) all=[...document.querySelectorAll('.card')];
@@ -206,7 +206,7 @@ function spPool(){
 function newSpeak(){
   const pool=spPool();
   if(!spQueue.length) spQueue=pool.slice().sort(()=>Math.random()-0.5);
-  spCard=spQueue.pop();
+  spCard=spQueue.pop(); spAttempts=0;
   document.getElementById('spImg').src=spCard.querySelector('img').src;
   document.getElementById('spWord').textContent=spCard.dataset.word;
   const vi=spCard.querySelector('.vi');
@@ -240,9 +240,13 @@ function spGrade(heardList){
   micBtn.disabled=true; micBtn.style.opacity='0.45';
   const unlock=()=>{if(!window.speechSynthesis||!speechSynthesis.speaking&&!speechSynthesis.pending){micBtn.disabled=false;micBtn.style.opacity='1';}else setTimeout(unlock,400);};
   setTimeout(unlock,1200);
-  if(bestScore>=0.62){
+  spAttempts++;
+  // Bé 3 tuổi đọc gần đúng (bird nghe thành but) vẫn khen: lần 2 chấp nhận
+  // cùng âm đầu + gần giống, lần 3 nghe được tiếng là qua để bé không nản.
+  const pass=bestScore>=0.62||(spAttempts>=2&&best&&best[0]===target[0]&&bestScore>=0.25)||(spAttempts>=3&&best.length>=2);
+  if(pass){
     spStars++; document.getElementById('spStars').textContent='⭐ '+spStars;
-    status.textContent='🎉 Đúng rồi! Bé đọc: '+spCard.dataset.word;
+    status.textContent=(bestScore>=0.62?'🎉 Đúng rồi! Bé đọc: ':'🎉 Gần đúng rồi! Từ đúng là: ')+spCard.dataset.word;
     speakSeq([['Đúng rồi! Giỏi quá!','vi-VN',1],[spCard.dataset.word,'en-US',0.85]]);
     setTimeout(()=>{if(speakEl.style.display!=='none')newSpeak();},2600);
   }else{
