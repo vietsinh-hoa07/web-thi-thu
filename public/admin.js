@@ -93,6 +93,9 @@ async function showPanel() {
   // (trước đây ẩn sau khi nạp xong danh sách đề nên nút chớp hiện một
   // thoáng với tài khoản quản trị — phát hiện khi kiểm chứng 05/12/2026).
   if ($('pwBtn')) $('pwBtn').style.display = meCache.id === 'admin' ? 'none' : '';
+  // Tab Tiếng Anh cho bé: hiện NGAY khi khung quản lý hiện (chỉ quản trị),
+  // không chờ nạp danh sách đề xong mới hiện như trước.
+  if ($('tabBtnEnglish')) $('tabBtnEnglish').style.display = meCache.role === 'admin' ? '' : 'none';
   try {
     examsCache = await api('/api/admin/exams');
     aiStatus = await api('/api/admin/ai-status').catch(() => ({ configured: false, model: null }));
