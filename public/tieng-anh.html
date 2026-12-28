@@ -243,7 +243,7 @@ function renderProgress(){
 renderProgress();
 document.getElementById('btnResetProg').onclick=function(){
   if(this.dataset.arm){taDone={};try{localStorage.removeItem('taDone');}catch(e){}
-    this.textContent='↺ Học lại từ đầu';delete this.dataset.arm;renderProgress();}
+    this.textContent='↺ Học lại từ đầu';delete this.dataset.arm;try{localStorage.removeItem('btStars');}catch(e){}renderProgress();}
   else{this.dataset.arm='1';this.textContent='Chạm nữa để xoá hết tiến độ';
     setTimeout(()=>{this.textContent='↺ Học lại từ đầu';delete this.dataset.arm;},3000);}
 };
@@ -550,8 +550,10 @@ function btUnitCards(u){const box=document.querySelectorAll('.unitBox')[u-1];if(
   return [...box.querySelectorAll('.card')].map(c=>({word:c.dataset.word,img:c.querySelector('img').src,vi:(c.querySelector('.vi')||{}).textContent||''})).filter(x=>x.word&&x.img);}
 function btLetterOf(w){return /x$/i.test(w)&&btUnit===8?'X':w[0].toUpperCase();}
 function btShuffle(a){a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;}
-function btStar(){btStarCount++;document.getElementById('btStars').textContent='⭐'.repeat(Math.min(btStarCount,10))+(btStarCount>10?' ×'+btStarCount:'');}
+function btStar(){btStarCount++;try{localStorage.setItem('btStars',btStarCount);}catch(e){}document.getElementById('btStars').textContent='⭐'.repeat(Math.min(btStarCount,10))+(btStarCount>10?' ×'+btStarCount:'');}
 function btInit(){
+  try{btStarCount=+localStorage.getItem('btStars')||0;}catch(e){}
+  document.getElementById('btStars').textContent='⭐'.repeat(Math.min(btStarCount,10))+(btStarCount>10?' ×'+btStarCount:'');
   if(!btInitDone){btInitDone=true;
     const box=document.getElementById('btLetters');
     BT_UNITS.forEach((ls,i)=>{const b=document.createElement('button');b.textContent='Unit '+(i+1);b.dataset.u=i+1;
@@ -576,7 +578,7 @@ function btRenderA(){
   const opts=btShuffle([L,...btShuffle(pool).slice(0,3)]);
   const box=document.getElementById('btOptsA');box.innerHTML='';
   opts.forEach(ch=>{const b=document.createElement('button');b.textContent=ch;b.onclick=()=>{
-    if(ch===L){b.classList.add('good');
+    if(ch===L){markDone(w.word);b.classList.add('good');
       document.getElementById('btWordA').innerHTML=L==='X'?w.word.slice(0,-1).toLowerCase()+'<span class="blank">x</span>':'<span class="blank">'+L+'</span>'+w.word.slice(1).toLowerCase();
       document.getElementById('btMsgA').textContent='🎉 Đúng rồi! '+w.word;
       speakSeq([['Đúng rồi! Giỏi quá!','vi-VN',0.95],[w.word,'en-US',0.85]]);btStar();
@@ -597,7 +599,7 @@ function btRenderB(){
   const grid=document.getElementById('btGridB');grid.innerHTML='';
   items.forEach(x=>{const b=document.createElement('button');const im=document.createElement('img');im.src=x.img;im.alt=x.word;b.appendChild(im);
     b.onclick=()=>{if(b.classList.contains('good'))return;
-      if(good.includes(x)){b.classList.add('good');btDoneB++;
+      if(good.includes(x)){markDone(x.word);b.classList.add('good');btDoneB++;
         speakSeq([[x.word,'en-US',0.85]]);
         if(btDoneB>=good.length){document.getElementById('btMsgB').textContent='🎉 Giỏi quá! Bé tìm đủ hình chữ '+L+' rồi!';
           speakSeq([['Giỏi quá! Bé tìm đủ hình rồi!','vi-VN',0.95]]);btStar();
