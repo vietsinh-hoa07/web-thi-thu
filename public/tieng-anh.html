@@ -215,7 +215,7 @@ loadUnits();
 document.querySelectorAll('#cards > .unitBox > .unitHead').forEach(h=>{h.onclick=()=>h.parentElement.classList.toggle('open');});
 const cardsEl=document.getElementById('cards'), quizEl=document.getElementById('quiz'), speakEl=document.getElementById('speak'), phraseEl=document.getElementById('phrases'), baitapEl=document.getElementById('baitap'), kiemtraEl=document.getElementById('kiemtra');
 const tabCards=document.getElementById('tabCards'), tabQuiz=document.getElementById('tabQuiz'), tabSpeak=document.getElementById('tabSpeak'), tabPhrase=document.getElementById('tabPhrase'), tabBaiTap=document.getElementById('tabBaiTap'), tabKiemTra=document.getElementById('tabKiemTra');
-function showMode(m){try{speechSynthesis.cancel();}catch(e){}cardsEl.style.display=m==='cards'?'':'none';quizEl.style.display=m==='quiz'?'block':'none';speakEl.style.display=m==='speak'?'block':'none';phraseEl.style.display=m==='phrase'?'block':'none';baitapEl.style.display=m==='baitap'?'block':'none';kiemtraEl.style.display=m==='kiemtra'?'block':'none';tabCards.classList.toggle('on',m==='cards');tabQuiz.classList.toggle('on',m==='quiz');tabSpeak.classList.toggle('on',m==='speak');tabPhrase.classList.toggle('on',m==='phrase');tabBaiTap.classList.toggle('on',m==='baitap');tabKiemTra.classList.toggle('on',m==='kiemtra');}
+function showMode(m){try{speechSynthesis.cancel();}catch(e){}cardsEl.style.display=m==='cards'?'':'none';quizEl.style.display=m==='quiz'?'block':'none';speakEl.style.display=m==='speak'?'block':'none';phraseEl.style.display=m==='phrase'?'block':'none';baitapEl.style.display=m==='baitap'?'block':'none';kiemtraEl.style.display=m==='kiemtra'?'block':'none';tabCards.classList.toggle('on',m==='cards');tabQuiz.classList.toggle('on',m==='quiz');tabSpeak.classList.toggle('on',m==='speak');tabPhrase.classList.toggle('on',m==='phrase');tabBaiTap.classList.toggle('on',m==='baitap');tabKiemTra.classList.toggle('on',m==='kiemtra');if(typeof updateTabProgress==='function')updateTabProgress();}
 tabCards.onclick=()=>showMode('cards');
 tabQuiz.onclick=()=>{showMode('quiz');newQuiz();};
 tabSpeak.onclick=()=>{showMode('speak');newSpeak();};
@@ -1031,4 +1031,5 @@ function ktRender(){
     };
   }
 }
+setTimeout(()=>{try{updateTabProgress();}catch(e){}},300);
 </script></body></html>
