@@ -101,14 +101,14 @@ footer{padding:8px 16px 28px;color:#92400e;font-size:.95rem;text-align:center}
 </div>
 </div></div></div>
 <div id="quiz"><div class="qbox">
-<div class="btLetters" id="quizUnits"></div><div style="font-size:1.15rem;font-weight:700">Nghe rồi chọn đúng hình nhé!</div>
+<div class="btLetters" id="quizUnits"></div><div id="quizProg" style="font-weight:900;color:#15803d;margin:6px 0"></div><div style="font-size:1.15rem;font-weight:700">Nghe rồi chọn đúng hình nhé!</div>
 <button class="big" id="quizSpk">🔊</button>
 <div class="opts" id="quizOpts"></div>
 <div class="msg" id="quizMsg"></div>
 <button class="next" id="quizNext">Câu tiếp ▶</button>
 </div></div>
 <div id="speak" style="display:none;padding:12px"><div class="qbox" style="background:#fff;border-radius:18px;padding:18px;text-align:center;border:2px solid #fde68a">
-<div class="btLetters" id="spUnits"></div><div style="font-size:1.15rem;font-weight:700">Nhìn hình, ấn micro rồi đọc từ tiếng Anh nhé!</div>
+<div class="btLetters" id="spUnits"></div><div id="spProg" style="font-weight:900;color:#15803d;margin:6px 0"></div><div style="font-size:1.15rem;font-weight:700">Nhìn hình, ấn micro rồi đọc từ tiếng Anh nhé!</div>
 <div id="spStars" style="font-size:1.2rem;margin-top:6px">⭐ 0</div>
 <img id="spImg" alt="" style="width:100%;max-height:300px;object-fit:contain;background:#fff;border-radius:14px;margin-top:12px">
 <div id="spWord" style="font-size:2rem;font-weight:800;margin-top:8px"></div>
@@ -129,12 +129,12 @@ footer{padding:8px 16px 28px;color:#92400e;font-size:.95rem;text-align:center}
 <button id="hwHear" style="margin-top:10px;padding:12px 20px;border:none;border-radius:14px;background:#16a34a;color:#fff;font-size:1.05rem;font-weight:800">🔊 Nghe cả bài mẫu</button>
 <button id="hwSlow" style="margin-top:10px;margin-left:8px;padding:12px 20px;border:2px solid #16a34a;background:#fff;color:#15803d;border-radius:14px;font-size:1.05rem;font-weight:800">🐢 Nghe chậm</button>
 </div>
-<div id="phraseList"></div>
+<div id="phraseProg" style="font-weight:900;color:#15803d;margin:10px 0"></div><div id="phraseList"></div>
 </div>
 <div id="kiemtra" style="display:none;padding:12px"><div class="btBox" id="ktBox"></div></div>
 <footer>Mỗi buổi học mới, chụp tờ báo bài thêm vào đây, hoặc gửi ảnh là có thẻ mới.<br><a href="/admin" style="color:#92400e;font-weight:700">← Về trang quản lý</a></footer>
 <div id="baitap" style="display:none;padding:12px">
-<div style="text-align:center;font-weight:900;color:#92400e;font-size:1.2rem">🎨 Bài tập chữ cái <span id="btStars"></span></div>
+<div style="text-align:center;font-weight:900;color:#92400e;font-size:1.2rem">🎨 Bài tập chữ cái <span id="btStars"></span><div id="btProg" style="font-weight:900;color:#15803d;margin:6px 0"></div></div>
 <div class="btLetters" id="btLetters"></div>
 <div class="btBox"><h3>A. Chọn chữ cái còn thiếu</h3><img id="btImgA" style="width:220px;height:150px;object-fit:contain"><div class="btWord" id="btWordA"></div><div class="btOpts" id="btOptsA"></div><div class="btMsg" id="btMsgA"></div></div>
 <div class="btBox"><h3>B. Chạm hình bắt đầu bằng chữ <span id="btLetterB"></span></h3><div class="btGrid" id="btGridB"></div><div class="btMsg" id="btMsgB"></div></div>
@@ -226,7 +226,10 @@ tabKiemTra.onclick=()=>{showMode('kiemtra');ktHome();};
 
 // ===== Tiến độ học: từ nào bé đã học/làm đúng =====
 let taDone={};try{taDone=JSON.parse(localStorage.getItem('taDone')||'{}');}catch(e){}
-function markDone(word){if(!word||taDone[word])return;taDone[word]=1;
+function markDone(word,mode){if(!word)return;mode=mode||'card';
+  if(taDone[word]===1)taDone[word]={card:1};
+  if(!taDone[word])taDone[word]={};
+  if(taDone[word][mode])return;taDone[word][mode]=1;
   try{localStorage.setItem('taDone',JSON.stringify(taDone));}catch(e){}renderProgress();}
 function renderProgress(){
   document.querySelectorAll('#cards > .unitBox').forEach(box=>{
@@ -237,8 +240,46 @@ function renderProgress(){
     let p=head.querySelector('.prog');
     if(!p){p=document.createElement('span');p.className='prog';head.insertBefore(p,head.querySelector('.chev'));}
     p.textContent=(done>=cards.length?'⭐ Đủ ':'✓ ')+done+'/'+cards.length;
+    p.onclick=e=>{e.stopPropagation();showProgDetail(box,cards);};
     p.classList.toggle('full',done>=cards.length);
   });
+  if(typeof updateTabProgress==='function')updateTabProgress();
+}
+
+function showProgDetail(box,cards){
+  const modes=[['card','🃏 Thẻ học'],['quiz','🎧 Nghe chọn hình'],['speak','🎤 Đọc theo hình'],['baitap','🎨 Bài tập chữ cái'],['test','📝 Kiểm tra']];
+  const head=box.querySelector('.unitHead').firstChild.textContent.trim();
+  let html='<div style="font-size:1.25rem;font-weight:900;color:#92400e">'+head+'</div>';
+  modes.forEach(([m,label])=>{const n=cards.filter(c=>taDone[c.dataset.word]&&(taDone[c.dataset.word]===1?m==='card':taDone[c.dataset.word][m])).length;
+    html+='<div style="display:flex;justify-content:space-between;padding:8px 2px;border-bottom:1px solid #fde68a;font-weight:800"><span>'+label+'</span><span style="color:'+(n>=cards.length?'#16a34a':'#92400e')+'">'+n+'/'+cards.length+'</span></div>';});
+  const notYet=cards.filter(c=>!taDone[c.dataset.word]).map(c=>c.dataset.word);
+  html+='<div style="margin-top:10px;font-weight:800">'+(notYet.length?'Chưa học: '+notYet.join(', '):'⭐ Bé đã học hết các từ!')+'</div>';
+  let ov=document.getElementById('progModal');
+  if(!ov){ov=document.createElement('div');ov.id='progModal';
+    ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:99;display:flex;align-items:center;justify-content:center;padding:18px';
+    ov.innerHTML='<div style="background:#fff;border-radius:18px;padding:20px;max-width:420px;width:100%"><div id="progBody"></div><button id="progClose" style="margin-top:16px;width:100%;padding:13px;border:none;border-radius:12px;background:#f59e0b;color:#fff;font-size:1.05rem;font-weight:900">Đóng</button></div>';
+    document.body.appendChild(ov);
+    ov.onclick=e=>{if(e.target===ov||e.target.id==='progClose')ov.style.display='none';};}
+  document.getElementById('progBody').innerHTML=html;ov.style.display='flex';
+}
+
+function modeDoneCount(cards,mode){return cards.filter(c=>{const d=taDone[c.dataset.word];
+  return d&&(d===1?mode==='card':d[mode]);}).length;}
+function updateTabProgress(){
+  const set=(id,txt)=>{const e=document.getElementById(id);if(e)e.textContent=txt;};
+  try{const pool=qsPool();
+    set('quizProg','✓ Đã học '+modeDoneCount(pool,'quiz')+'/'+pool.length+' từ');
+    set('spProg','✓ Đã đọc đúng '+modeDoneCount(pool,'speak')+'/'+pool.length+' từ');
+  }catch(e){}
+  try{const cards=btUnitCards(btUnit);
+    set('btProg','✓ Unit '+btUnit+': đã làm đúng '+modeDoneCount(cards,'baitap')+'/'+cards.length+' từ');
+  }catch(e){}
+  try{const cards=ktWords();
+    set('ktProg','✓ Đã làm đúng trong Kiểm tra '+modeDoneCount(cards,'test')+'/'+cards.length+' từ');
+  }catch(e){}
+  try{let ph={};try{ph=JSON.parse(localStorage.getItem('taPhrase')||'{}');}catch(e){}
+    set('phraseProg','✓ Đã đọc đúng '+Object.keys(ph).length+'/'+PHRASES.length+' mẫu câu');
+  }catch(e){}
 }
 renderProgress();
 document.getElementById('btnResetProg').onclick=function(){
@@ -283,7 +324,7 @@ function newQuiz(){try{speechSynthesis.cancel();}catch(e){}
     const b=document.createElement('button'); b.className='opt';
     b.innerHTML='<img alt="">'; b.querySelector('img').src=c.querySelector('img').src;
     b.onclick=()=>{
-      if(c===answer){markDone(answer.dataset.word);b.classList.add('right');document.getElementById('quizMsg').textContent='🎉 Đúng rồi! '+answer.dataset.word;speakSeq([['Đúng rồi! Giỏi quá!','vi-VN',1],[answer.dataset.word,'en-US',0.85]]);document.getElementById('quizNext').style.display='inline-block';}
+      if(c===answer){markDone(answer.dataset.word,'quiz');b.classList.add('right');document.getElementById('quizMsg').textContent='🎉 Đúng rồi! '+answer.dataset.word;speakSeq([['Đúng rồi! Giỏi quá!','vi-VN',1],[answer.dataset.word,'en-US',0.85]]);document.getElementById('quizNext').style.display='inline-block';}
       else{b.classList.add('wrong');document.getElementById('quizMsg').textContent='Chưa đúng, nghe lại nhé!';speakSeq([['Chưa đúng rồi. Nghe lại nhé!','vi-VN',1],[answer.dataset.word,'en-US',0.6]]);}
     };
     box.appendChild(b);
@@ -338,7 +379,7 @@ function spGrade(heardList){
   // cùng âm đầu + gần giống, lần 3 nghe được tiếng là qua để bé không nản.
   const pass=bestScore>=0.62||(spAttempts>=2&&best&&best[0]===target[0]&&bestScore>=0.25)||(spAttempts>=3&&best.length>=2);
   if(pass){
-    markDone(spCard.dataset.word);spStars++; document.getElementById('spStars').textContent='⭐ '+spStars;
+    markDone(spCard.dataset.word,'speak');spStars++; document.getElementById('spStars').textContent='⭐ '+spStars;
     status.textContent=(bestScore>=0.62?'🎉 Đúng rồi! Bé đọc: ':'🎉 Gần đúng rồi! Từ đúng là: ')+spCard.dataset.word;
     speakSeq([['Đúng rồi! Giỏi quá!','vi-VN',1],[spCard.dataset.word,'en-US',0.85]]);
     setTimeout(()=>{if(speakEl.style.display!=='none')newSpeak();},2600);
@@ -449,6 +490,8 @@ PHRASES.forEach(([emo,en,vi])=>{
           if(sc>best){best=sc;heard=a;}});
         btn.disabled=false;btn.style.background='#dc2626';
         if(best>=0.6||tries>=3){
+          try{const ph=JSON.parse(localStorage.getItem('taPhrase')||'{}');ph[en]=1;localStorage.setItem('taPhrase',JSON.stringify(ph));}catch(e){}
+          updateTabProgress();
           msg.textContent='🎉 '+(best>=0.6?'Đúng rồi! Giỏi quá!':'Gần đúng rồi!')+' Bé đọc: '+en;
           speakSeq([['Đúng rồi! Giỏi quá!','vi-VN',1],[en,'en-US',0.85]]);
         }else{
@@ -563,7 +606,7 @@ function btInit(){
 }
 function btRender(){
   document.querySelectorAll('#btLetters button').forEach(b=>b.classList.toggle('on',+b.dataset.u===btUnit));
-  btRenderA();btRenderB();btRenderC();btRenderD();
+  btRenderA();btRenderB();btRenderC();btRenderD();updateTabProgress();
 }
 function btRenderA(){
   const words=btUnitCards(btUnit); if(!words.length)return;
@@ -578,7 +621,7 @@ function btRenderA(){
   const opts=btShuffle([L,...btShuffle(pool).slice(0,3)]);
   const box=document.getElementById('btOptsA');box.innerHTML='';
   opts.forEach(ch=>{const b=document.createElement('button');b.textContent=ch;b.onclick=()=>{
-    if(ch===L){markDone(w.word);b.classList.add('good');
+    if(ch===L){markDone(w.word,'baitap');b.classList.add('good');
       document.getElementById('btWordA').innerHTML=L==='X'?w.word.slice(0,-1).toLowerCase()+'<span class="blank">x</span>':'<span class="blank">'+L+'</span>'+w.word.slice(1).toLowerCase();
       document.getElementById('btMsgA').textContent='🎉 Đúng rồi! '+w.word;
       speakSeq([['Đúng rồi! Giỏi quá!','vi-VN',0.95],[w.word,'en-US',0.85]]);btStar();
@@ -599,7 +642,7 @@ function btRenderB(){
   const grid=document.getElementById('btGridB');grid.innerHTML='';
   items.forEach(x=>{const b=document.createElement('button');const im=document.createElement('img');im.src=x.img;im.alt=x.word;b.appendChild(im);
     b.onclick=()=>{if(b.classList.contains('good'))return;
-      if(good.includes(x)){markDone(x.word);b.classList.add('good');btDoneB++;
+      if(good.includes(x)){markDone(x.word,'baitap');b.classList.add('good');btDoneB++;
         speakSeq([[x.word,'en-US',0.85]]);
         if(btDoneB>=good.length){document.getElementById('btMsgB').textContent='🎉 Giỏi quá! Bé tìm đủ hình chữ '+L+' rồi!';
           speakSeq([['Giỏi quá! Bé tìm đủ hình rồi!','vi-VN',0.95]]);btStar();
@@ -807,14 +850,15 @@ function ktHome(){
   const box=document.getElementById('ktBox');
   box.innerHTML='<div style="font-size:1.4rem;font-weight:900;color:#92400e">📝 Bài kiểm tra của bé</div>'
    +'<div style="font-weight:900;margin:16px 0 6px">Phạm vi kiểm tra (chọn nhiều unit):</div><div class="btLetters" id="ktScopes"></div>'
+   +'<div id="ktProg" style="font-weight:900;color:#15803d;margin-top:10px"></div>'
    +'<button id="ktStart" style="margin-top:16px;padding:16px 34px;border:none;border-radius:16px;background:#16a34a;color:#fff;font-size:1.25rem;font-weight:900;cursor:pointer">▶ Bắt đầu kiểm tra</button>';
   const wrap=document.getElementById('ktScopes');
   [1,2,3,4,5,6,7,8].forEach(u=>{const b=document.createElement('button');b.textContent='Unit '+u;
     if(ktUnits.includes(u))b.classList.add('on');
     b.onclick=()=>{if(ktUnits.includes(u)){if(ktUnits.length===1)return;ktUnits=ktUnits.filter(x=>x!==u);b.classList.remove('on');}
-      else{ktUnits.push(u);ktUnits.sort();b.classList.add('on');}};
+      else{ktUnits.push(u);ktUnits.sort();b.classList.add('on');}updateTabProgress();};
     wrap.appendChild(b);});
-  document.getElementById('ktStart').onclick=ktStart;
+  document.getElementById('ktStart').onclick=ktStart;updateTabProgress();
 }
 function ktStart(){
   const words=ktWords();ktIdx=0;ktScore=0;
