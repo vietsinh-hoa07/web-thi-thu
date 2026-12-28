@@ -263,7 +263,7 @@ function showProgDetail(box,cards){
   document.getElementById('progBody').innerHTML=html;ov.style.display='flex';
 }
 
-function modeDoneCount(cards,mode){return cards.filter(c=>{const d=taDone[c.dataset.word];
+function modeDoneCount(cards,mode){return cards.filter(c=>{const d=taDone[c.word||(c.dataset&&c.dataset.word)];
   return d&&(d===1?mode==='card':d[mode]);}).length;}
 function updateTabProgress(){
   const set=(id,txt)=>{const e=document.getElementById(id);if(e)e.textContent=txt;};
