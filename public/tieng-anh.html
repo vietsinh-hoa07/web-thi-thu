@@ -432,7 +432,46 @@ function newSpeakNum(){
 document.getElementById('spNext').onclick=newSpeak;
 document.getElementById('spHear').onclick=()=>{if(spCard)speak(spCard.dataset.word,0.85);};
 document.getElementById('spSlow').onclick=()=>{if(spCard)speak(spCard.dataset.word,0.32);};
-function normTxt(t){return (t||'').toLowerCase().replace(/[^a-z ]/g,'').trim();}
+// === cham-giong-start ===
+const DIGIT_WORDS={'0':'zero','1':'one','2':'two','3':'three','4':'four','5':'five','6':'six','7':'seven','8':'eight','9':'nine','10':'ten'};
+function normTxt(t){return (t||'').toLowerCase().replace(/['’]/g,'').replace(/\b(10|[0-9])\b/g,m=>DIGIT_WORDS[m]).replace(/[^a-z ]/g,' ').replace(/\s+/g,' ').trim();}
+// Từ đồng âm / gần âm máy hay nghe nhầm với giọng trẻ em
+const ALIASES={one:['won','wan','wun'],two:['to','too','tu'],three:['tree','free','thee','sree'],four:['for','fore','pho'],five:['fine','fife','hive'],six:['sick','siks','sex'],seven:['sevin','savin'],eight:['ate','ait','hate'],nine:['nigh','mine'],ten:['tan','tin','then'],zero:['seero'],
+apple:['app','apples','apel'],banana:['nana','bananas'],cat:['kat','cats'],dog:['dock','dogs'],bird:['but','burd','birds'],fish:['fis','fishes'],egg:['eggs','ag'],bear:['bare','bears'],car:['ka','cars'],cup:['cap','cups'],bed:['bad','beds'],duck:['ducks','dark'],elephant:['elephan','elephants'],horse:['horses'],hat:['hats','hot'],house:['houses','how'],jet:['jets','chat'],juice:['juices','choose'],lion:['lions','line'],monkey:['monkeys','donkey'],mouse:['mice','mouth'],nose:['knows','no'],panda:['pandas'],queen:['queens','green'],rabbit:['rabbits','rabit'],robot:['robots'],sun:['son','suns'],tiger:['tigers','tigger'],umbrella:['umbrellas'],van:['fan','vans'],wolf:['wolfs','woof'],fox:['boxs','foxes'],box:['boxes'],zebra:['zebras','debra'],circle:['circles','sircle'],square:['squares'],triangle:['triangles'],rectangle:['rectangles'],big:['pig','bag'],small:['smol','smile'],more:['moor','mall'],less:['let','lets']};
+function foldWord(w){return w.replace(/ph/g,'f').replace(/ck/g,'k').replace(/c/g,'k').replace(/z/g,'s').replace(/(.)\1+/g,'$1').replace(/e$/,'');}
+function soundFirst(w){const c=(w||'')[0]||'';if('ckq'.includes(c))return 'k';if(c==='f'||w.startsWith('ph'))return 'f';if('gj'.includes(c))return 'j';if('sz'.includes(c))return 's';if('vw'.includes(c))return 'v';return c;}
+function wordScore(w,target){
+  if(!w||!target)return 0;
+  if(w===target||(ALIASES[target]||[]).includes(w))return 1;
+  if(w.length>=3&&target.startsWith(w))return 0.8;
+  if(target.length>=3&&w.startsWith(target))return 0.85;
+  const sim=(a,b)=>1-lev(a,b)/Math.max(a.length,b.length);
+  return Math.max(sim(w,target),sim(foldWord(w),foldWord(target)));
+}
+function bestWord(alts,target){
+  let best='',bestScore=0;
+  (alts||[]).forEach(h=>{const t=normTxt(h);
+    t.split(' ').concat([t.replace(/ /g,'')]).forEach(w=>{
+      const sc=wordScore(w,target);
+      if(w&&(sc>bestScore||!best)){bestScore=Math.max(sc,bestScore);best=w;}
+    });});
+  return {score:bestScore,best};
+}
+// Lần 1 nới sẵn cho giọng trẻ; lần 2 cùng âm đầu + gần giống là qua; lần 3 nghe được tiếng là qua.
+function wordPass(score,best,target,attempt){
+  return score>=0.55||(attempt>=2&&best&&soundFirst(best)===soundFirst(target)&&score>=0.25)||(attempt>=3&&best&&best.length>=2);
+}
+function phraseScore(alts,en){
+  const target=normTxt(en).split(' ').filter(Boolean);
+  let best=0,heard='';
+  (alts||[]).forEach(a=>{const words=normTxt(a).split(' ').filter(Boolean);
+    if(!words.length)return;
+    const hit=target.filter(t=>words.some(w=>wordScore(w,t)>=0.55)).length;
+    const sc=target.length?hit/target.length:0;
+    if(sc>best){best=sc;heard=a;}});
+  return {score:best,heard};
+}
+// === cham-giong-end ===
 function lev(a,b){
   const m=a.length,n=b.length,d=Array.from({length:m+1},(_,i)=>[i,...Array(n).fill(0)]);
   for(let j=0;j<=n;j++)d[0][j]=j;
@@ -441,16 +480,8 @@ function lev(a,b){
 }
 function spGrade(heardList){
   const target=normTxt(spCard.dataset.word);
-  let best='',bestScore=0;
-  heardList.forEach(h=>{
-    const t=normTxt(h);
-    const words=t.split(' ');
-    words.concat([t]).forEach(w=>{
-      if(!w)return;
-      const score=w===target?1:1-lev(w,target)/Math.max(w.length,target.length);
-      if(score>bestScore){bestScore=score;best=w;}
-    });
-  });
+  const _bw=bestWord(heardList,target);
+  const best=_bw.best,bestScore=_bw.score;
   const status=document.getElementById('spStatus');
   const micBtn=document.getElementById('spMic');
   micBtn.disabled=true; micBtn.style.opacity='0.45';
@@ -459,15 +490,15 @@ function spGrade(heardList){
   spAttempts++;
   // Bé 3 tuổi đọc gần đúng (bird nghe thành but) vẫn khen: lần 2 chấp nhận
   // cùng âm đầu + gần giống, lần 3 nghe được tiếng là qua để bé không nản.
-  const pass=bestScore>=0.62||(spAttempts>=2&&best&&best[0]===target[0]&&bestScore>=0.25)||(spAttempts>=3&&best.length>=2);
+  const pass=wordPass(bestScore,best,target,spAttempts);
   if(pass){
     markDone(spCard.dataset.word,'speak');spStars++; document.getElementById('spStars').textContent='⭐ '+spStars;
     if(spCard.isNum)document.getElementById('spWord').textContent=spCard.count+' — '+spCard.dataset.word;
-    status.textContent=(bestScore>=0.62?'🎉 Đúng rồi! Bé đọc: ':'🎉 Gần đúng rồi! Từ đúng là: ')+spCard.dataset.word;
+    status.textContent=(bestScore>=0.55?'🎉 Đúng rồi! Bé đọc: ':'🎉 Gần đúng rồi! Từ đúng là: ')+spCard.dataset.word;
     speakSeq([['Đúng rồi! Giỏi quá!','vi-VN',1],[spCard.dataset.word,'en-US',0.85]]);
     setTimeout(()=>{if(speakEl.style.display!=='none')newSpeak();},2600);
   }else{
-    status.textContent='Chưa đúng. Bé nói nghe như "'+(best||'…')+'". Nghe mẫu rồi đọc lại nhé!';
+    status.textContent='🎧 Nghe như: "'+(best||'…')+'" — chưa đúng. Nghe mẫu rồi đọc lại nhé!';
     speakSeq([['Chưa đúng rồi. Nghe mẫu nhé!','vi-VN',1],[spCard.dataset.word,'en-US',0.6],['Bé đọc lại đi!','vi-VN',1]]);
   }
 }
@@ -487,34 +518,82 @@ document.getElementById('spMic').onclick=()=>{
   status.textContent='🎧 Chuẩn bị nghe…';
   setTimeout(()=>{
     const rec=new SR(); spRec=rec; spListening=true;
-    rec.lang='en-US'; rec.interimResults=true; rec.maxAlternatives=5; rec.continuous=false;
+    rec.lang='en-US'; rec.interimResults=true; rec.maxAlternatives=10; rec.continuous=false;
     mic.disabled=false; mic.style.opacity='1';
     status.textContent='🎧 Đang nghe… bé nói đi!';
     let done=false, errShown=false;
-    const finish=()=>{spListening=false;mic.style.background='#dc2626';if(spRec===rec)spRec=null;};
+    const finish=()=>{if(spRec!==rec)return;spListening=false;mic.style.background='#dc2626';spRec=null;};
     rec.onresult=e=>{
       const alts=[];
       for(const res of e.results)for(let i=0;i<res.length;i++)alts.push(res[i].transcript);
       const last=e.results[e.results.length-1];
       if(done)return;
       if(last&&last.isFinal){done=true;finish();spGrade(alts);}
-      else if(alts.length){status.textContent='🎧 Nghe thấy: '+alts[alts.length-1];
-        if(alts.some(a=>normTxt(a).split(' ').includes(normTxt(spCard.dataset.word)))){done=true;try{rec.stop();}catch(err){}finish();spGrade(alts);}}
+      else if(alts.length){status.textContent='🎧 Nghe như: "'+alts[alts.length-1]+'"';
+        const _t=normTxt(spCard.dataset.word),_b=bestWord(alts,_t);
+        if(wordPass(_b.score,_b.best,_t,spAttempts+1)){done=true;try{rec.stop();}catch(err){}finish();spGrade(alts);}}
     };
     rec.onerror=e=>{
-      if(e.error==='aborted')return;
+      if(e.error==='aborted'||spRec!==rec)return;
       errShown=true; finish();
+      if(e.error==='no-speech')spAttempts++;
       if(e.error==='not-allowed'||e.error==='service-not-allowed')status.textContent='Chưa được cấp quyền micro. Bấm Cho phép khi máy hỏi nhé.';
       else if(e.error==='no-speech')status.textContent='Chưa nghe thấy tiếng. Ấn micro nói lại nhé!';
       else if(e.error==='network')status.textContent='Mạng yếu nên chưa nhận diện được. Ấn micro thử lại nhé!';
       else status.textContent='Thu âm chưa được. Ấn micro thử lại nhé!';
     };
-    rec.onend=()=>{const wasDone=done;finish();if(!wasDone&&!errShown)status.textContent='Chưa nghe rõ tiếng. Ấn micro, đưa máy gần miệng rồi nói lại nhé!';};
+    rec.onend=()=>{if(spRec!==rec)return;const wasDone=done;finish();if(!wasDone&&!errShown){spAttempts++;status.textContent='Chưa nghe rõ tiếng. Ấn micro, đưa máy gần miệng rồi nói lại nhé!';}};
     setTimeout(()=>{if(!done){try{rec.stop();}catch(e){}}},9000);
     beepListen();setTimeout(()=>{try{rec.start();}catch(e){finish();status.textContent='Ấn micro thử lại nhé!';}},400);
   },750);
 };
 // ===== Mẫu câu (mục 2) + luyện quay video (mục 3) =====
+// Nghe bé đọc mẫu câu: chấm interim, có giờ dừng, hủy phiên cũ, khóa nút khi máy đọc mẫu,
+// lần 2 hạ ngưỡng, lần 3 cho qua kèm đáp án. onPass(đúngHẳn) do từng thẻ xử lí.
+function listenPhrase(btn,msg,en,need,onPass){
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SR){msg.textContent='Máy này chưa hỗ trợ thu âm. Mở bằng Chrome nhé.';return;}
+  try{speechSynthesis.cancel();}catch(e){}
+  if(btn._rec){try{btn._rec.abort();}catch(e){}btn._rec=null;}
+  btn.disabled=true;btn.style.background='#facc15';msg.textContent='🎧 Chuẩn bị nghe…';
+  setTimeout(()=>{
+    const rec=new SR();btn._rec=rec;
+    rec.lang='en-US';rec.interimResults=true;rec.maxAlternatives=10;
+    msg.textContent='🎧 Đang nghe… bé đọc đi!';
+    let done=false,lastAlts=[];
+    const unlock=()=>{if(btn._rec===rec)btn._rec=null;btn.style.background='#dc2626';
+      const wait=()=>{if(!window.speechSynthesis||!speechSynthesis.speaking&&!speechSynthesis.pending)btn.disabled=false;else setTimeout(wait,400);};
+      setTimeout(wait,900);};
+    const grade=alts=>{
+      if(done||btn._rec!==rec)return;done=true;
+      btn._tries=(btn._tries||0)+1;
+      const r=phraseScore(alts,en);
+      const needNow=btn._tries>=2?Math.max(0.3,need-0.2):need;
+      if(r.score>=needNow||btn._tries>=3){unlock();onPass(r.score>=needNow);}
+      else{msg.textContent='🎧 Nghe như: "'+(r.heard||'…')+'" — chưa đúng. Nghe chậm rồi đọc lại nhé!';
+        speakSeq([['Chưa đúng rồi. Nghe chậm nhé!','vi-VN',1],[en,'en-US',0.45]]);unlock();}
+    };
+    rec.onresult=e=>{if(done||btn._rec!==rec)return;
+      const alts=[];for(const r of e.results)for(let i=0;i<r.length;i++)alts.push(r[i].transcript);
+      lastAlts=alts;
+      const heard=alts.filter(Boolean)[alts.filter(Boolean).length-1];
+      if(heard)msg.textContent='🎧 Nghe như: "'+heard+'"';
+      const last=e.results[e.results.length-1];
+      const needNow=((btn._tries||0)+1)>=2?Math.max(0.3,need-0.2):need;
+      if(phraseScore(alts,en).score>=needNow||(last&&last.isFinal))grade(alts);
+    };
+    rec.onerror=e=>{if(done||btn._rec!==rec||e.error==='aborted')return;done=true;
+      if(e.error==='no-speech')btn._tries=(btn._tries||0)+1;
+      msg.textContent=e.error==='no-speech'?'Chưa nghe thấy tiếng. Ấn Bé đọc nói lại nhé!':'Thu âm chưa được. Ấn Bé đọc thử lại nhé!';
+      unlock();};
+    rec.onend=()=>{if(done||btn._rec!==rec)return;
+      if(lastAlts.length)grade(lastAlts);
+      else{done=true;btn._tries=(btn._tries||0)+1;msg.textContent='Chưa nghe rõ. Ấn Bé đọc, đưa máy gần miệng rồi đọc lại nhé!';unlock();}};
+    beepListen();setTimeout(()=>{try{rec.start();}catch(e){done=true;msg.textContent='Ấn Bé đọc thử lại nhé!';unlock();}},400);
+    setTimeout(()=>{if(!done){try{rec.stop();}catch(e){}}},9000);
+  },750);
+}
+
 const PHRASES=[
 ['🌅','Good morning!','Chào buổi sáng!'],
 ['🌇','Good afternoon!','Chào buổi chiều!'],
@@ -549,44 +628,14 @@ PHRASES.forEach(([emo,en,vi])=>{
     +'<div class="phMsg" style="font-weight:800;min-height:1.5em;margin-top:8px"></div>';
   d.querySelector('.phSpk').onclick=()=>speak(en,0.85);
   d.querySelector('.phSlow').onclick=()=>speak(en,0.4);
-  let tries=0;
   d.querySelector('.phMic').onclick=ev=>{
     const btn=ev.currentTarget,msg=d.querySelector('.phMsg');
-    const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-    if(!SR){msg.textContent='Máy này chưa hỗ trợ thu âm. Mở bằng Chrome nhé.';return;}
-    try{speechSynthesis.cancel();}catch(e){}
-    btn.disabled=true;btn.style.background='#facc15';msg.textContent='🎧 Đang nghe… bé đọc đi!';
-    setTimeout(()=>{
-      const rec=new SR();rec.lang='en-US';rec.interimResults=true;rec.maxAlternatives=5;
-      let done=false;
-      rec.onresult=e=>{
-        if(done)return;
-        const alts=[];for(const r of e.results)for(let i=0;i<r.length;i++)alts.push(r[i].transcript);
-        const last=e.results[e.results.length-1];
-        if(!last||!last.isFinal)return;
-        done=true;tries++;
-        const target=normTxt(en).split(' ').filter(Boolean);
-        let best=0,heard='';
-        alts.forEach(a=>{const w=normTxt(a).split(' ').filter(Boolean);
-          const hit=target.filter(t=>w.includes(t)).length;
-          const sc=target.length?hit/target.length:0;
-          if(sc>best){best=sc;heard=a;}});
-        btn.disabled=false;btn.style.background='#dc2626';
-        if(best>=0.6||tries>=3){
-          try{const ph=JSON.parse(localStorage.getItem('taPhrase')||'{}');ph[en]=1;localStorage.setItem('taPhrase',JSON.stringify(ph));}catch(e){}
-          updateTabProgress();
-          msg.textContent='🎉 '+(best>=0.6?'Đúng rồi! Giỏi quá!':'Gần đúng rồi!')+' Bé đọc: '+en;
-          speakSeq([['Đúng rồi! Giỏi quá!','vi-VN',1],[en,'en-US',0.85]]);
-        }else{
-          msg.textContent='Chưa đúng, nghe như "'+heard+'". Nghe chậm rồi đọc lại nhé!';
-          speakSeq([['Chưa đúng rồi. Nghe chậm nhé!','vi-VN',1],[en,'en-US',0.45]]);
-        }
-      };
-      rec.onerror=e=>{btn.disabled=false;btn.style.background='#dc2626';
-        msg.textContent=e.error==='no-speech'?'Chưa nghe thấy tiếng. Ấn Bé đọc nói lại nhé!':'Thu âm chưa được. Ấn Bé đọc thử lại nhé!';};
-      rec.onend=()=>{btn.disabled=false;if(btn.style.background!=='rgb(220, 38, 38)')btn.style.background='#dc2626';};
-      beepListen();setTimeout(()=>{try{rec.start();}catch(e){btn.disabled=false;btn.style.background='#dc2626';}},400);
-    },700);
+    listenPhrase(btn,msg,en,0.5,exact=>{
+      try{const ph=JSON.parse(localStorage.getItem('taPhrase')||'{}');ph[en]=1;localStorage.setItem('taPhrase',JSON.stringify(ph));}catch(e){}
+      updateTabProgress();
+      msg.textContent='🎉 '+(exact?'Đúng rồi! Giỏi quá!':'Gần đúng rồi!')+' Bé đọc: '+en;
+      speakSeq([['Đúng rồi! Giỏi quá!','vi-VN',1],[en,'en-US',0.85]]);
+    });
   };
   phraseList.appendChild(d);
 });
@@ -609,44 +658,14 @@ function hmCard(){
   d.querySelector('.phSpk').onclick=()=>speak(en,0.85);
   d.querySelector('.phSlow').onclick=()=>speak(en,0.4);
   d.querySelector('.phNew').onclick=()=>{try{speechSynthesis.cancel();}catch(e){}d.replaceWith(hmCard());};
-  let tries=0;
   d.querySelector('.phMic').onclick=ev=>{
     const btn=ev.currentTarget,msg=d.querySelector('.phMsg');
-    const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-    if(!SR){msg.textContent='Máy này chưa hỗ trợ thu âm. Mở bằng Chrome nhé.';return;}
-    try{speechSynthesis.cancel();}catch(e){}
-    btn.disabled=true;btn.style.background='#facc15';msg.textContent='🎧 Đang nghe… bé đọc đi!';
-    setTimeout(()=>{
-      const rec=new SR();rec.lang='en-US';rec.interimResults=true;rec.maxAlternatives=5;
-      let done=false;
-      rec.onresult=e=>{
-        if(done)return;
-        const alts=[];for(const r of e.results)for(let i=0;i<r.length;i++)alts.push(r[i].transcript);
-        const last=e.results[e.results.length-1];
-        if(!last||!last.isFinal)return;
-        done=true;tries++;
-        const target=normTxt(en).split(' ').filter(Boolean);
-        let best=0,heard='';
-        alts.forEach(a=>{const w=normTxt(a).split(' ').filter(Boolean);
-          const hit=target.filter(t=>w.includes(t)).length;
-          const sc=target.length?hit/target.length:0;
-          if(sc>best){best=sc;heard=a;}});
-        btn.disabled=false;btn.style.background='#dc2626';
-        if(best>=0.5||tries>=3){
-          try{const ph=JSON.parse(localStorage.getItem('taPhrase')||'{}');ph['How many']=1;localStorage.setItem('taPhrase',JSON.stringify(ph));}catch(e){}
-          updateTabProgress();
-          msg.textContent='🎉 '+(best>=0.5?'Đúng rồi! Giỏi quá!':'Gần đúng rồi!')+' Bé đọc: '+en;
-          speakSeq([['Đúng rồi! Giỏi quá!','vi-VN',1],[en,'en-US',0.85]]);
-        }else{
-          msg.textContent='Chưa đúng, nghe như "'+heard+'". Nghe chậm rồi đọc lại nhé!';
-          speakSeq([['Chưa đúng rồi. Nghe chậm nhé!','vi-VN',1],[en,'en-US',0.45]]);
-        }
-      };
-      rec.onerror=e=>{btn.disabled=false;btn.style.background='#dc2626';
-        msg.textContent=e.error==='no-speech'?'Chưa nghe thấy tiếng. Ấn Bé đọc nói lại nhé!':'Thu âm chưa được. Ấn Bé đọc thử lại nhé!';};
-      rec.onend=()=>{btn.disabled=false;if(btn.style.background!=='rgb(220, 38, 38)')btn.style.background='#dc2626';};
-      beepListen();setTimeout(()=>{try{rec.start();}catch(e){btn.disabled=false;btn.style.background='#dc2626';}},400);
-    },700);
+    listenPhrase(btn,msg,en,0.5,exact=>{
+      try{const ph=JSON.parse(localStorage.getItem('taPhrase')||'{}');ph['How many']=1;localStorage.setItem('taPhrase',JSON.stringify(ph));}catch(e){}
+      updateTabProgress();
+      msg.textContent='🎉 '+(exact?'Đúng rồi! Giỏi quá!':'Gần đúng rồi!')+' Bé đọc: '+en;
+      speakSeq([['Đúng rồi! Giỏi quá!','vi-VN',1],[en,'en-US',0.85]]);
+    });
   };
   return d;
 }
@@ -1285,34 +1304,44 @@ function ktRender(){
       const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
       if(!SR){status.textContent='Máy này chưa hỗ trợ thu âm. Mở bằng Chrome nhé.';return;}
       try{speechSynthesis.cancel();}catch(e){}
-      mic.disabled=true;mic.style.background='#facc15';status.textContent='🎧 Đang nghe… bé đọc đi!';
+      if(mic._rec){try{mic._rec.abort();}catch(e){}mic._rec=null;}
+      mic.disabled=true;mic.style.background='#facc15';status.textContent='🎧 Chuẩn bị nghe…';
       setTimeout(()=>{
-        const rec=new SR();rec.lang='en-US';rec.interimResults=true;rec.maxAlternatives=5;
-        let got=false;
+        const rec=new SR();mic._rec=rec;
+        rec.lang='en-US';rec.interimResults=true;rec.maxAlternatives=10;
+        status.textContent='🎧 Đang nghe… bé đọc đi!';
+        let got=false,lastAlts=[];
         const target=normTxt(q.w.word);
+        const unlock=()=>{if(mic._rec===rec)mic._rec=null;mic.style.background='#dc2626';
+          const wait=()=>{if(done||!window.speechSynthesis||!speechSynthesis.speaking&&!speechSynthesis.pending)mic.disabled=false;else setTimeout(wait,400);};
+          setTimeout(wait,900);};
         const grade=alts=>{
-          if(got||done)return;got=true;tries++;
-          const ok=alts.some(a=>a===target||a.split(' ').includes(target)||(a&&a[0]===target[0]&&Math.abs(a.length-target.length)<=2));
-          mic.style.background='#dc2626';
-          if(ok){done=true;skip.disabled=true;ktFinishQ(true,q.w.word,q.w.word);}
-          else if(tries>=2){done=true;skip.disabled=true;ktFinishQ(false,q.w.word,q.w.word);}
-          else{mic.disabled=false;status.textContent='Chưa đúng, bé đọc lại lần nữa nhé!';speakSeq([['Chưa đúng rồi. Bé đọc lại nhé!','vi-VN',0.95]]);}
+          if(got||done||mic._rec!==rec)return;got=true;tries++;
+          const bw=bestWord(alts,target);
+          const ok=wordPass(bw.score,bw.best,target,tries);
+          if(ok){done=true;skip.disabled=true;unlock();ktFinishQ(true,q.w.word,q.w.word);}
+          else if(tries>=2){done=true;skip.disabled=true;unlock();ktFinishQ(false,q.w.word,q.w.word);}
+          else{status.textContent='🎧 Nghe như: "'+(bw.best||'…')+'" — chưa đúng, bé đọc lại lần nữa nhé!';
+            speakSeq([['Chưa đúng rồi. Bé đọc lại nhé!','vi-VN',0.95]]);unlock();}
         };
-        rec.onresult=e=>{if(got||done)return;
-          const alts=[];for(const r of e.results)for(let i=0;i<r.length;i++)alts.push(normTxt(r[i].transcript));
-          const heard=alts.filter(Boolean)[0];
+        rec.onresult=e=>{if(got||done||mic._rec!==rec)return;
+          const alts=[];for(const r of e.results)for(let i=0;i<r.length;i++)alts.push(r[i].transcript);
+          lastAlts=alts;
+          const heard=alts.filter(Boolean)[alts.filter(Boolean).length-1];
           if(heard)status.textContent='🎧 Nghe như: "'+heard+'"';
           const last=e.results[e.results.length-1];
-          const interimOk=alts.some(a=>a===target||a.split(' ').includes(target));
-          if(interimOk||(last&&last.isFinal))grade(alts);
+          const bw=bestWord(alts,target);
+          if(wordPass(bw.score,bw.best,target,tries+1)||(last&&last.isFinal))grade(alts);
         };
-        rec.onerror=e=>{if(got||done)return;mic.disabled=false;mic.style.background='#dc2626';
-          status.textContent=e.error==='no-speech'?'Chưa nghe thấy tiếng. Ấn micro nói lại nhé!':'Thu âm chưa được. Ấn micro thử lại nhé!';};
-        rec.onend=()=>{if(!got&&!done){mic.disabled=false;mic.style.background='#dc2626';
-          if(status.textContent.indexOf('Đang nghe')===0)status.textContent='Chưa nghe rõ. Ấn micro đọc lại nhé!';}};
-        beepListen();setTimeout(()=>{try{rec.start();}catch(e){mic.disabled=false;mic.style.background='#dc2626';status.textContent='Ấn micro thử lại nhé!';}},400);
-        setTimeout(()=>{try{rec.stop();}catch(e){}},9000);
-      },700);
+        rec.onerror=e=>{if(got||done||mic._rec!==rec||e.error==='aborted')return;got=true;
+          status.textContent=e.error==='no-speech'?'Chưa nghe thấy tiếng. Ấn micro nói lại nhé!':'Thu âm chưa được. Ấn micro thử lại nhé!';
+          unlock();};
+        rec.onend=()=>{if(got||done||mic._rec!==rec)return;
+          if(lastAlts.length)grade(lastAlts);
+          else{got=true;status.textContent='Chưa nghe rõ. Ấn micro đọc lại nhé!';unlock();}};
+        beepListen();setTimeout(()=>{try{rec.start();}catch(e){got=true;status.textContent='Ấn micro thử lại nhé!';unlock();}},400);
+        setTimeout(()=>{if(!got){try{rec.stop();}catch(e){}}},9000);
+      },750);
     };
   }
 }
